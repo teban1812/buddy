@@ -29,6 +29,9 @@ const COMPONENTS = {
   "The steps and each template's prefill": ['steps/', 'templates/node-api/docs/steps/'],
   'The normative documents': ['normative/index.md'],
   'The saved prompts': ['prompts/'],
+  'The quality goals': ['standards/general/quality-goals.md', 'standards/node-api/quality-goals.md'],
+  'The prerequisites': ['standards/node-api/prerequisites.md'],
+  'The Definition of Ready and of Done': ['standards/general/definition-of-ready.md', 'standards/general/definition-of-done.md', 'standards/node-api/definition-of-done.md'],
 };
 const PARTS = ['**What it is.**|**What they are.**', '**Where it lives.**|**Where they live.**', '**Format', '**When Buddy reads', '**What he copies into the project.**', '**What he refuses.**', '**Example.**'];
 const section = h => { const at = GUIDE.indexOf(`\n## ${h}\n`); assert.ok(at >= 0, `the guide has no section "${h}"`); const end = GUIDE.indexOf('\n## ', at + 1); return GUIDE.slice(at, end < 0 ? undefined : end); };
@@ -66,6 +69,8 @@ test('AC2: a library assembled from the guide\'s examples is read and gives birt
   const read = f => fs.readFileSync(path.join(d, f), 'utf8');
   assert.deepEqual(res.open, []); assert.ok(res.born);
   assert.match(read('docs/standards/general/documentation.md'), /documentation is written in English\./); assert.ok(fs.existsSync(path.join(d, 'docs/standards/node-api/code.md')));
+  for (const f of ['general', 'node-api']) assert.equal(read(`docs/standards/${f}/quality-goals.md`), FILES[`standards/${f}/quality-goals.md`]);   // the quality goals' tables arrive with the standards (read-prd-with-quality-list, R306)
+  for (const f of ['general/definition-of-ready.md', 'general/definition-of-done.md', 'node-api/definition-of-done.md']) assert.equal(read(`docs/standards/${f}`), FILES[`standards/${f}`]);   // the Definitions arrive with the standards (define-ready-and-done, R308)
   assert.match(read('src/acme-orders.mjs'), /The entry point of AcmeOrders\./); assert.equal(JSON.parse(read('package.json')).name, 'acme-orders');
   assert.ok(fs.existsSync(path.join(d, '.github/workflows/validate.yml')));
   const rec = read('docs/privacy/privacy-review.md');
@@ -77,4 +82,11 @@ test('AC2: a library assembled from the guide\'s examples is read and gives birt
   const said = readContext(path.join(d, 'docs/context.md')).statements.filter(s => s.origin === 'human').map(s => [s.section, s.text]);
   assert.deepEqual(said.map(([s]) => s), ['Constraints', 'Risk appetite']); assert.match(said[0][1], /English\. Asked because: /);
   assert.equal(res.actions.find(a => a.what === 'the first commit')?.done, 'created');
+});
+
+test('AC4: the library guide documents renamed_profiles and states the profile naming rule (distinguishing choice or ID)', () => {
+  const s = section('library.json');
+  assert.match(s, /renamed_profiles/);
+  assert.match(s, /Naming profiles/);
+  assert.match(s, /distinguishing choice.*or carry an ID/);
 });

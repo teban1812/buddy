@@ -7,6 +7,7 @@ import { startSlice, startMilestone, moveSlice } from '../src/slicestore.mjs';
 import { loadBoard, boardHtml, refreshBoardPage } from '../src/board.mjs';
 import { sinceLooked, writeMark, boardMeasures } from '../src/digest.mjs';
 import { refreshIndex } from '../src/index.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 // live-board, fifth piece (R248, R249): the slim page, what changed since the owner last looked, and the usability audit's findings that break a criterion (AC17).
 const NOW = '2026-10-31T18:00:00Z';
@@ -40,7 +41,7 @@ test('"How the process is going" is folded at the end: the open milestone\'s ave
     work_mix: { days: 14, total: 100, share: { product: 50, tests: 20, records: 10, evidence: 10, process: 10 } }, routes: { feat: 2 }, looked: null };
   const raw = boardHtml(b, m); const html = en(raw);
   assert.ok(raw.indexOf('How the process is going') > raw.lastIndexOf('</article>')); assert.match(raw, /<details class="fold"><summary><b>/);   // folded, at the end
-  assert.match(html, /Milestone in progress: First/); assert.match(html, /Average time a change spent in each stage: Being defined <span class="nw">2 h<\/span> · Being built <span class="nw">2 h<\/span> · Ready for you to try <span class="nw">2 h<\/span>/);
+  assert.match(html, /Milestone in progress: First/); assert.match(html, /Average time a change spent in each stage: Being defined <span class="nw">2 h<\/span> · Being built <span class="nw">2 h<\/span> · Waiting for you <span class="nw">2 h<\/span>/);
   assert.match(html, /you were asked 3 times; it waited for you 1 h 30 min/); assert.match(html, /Work mix, last 14 days \(100 lines\)/); assert.match(html, /Routes used, last 14 days: feature 2/);
   assert.match(es(raw), /Tiempo medio de un cambio en cada etapa/); assert.match(es(raw), /te preguntó 3 veces; te esperó/);
   assert.doesNotMatch(boardHtml(b), /How the process is going/);   // without the measures there is nothing to fold
@@ -49,16 +50,17 @@ test('"How the process is going" is folded at the end: the open milestone\'s ave
 test('what changed since the owner last looked is below what waits for him, from his last look mark; nothing is marked by writing the page', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-')); fs.mkdirSync(path.join(d, 'docs')); fs.mkdirSync(path.join(d, '.git'));
   let min = 0; const at = h => () => new Date(Date.UTC(2026, 9, 31, h, min++, 0)); const goal = { request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'] };
-  const old = startSlice({ repo: d, title: 'Old news', ...goal, now: at(8) }); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, old.id, to, { now: at(8) });
+  const old = startSlice({ repo: d, title: 'Old news', ...goal, now: at(8) }); withWays(d, old.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, old.id, to, { now: at(8) });
   assert.equal(sinceLooked(d, loadBoard(d, NOW)), null);   // never marked a look: no "since"
   writeMark(d, '2026-10-31T12:00:00Z');
-  const fresh = startSlice({ repo: d, title: 'Fresh work', ...goal, now: at(13) }); for (const to of ['ready', 'building']) moveSlice(d, fresh.id, to, { now: at(13) });
-  const done = startSlice({ repo: d, title: 'Done work', ...goal, now: at(14) }); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, done.id, to, { now: at(14) });
-  const shipped = startSlice({ repo: d, title: 'Shipped work', ...goal, now: at(15) }); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, shipped.id, to, { now: at(15) }); moveSlice(d, shipped.id, 'accepted', { by: 'owner', now: at(15) });
+  const fresh = startSlice({ repo: d, title: 'Fresh work', ...goal, now: at(13) }); withWays(d, fresh.id); for (const to of ['ready', 'building']) moveSlice(d, fresh.id, to, { now: at(13) });
+  const done = startSlice({ repo: d, title: 'Done work', ...goal, now: at(14) }); withWays(d, done.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, done.id, to, { now: at(14) });
+  const shipped = startSlice({ repo: d, title: 'Shipped work', ...goal, now: at(15) }); withWays(d, shipped.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, shipped.id, to, { now: at(15) }); moveSlice(d, shipped.id, 'accepted', { by: 'owner', now: at(15) });
   const index = refreshIndex(d).index; const b = loadBoard(d, NOW, { index }); const m = boardMeasures(d, b, index);
   assert.deepEqual(m.looked.items.map(i => `${i.kind}: ${i.title}`).sort(), ['accepted: Shipped work', 'delivered: Done work', 'started: Fresh work']);   // Old news is from before the look
   const raw = boardHtml(b, m); const t = text(en(raw));
-  assert.match(t, /Waiting for you[\s\S]*Since you last looked counting from 2026-10-31 12:00 UTC Started: Fresh work Delivered: Done work Accepted: Shipped work/); assert.match(text(es(raw)), /Desde la última vez que miraste contando desde 2026-10-31 12:00 UTC Empezado: Fresh work Entregado: Done work Aceptado: Shipped work/);   // in the order of the board
+  assert.match(t, /Waiting for you[\s\S]*Since you last looked counting from 2026-10-31 12:00 UTC Started: Fresh work Accepted: Shipped work/); assert.doesNotMatch(t, /Delivered: Done work/);   // a change that waits for him is in its card, not told again as news
+  assert.match(text(es(raw)), /Desde la última vez que miraste contando desde 2026-10-31 12:00 UTC Empezado: Fresh work Aceptado: Shipped work/);   // in the order of the board
   assert.match(t, /Since you last looked counting from 2026-10-31 12:00 UTC/); assert.match(text(es(raw)), /contando desde 2026-10-31 12:00 UTC/); assert.match(raw, /<time datetime="2026-10-31T12:00:00Z">2026-10-31 12:00 UTC<\/time>/);   // since when it counts, in the viewer's local time once the script runs
   assert.ok(raw.indexOf('Waiting for you') < raw.indexOf('Since you last looked') && raw.indexOf('Since you last looked') < raw.indexOf('class="box agent"') + 2000);
   fs.mkdirSync(path.join(d, '.buddy'), { recursive: true }); fs.writeFileSync(path.join(d, '.buddy', 'board.html'), 'x'); const before = fs.readFileSync(path.join(d, '.buddy', 'last-looked'), 'utf8');
@@ -105,19 +107,19 @@ test('the time is the viewer\'s local time, with the UTC time for when there is 
 });
 
 test('the records\' own text is marked with its language, in the cards, the tiles, the path and the lines of what waits (M5, WCAG 3.1.2)', () => {
-  const b = base({ waiting: [{ kind: 'accept', text: 'try and accept: Guardar libros [save-books]', ref: 'save-books', since: null }], current: [{ id: 'save-books', title: 'Guardar libros', change: null, step: null }],
+  const b = base({ waiting: [{ kind: 'answer', text: 'answer: Which format? [q1] (for Guardar libros [save-books])', ref: 'q1', since: null }], current: [{ id: 'save-books', title: 'Guardar libros', change: null, step: null }],
     milestones: [ms('m', 'Primera entrega', 'building', 0, 2, 'Una meta'), ms('n', 'Segunda', 'refining', 0, 0)], slices: [row('save-books', 'Guardar libros', 'building', { milestone: 'm' }), row('x', 'Exportar', 'delivered', { milestone: 'm', howto: [{ criterion: 'AC1', steps: 'Abrir', expect: 'Ver' }] })] });
   const raw = boardHtml(b);
   for (const t of ['Primera entrega', 'Una meta', 'Exportar', 'Abrir', 'Ver']) assert.ok(raw.includes(`<span lang="en">${t}</span>`), t);
   assert.ok((raw.match(/<span lang="en">Guardar libros<\/span>/g) || []).length >= 4);   // card, now, path, the lines of what waits (both languages)
-  assert.match(raw, /<span data-l="es">prueba y acepta: <span lang="en">Guardar libros<\/span> \[save-books\]<\/span>/); assert.doesNotMatch(raw, /<span lang="en"><span/);
+  assert.match(raw, /<span data-l="es">responde: Which format\? \[q1\] \(for <span lang="en">Guardar libros<\/span> \[save-books\]\)/); assert.doesNotMatch(raw, /<span lang="en"><span/);
   assert.doesNotMatch(raw, /<span lang="en">[^<]*<script/);
 });
 
 test('plurals read right in both languages: 1 and 2 of what is counted (m1)', () => {
   const one = base({ milestones: [ms('m', 'M', 'building', 0, 1)], slices: [row('a', 'A', 'delivered', { milestone: 'm' })], waiting: [] });
   const two = base({ milestones: [ms('m', 'M', 'building', 0, 2)], slices: [row('a', 'A', 'delivered', { milestone: 'm' }), row('b', 'B', 'delivered', { milestone: 'm' })] });
-  assert.match(en(boardHtml(one)), /try and accept 1 change\./); assert.match(es(boardHtml(one)), /probar y aceptar 1 cambio\./); assert.match(en(boardHtml(two)), /try and accept 2 changes\./); assert.match(es(boardHtml(two)), /probar y aceptar 2 cambios\./);
+  assert.match(en(boardHtml(one)), /try and accept 1 change\./); assert.match(es(boardHtml(one)), /prueba y acepta 1 cambio\./); assert.match(en(boardHtml(two)), /try and accept 2 changes\./); assert.match(es(boardHtml(two)), /prueba y acepta 2 cambios\./);
   const loose = n => en(boardHtml(base({ milestones: [ms('m', 'M', 'building', 0, 0)], slices: Array.from({ length: n }, (_, i) => row('l' + i, 'L' + i, 'refining')) })));
   assert.match(loose(1), /<b>1<\/b> change</); assert.match(loose(2), /<b>2<\/b> changes</); assert.match(loose(0), /<b>0<\/b> changes</); assert.doesNotMatch(text(boardHtml(two)), /\(s\)|\(es\)|vez\(veces\)|cambio\(s\)/);
   const asked = { minutes: { changes: [], milestones: [{ id: 'm', asked: 1, waited_minutes: 5 }] }, stages: {}, work_mix: { days: 14, total: 0, share: {} }, routes: {}, looked: null };

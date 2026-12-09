@@ -18,31 +18,39 @@ The words Buddy uses, in alphabetical order.
 
 **Checkpoint.** The check of a slice after Dev builds it: the project's tests, a scan for signs of cheating, and an independent reviewer. A clean slice asks nothing of you; anything else comes to you as an exception.
 
-**Design rules.** The rules of how screens must look and behave (contrast, keyboard, forms...), in the `design.md` files among the standards (`docs/standards/**/design.md`). Read like any standard: a `must` is fixed.
+**Design rules.** The rules of how screens must look and behave (contrast, keyboard, forms...), in the `design.md` files among the standards (`docs/standards/**/design.md`). Read like any standard: a `must` is fixed unless you depart from it (see Departure from a rule).
 
 **Discovery.** Finding out what to build when you have an idea but no PRD and no prototype: research, interviews, the brief, the flows, the wireframes and a prototype tested with users. See [Discovery](discovery.md).
 
 **Costly decision.** A choice that would be expensive to undo later: a new library, a new pattern, an integration, a data model. Buddy asks these before building. When Dev makes one nobody specified, the reviewer flags it and it comes to you.
 
-**Criterion (acceptance criterion).** How you will know a change is right, in your terms. AC1, AC2 and so on. A change without criteria cannot be accepted. Dev writes, for each one, how you can try it.
+**Criterion (acceptance criterion).** How you will know a change is right, in your terms. AC1, AC2 and so on. A change without criteria cannot be accepted. Before the change is ready, Buddy writes, for each one, how you can try it (from its key examples when it has them), and Dev writes a test for each example.
+
+**Definition of Done.** What every change must meet before it is delivered to you, as a table of rules your library brings with the standards (`docs/standards/general/definition-of-done.md`, plus your kind of application's rows): each criterion met and each example tested, every test passing and none weakened, nothing secret or personal in the repository, the documentation up to date, screens accessible and like the prototype. The independent reviewer checks each rule at every checkpoint; one not met comes to you as a finding, by its id (DOD-4, say).
+
+**Definition of Ready.** What a change needs before it is built, as a table of rules your library brings (`docs/standards/general/definition-of-ready.md`): criteria in your words and what it leaves out, how each is tried, an example with numbers when it speaks of money, dates or calculations, no blocking question open, where its data comes from. Buddy weighs each change against it before he makes it ready and tells you which rule is not met, by its id (DOR-3, say), and what he needs from you.
+
+**Departure from a rule.** Setting aside a rule of the Definition of Ready or of the standards, even a must one, for a reason of your business. Who may do it and what it then needs (a review afterwards, a report before testing) is written by each library in its departure clause; with none, you may. Buddy records it as a decision (an ADR) with the reason and the rule; the board and the digest list each departure from a must rule, with its ADR. It never stops the work.
 
 **Exclusion.** What a change does not include, in your terms. X1, X2 and so on. It stops the change from growing. *"Nothing beyond the criteria above"* is a valid one.
 
 **Flows.** The file `docs/discovery/flows.md`: where people meet the solution, who may see or do what, the main case with its errors, and the states of the main thing. What is not written is not allowed.
 
-**Library.** A git repository that holds a process: standards, base applications, questions, steps, normative documents and saved prompts. A project is born from one and keeps its own copy. You start with Buddy's default library.
+**Library.** A git repository that holds a process: standards, base applications, questions, steps, normative documents, saved prompts, default quality goals and a Definition of Ready and of Done. A project is born from one and keeps its own copy. You start with Buddy's default library.
 
 **Milestone.** A delivery of value made of several changes: a first version, a phase, a proof of concept. It starts only with your go-ahead and is accepted when all its changes are.
 
 **Normative document.** An outside document the standards cite, such as a security standard at a given version. The library brings an index of them (`docs/standards/normative.md`), never the documents themselves.
 
-**Panel.** A view beside the conversation, in Claude Code or Antigravity App, of what waits for you, now and next, with a button for each thing that waits. A plugin of its own, installed once per machine.
+**Panel.** A view beside the conversation, in Claude Code or Antigravity App, of what waits for you, now and next, with a button for each thing that waits; when more than three wait (each change of a milestone counts as one), they fold behind one line of how many and of which kind. A plugin of its own, installed once per machine.
 
 **Piece.** See *Slice*.
 
-**Profile.** One stack in a library, with its own standards and base application. The default library has `empty` and `dotnet-react`. You choose one when the project is born.
+**Profile.** One stack in a library, with its own standards and base application. The default library has `empty`, `dotnet-react`, `cloudflare-own-sign-in` and `cloudflare-better-auth`. You choose one when the project is born.
 
 **Prototype manifest.** The file `docs/inputs/prototype/manifest.md`. It says, for an HTML prototype you handed over, which screens and flows are the contract, which parts are illustrative and which are fake. Buddy drafts it; you confirm it line by line.
+
+**Quality goal.** Something measurable the software must reach for your business, with its number or list: how many people at the same time, how fast a page answers, how long it may be down, how long data is kept, accessibility. Five at most, those your project's risk justifies, proposed from the library's defaults: a table of general goals plus one for your kind of application, in the same format as its rules (an id, the goal, its target and how it is measured), each a proposal and never a rule. You confirm them; they live in their own section of `docs/context.md`, each citing its id, and are what UAT measures.
 
 **Record.** A file Buddy's program keeps. The records of milestones and changes live under `docs/buddy/` and change only through the program. A step's record is the file where a step's checklist is answered for your project.
 

@@ -5,13 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildIndex, refreshIndex } from './index.mjs';
 import { BUDDY_LOCAL } from './gitdir.mjs';
-import { readContext, riskState, stepRecords, stepWaitingText } from './context.mjs';
+import { readContext, docLanguage, riskState, stepRecords, stepWaitingText } from './context.mjs';
 import { branchState } from './proc.mjs';
 import { workers as workersOf } from './workers.mjs';
 import { latestEvidence, pieceExceptions, openNotes, ESCALATED } from './evidence.mjs';
 import { named } from './ids.mjs';
-import { decisionTotals, decisionsLine } from './decisions.mjs';
+import { decisionTotals, decisionsLine, departures, departuresHead, departureText } from './decisions.mjs';
 import { boardMeasures } from './digest.mjs';
+import { languageOf, languageSet } from './tools.mjs';
 import { span } from './minutes.mjs';
 import { prototypeFiles, manifestProblems } from './prototype.mjs';
 import { requestTotals, requestTotalsText, requestNobodyText, proposedPriorities, proposedPrioritiesText, proposedDependenciesText, requestOrder, orderWarningsText } from './requests.mjs';
@@ -46,17 +47,23 @@ export function discoveryStage(repo) {
   return fs.existsSync(path.join(d, 'flows.md')) || fs.existsSync(path.join(d, 'wireframes')) ? 2 : 1;
 }
 
-export function loadBoard(repo, now, { staleMinutes = 30, index } = {}) {
+export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = null } = {}) {
   const x = index ?? buildIndex(repo); const docs = path.join(repo, 'docs'); const batches = x.batches; const asked = x.requests;
   // Where a branch stands is read from git once per branch, not once per slice: every git call is a process, and on a machine that scans each one it is seconds.
   const seen = new Map(); const stateOf = br => { const k = br ?? ''; if (!seen.has(k)) seen.set(k, branchState(repo, br)); return seen.get(k); };
   const rec = new Map([...x.milestones, ...x.changes].map(r => [r.id, r]));
-  const row = r => ({ id: r.id, title: r.title, kind: r.kind, status: r.status, rank: r.rank, change: r.change, milestone: r.milestone, updated: r.updated, branch: r.branch, depends_on: r.depends_on, departures: r.departures, merge: r.status === 'accepted' ? stateOf(r.branch) : null, assurance: r.assurance, request: r.request, steps: { done: r.steps.done, total: r.steps.total }, screens: r.data.screens || [], howto: r.data.howto || [] });
+  const row = r => ({ id: r.id, title: r.title, kind: r.kind, status: r.status, rank: r.rank, change: r.change, milestone: r.milestone, updated: r.updated, branch: r.branch, depends_on: r.depends_on, departures: r.departures, merge: r.status === 'accepted' ? stateOf(r.branch) : null, assurance: r.assurance, request: r.request, steps: { done: r.steps.done, total: r.steps.total }, screens: r.data.screens || [], howto: (r.data.howto || []).map(({ evidence, ...h }) => h) });
   const all = [...x.milestones, ...x.changes].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id)).map(row);
   // Milestones (R118) are listed apart, each with how many of its changes are accepted and how many are in each group of its page's bar (R285: the panels draw
   // the same groups from here, so the panel, the page and this board never disagree); the changes and slices carry their milestone.
-  const rows = all.filter(r => r.kind !== 'milestone');
-  const milestones = all.filter(r => r.kind === 'milestone').map(r => { const { id, title, status, rank, updated, branch } = r;
+  // An archived milestone (R243) and its changes are out of everything that counts progress; they stay visible apart, grouped by the batch they were archived in.
+  const arch = new Map(x.milestones.filter(m => m.archived).map(m => [m.id, m.archived])); const gone = r => arch.has(r.kind === 'milestone' ? r.id : r.milestone);
+  const archived = [...new Set([...arch.values()].map(a => a.batch))].sort((p, q) => p - q).map(batch => {
+    const ms = all.filter(r => r.kind === 'milestone' && arch.get(r.id)?.batch === batch).map(m => ({ id: m.id, title: m.title, list: all.filter(r => r.milestone === m.id && !r.change).map(r => ({ id: r.id, title: r.title, status: r.status })) }));
+    const a = arch.get(ms[0].id); return { batch, note: a.note, at: a.at, milestones: ms, changes: ms.reduce((n, m) => n + m.list.length, 0) };
+  });
+  const rows = all.filter(r => r.kind !== 'milestone' && !gone(r));
+  const milestones = all.filter(r => r.kind === 'milestone' && !gone(r)).map(r => { const { id, title, status, rank, updated, branch } = r;
     const ch = rows.filter(r => r.milestone === id && !r.change); return { id, title, request: r.request, status, rank, updated, branch, changes: { accepted: ch.filter(r => r.status === 'accepted').length, total: ch.length }, groups: groupCounts(rows, ch) };
   });
   // The pulse: for every slice being built, the Dev registered for it and when it was last seen (the worker registry, R60). Silence is shown, not hidden.
@@ -81,12 +88,12 @@ export function loadBoard(repo, now, { staleMinutes = 30, index } = {}) {
   const stuck = new Map(); for (const r of rows) if (!['delivered', ...CLOSED].includes(r.status) && latest(r)?.reasons?.some(t => t.includes(ESCALATED))) { const t = byId.get(r.change) ?? r; stuck.set(t.id, t); }
   for (const t of stuck.values()) waiting.push({ kind: 'accept', text: `decide: ${t.title} [${t.id}]: the work stopped after several reviews and needs your decision`, ref: t.id, since: t.updated });
   const tail = (departures, notes) => { const t = [departures ? `${departures} departure${departures === 1 ? '' : 's'} from the prototype to decide` : null, notes ? `the reviews left ${notes} note${notes === 1 ? '' : 's'}` : null].filter(Boolean).join('; '); return t ? ` (${t})` : ''; };
-  for (const r of rows) if (r.status === 'delivered' && !r.change && !parts.has(r.id)) waiting.push({ kind: 'accept', text: `try and accept: ${r.title} [${r.id}]${tail(r.departures, 0)}`, ref: r.id, since: r.updated });
+  for (const r of rows) if (r.status === 'delivered' && !r.change && !parts.has(r.id)) waiting.push({ kind: 'accept', text: `try and accept: ${r.title} [${r.id}]${tail(r.departures, 0)}`, ref: r.id, since: r.updated, notes: 0 });
   for (const [id, ps] of parts) {
     const c = byId.get(id); if (!c || CLOSED.includes(c.status)) continue;
     if (ps.every(p => ['delivered', ...CLOSED].includes(p.status)) && ps.some(p => p.status === 'delivered')) {
       const notes = ps.filter(p => p.status === 'delivered').reduce((n, p) => n + openNotes(latest(p), rec.get(p.id).data).length, 0);
-      waiting.push({ kind: 'accept', text: `try and accept: ${c.title} [${c.id}]${tail(ps.reduce((n, p) => n + (p.departures || 0), c.departures || 0), notes)}`, ref: c.id, since: ps.map(p => p.updated).sort().pop() });
+      waiting.push({ kind: 'accept', text: `try and accept: ${c.title} [${c.id}]${tail(ps.reduce((n, p) => n + (p.departures || 0), c.departures || 0), notes)}`, ref: c.id, since: ps.map(p => p.updated).sort().pop(), notes });
     }
   }
   for (const m of milestones) if (m.status === 'delivered') waiting.push({ kind: 'accept', text: `accept the milestone: ${m.title} [${m.id}]`, ref: m.id, since: m.updated });
@@ -121,7 +128,8 @@ export function loadBoard(repo, now, { staleMinutes = 30, index } = {}) {
   // The decisions of a log that says what is built (Buddy's own repository, R110): how many are decided and how many are not built yet.
   const decisions = x.decisions.some(d => d.built) ? decisionTotals(x.decisions) : null;
   const discovery = current.length || milestones.some(m => m.status === 'building') ? null : discoveryStage(repo);
-  return { now, current, discovery, next, milestones, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions };
+  // The departures from must rules the owner decided with an ADR (R312), listed for the Standards Owner; they never wait for anyone.
+  return { now, panelLang, docLang: docLanguage(repo), project: path.basename(path.resolve(repo)), current, discovery, next, milestones, archived, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions, departures: departures(repo, x.decision_records) };
 }
 
 // Several acceptances of one milestone are one line (R164): how many wait, since when, and the one way to see and answer them (the review of the
@@ -171,6 +179,7 @@ export function boardText(b) {
   for (const w of b.view ?? b.waiting) { out.push(`  - ${waitLine(w, b.now)}`); for (const u of w.under || []) out.push(`      - ${waitLine(u, b.now)}`); }
   if (b.requests) out.push('', requestTotalsText(b.requests));
   if (b.decisions) out.push('', decisionsLine(b.decisions));
+  if (b.departures?.length) out.push('', departuresHead(b.departures), ...b.departures.map(x => `  - ${departureText(x)}`));
   const title = id => b.slices.find(x => x.id === id)?.title;
   const states = (slices, pad) => {
     for (const st of STATES) {
@@ -191,7 +200,9 @@ export function boardText(b) {
     }
     const rest = b.slices.filter(r => !r.milestone); out.push('', `BACKLOG  ${rest.filter(r => !r.change).length} change(s) of no milestone`); states(rest, '  ');
   }
-  if (!b.slices.length && !ms.length) out.push('', '(no slices)');
+  const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;   // each batch of archived milestones, folded in one line (R243)
+  for (const a of b.archived || []) out.push('', `ARCHIVED  batch ${a.batch} · ${a.at.slice(0, 10)} · ${a.note} · ${pl(a.milestones.length, 'milestone')}, ${pl(a.changes, 'change')}: ${a.milestones.map(m => `${m.title} [${m.id}]`).join(', ')}`);
+  if (!b.slices.length && !ms.length && !b.archived?.length) out.push('', '(no slices)');
   return out.join('\n') + '\n';
 }
 
@@ -210,13 +221,13 @@ const W = {
   acc: ['{0} of {1} accepted', '{0} de {1} aceptados'], none: ['Nothing yet.', 'Nada por ahora.'], steps: ['{0} of {1} steps', '{0} de {1} pasos'], tasks: ['{0} of {1} tasks', '{0} de {1} tareas'], pieceNow: ['piece {0} of {1}', 'pieza {0} de {1}'], pcsBar: ['{0} of {1} delivered · {2} accepted', '{0} de {1} entregadas · {2} aceptadas'],
   pcsFold: ['See the {0} pieces', 'Ver las {0} piezas'], pieceWait: ['Delivered, waits for the rest', 'Entregada, espera al resto'],
   tag: ['building now', 'en construcción ahora'], stalled: ['STALLED? Dev last seen {0} ago', '¿ATASCADA? Dev visto hace {0}'],
-  needOwner: ['Your turn: try and accept {0} {0?change|changes}.', 'Te toca probar y aceptar {0} {0?cambio|cambios}.'], needGo: ['Needs your go-ahead to start.', 'Necesita tu visto bueno para empezar.'],
-  needAccept: ['Needs you to accept the milestone.', 'Necesita que aceptes el hito.'], needNone: ['Nothing from you for now.', 'Nada de ti por ahora.'],
+  needOwner: ['Waiting for you: try and accept {0} {0?change|changes}.', 'Espera por ti: prueba y acepta {0} {0?cambio|cambios}.'], needGo: ['Needs your go-ahead to start.', 'Necesita tu visto bueno para empezar.'],
+  needAccept: ['Waiting for you: accept the milestone.', 'Espera por ti: acepta el hito.'], needNone: ['Nothing from you for now.', 'Nada de ti por ahora.'],
   refining: ['Being defined', 'Por definir'], ready: ['Ready to start', 'Lista para empezar'], building: ['Being built', 'En construcción'], blocked: ['Blocked', 'Bloqueada'],
-  rework: ['In rework', 'En retrabajo'], delivered: ['Ready for you to try', 'Para que la pruebes'], accepted: ['Accepted', 'Aceptada'], abandoned: ['Abandoned', 'Descartada'],
+  rework: ['In rework', 'En retrabajo'], delivered: ['Waiting for you', 'Espera por ti'], accepted: ['Accepted', 'Aceptada'], abandoned: ['Abandoned', 'Descartada'],
   m_refining: ['Not started', 'Sin empezar'], m_ready: ['Waiting for your go-ahead', 'Esperando tu visto bueno'], m_building: ['Being built', 'En construcción'],
-  m_delivered: ['Waiting for your acceptance', 'Esperando tu aceptación'], m_accepted: ['Done', 'Hecho'],
-  g_owner: ['Your turn', 'Te toca a ti'], g_agent: ['In progress', 'En marcha'], g_define: ['To define', 'Por definir'], g_done: ['Done', 'Hecho'],
+  m_delivered: ['Waiting for you', 'Espera por ti'], m_accepted: ['Done', 'Hecho'],
+  g_owner: ['Waiting for you', 'Espera por ti'], g_agent: ['In progress', 'En marcha'], g_define: ['To define', 'Por definir'], g_done: ['Done', 'Hecho'],
   h_owner: ['Try them and accept, or say what is wrong.', 'Pruébalas y acéptalas, o di qué está mal.'], h_agent: ['Buddy and Dev are working on these.', 'Buddy y Dev trabajan en estas.'],
   h_define: ['Refined with you before they are built.', 'Se refinan contigo antes de construirse.'],
   recorded: ['accepted, recorded only', 'aceptada, solo registrada'], signed: ['accepted, signed', 'aceptada, firmada'], host: ['accepted, approved on the host', 'aceptada, aprobada en el host'],
@@ -227,14 +238,19 @@ const W = {
   rt_feat: ['feature', 'funcionalidad'], rt_fix: ['fix', 'corrección'], rt_chore: ['chore', 'tarea'], rt_refactor: ['refactor', 'refactor'], rt_docs: ['docs', 'documentación'], rt_quick_fix: ['quick fix', 'arreglo rápido'],
   pcsBlocked: ['{0} blocked', '{0} bloqueadas'], pcsLeft: ['{0} abandoned, not counted', '{0} descartadas, no cuentan'],
   pathT: ['Path to the release', 'Camino hasta la entrega'], today: ['Today', 'Hoy'], youAct: ['You act', 'Actúas tú'], builtIn: ['Built in it', 'Se construye'], andMore: ['and {0} more', 'y {0} más'],
-  todayN: ['{0} {0?thing waits|things wait} for you, in the box above', '{0} {0?cosa espera|cosas esperan} por ti, en el recuadro de arriba'],
+  todayN: ['{0} {0?change is|changes are} waiting for you, in the box above', '{0} {0?cambio espera|cambios esperan} por ti, en el recuadro de arriba'], todayO: ['Something is waiting for you, in the box above', 'Algo espera por ti, en el recuadro de arriba'],
+  waitingAny: ['Waiting for you', 'Espera por ti'], alsoWait: ['Besides the changes:', 'Además de los cambios:'],
   nothingNow: ['Nothing from you for now.', 'Nada de ti por ahora.'], pGo: ['Give the go-ahead to start it', 'Da el visto bueno para empezarlo'], pTry: ['Try and accept {0} {0?change|changes}', 'Prueba y acepta {0} {0?cambio|cambios}'],
   pAcc: ['Accept the milestone', 'Acepta el hito'], pNoCh: ['No changes defined yet', 'Aún sin cambios definidos'],
   lookT: ['Since you last looked', 'Desde la última vez que miraste'], lookSince: ['counting from {0}', 'contando desde {0}'], lkNone: ['Nothing changed.', 'Nada cambió.'],
   lk_delivered: ['Delivered: {0}', 'Entregado: {0}'], lk_accepted: ['Accepted: {0}', 'Aceptado: {0}'], lk_started: ['Started: {0}', 'Empezado: {0}'],
-  ownT: ['Your test', 'Tu prueba'], ownH: ['What you try and accept for this group.', 'Lo que pruebas y aceptas de este grupo.'],
+  lineTry: ['Try and accept {0} {0?change|changes}; start with «{1}»', 'Prueba y acepta {0} {0?cambio|cambios}; empieza por «{1}»'], lineBuild: ['Nothing: Buddy is building «{0}»', 'Nada: Buddy está construyendo «{0}»'], lineNone: ['Nothing from you for now', 'Nada de ti por ahora'], stReview: ['Built, waiting for you', 'Construido, espera por ti'],
+  tileMs: ['{0}: {1} {1?change|changes} to try and accept', '{0}: {1} {1?cambio|cambios} para probar y aceptar'], tileLoose: ['Outside any milestone: {0} {0?change|changes} to try and accept', 'Sin hito: {0} {0?cambio|cambios} para probar y aceptar'],
+  depN: ['{0} {0?departure|departures} from the prototype to decide', '{0} {0?desviación|desviaciones} del prototipo por decidir'], noteN: ['the reviews left {0} {0?note|notes}', 'las revisiones dejaron {0} {0?nota|notas}'],
   ownHow: ['How to try it ({0})', 'Cómo probarlo ({0})'], ownNone: ['No way to try it has been written.', 'Aún no se escribió cómo probarlo.'], expect: ['See', 'Verás'],
   pause: ['Pause updates', 'Pausar actualización'], resume: ['Resume updates', 'Reanudar actualización'], hold: ['Not updating while you read', 'Sin actualizar mientras lees'],
+  depT: ['For the Standards Owner: departures from must rules ({0})', 'Para el dueño de los estándares: desvíos de reglas obligatorias ({0})'], depGone: ['rule not found', 'regla no encontrada'],
+  archT: ['Archived: {0}', 'Archivado: {0}'], msN: ['{0} {0?milestone|milestones}', '{0} {0?hito|hitos}'],
   merged: ['merged into {0}', 'integrada en {0}'], pending: ['waiting to merge into {0}', 'esperando integrarse en {0}'], unknown: ['branch not found here', 'rama no encontrada aquí'],
 };
 // What waits for you is composed in English by the program; the common lines are put into Spanish here, any other keeps its English words.
@@ -255,7 +271,7 @@ export const ES = [[/^try and accept: /, 'prueba y acepta: '], [/^decide: /, 'de
   [/ \| and (\d+) more\b/, ' | y $1 más']];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // The language of the records' own text (A4): the titles and texts of the records are shown as they were written, and marked, so that a page in the other language reads them right.
-const RECORD_LANG = 'en';
+let RECORD_LANG = 'en';   // set by boardHtml from the project's documentation language
 const rec = s => `<span lang="${RECORD_LANG}">${esc(s)}</span>`;
 class Safe { constructor(h) { this.h = h; } }
 const recA = s => new Safe(rec(s));
@@ -273,7 +289,7 @@ const style = `:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mute:#6b6b70;--lin
 @media (prefers-color-scheme:dark){:root{--bg:#151517;--card:#1f1f22;--ink:#ececef;--mute:#9a9aa2;--line:#323236;--owner:#ffa940;--on-owner:#151517;--owner-bg:#3a2a12;--agent:#6ea2ff;--agent-bg:#17263f;--define:#9a9aa2;--define-bg:#2a2a2e;--done:#5cc98a;--done-bg:#15301f;--blocked:#ff7b6b}}
 html[lang=en] [data-l=es],html[lang=es] [data-l=en]{display:none}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}main{max-width:980px;margin:0 auto;padding:20px 16px 56px}
-h1{font-size:22px;margin:0}h2,h3{margin:0}.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.sub,.k,.meta,.help,.empty{color:var(--mute);font-size:13px}.sub{margin:2px 0 16px}.k{margin:8px 0 0}
+h1{font-size:22px;margin:0}.where{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:0 0 14px;padding:10px 14px;border-radius:10px;border-left:6px solid var(--define);background:var(--define-bg);font-size:16px}.where.owner{border-color:var(--owner);background:var(--owner-bg)}.where.agent{border-color:var(--agent);background:var(--agent-bg)}.where .stage{color:var(--mute);font-size:14px}.where .do{font-weight:700;flex:1 1 220px;min-width:0}h2,h3{margin:0}.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.sub,.k,.meta,.help,.empty{color:var(--mute);font-size:13px}.sub{margin:2px 0 16px}.k{margin:8px 0 0}
 .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.lang{display:flex;gap:4px}.lang button,.pause{font:inherit;font-size:12px;min-height:24px;min-width:34px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap;overflow-wrap:normal}.lang button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .pause[data-state=run] [data-s=paused],.pause[data-state=paused] [data-s=run]{display:none}.hold{font-size:12px;color:var(--mute)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-bottom:16px}.box,.ms,.fold{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}.tiles .box{margin:0}
@@ -295,10 +311,10 @@ summary{cursor:pointer}summary.meta{display:list-item;margin-left:18px;color:var
 .mt{width:100%;border-collapse:collapse;margin-top:8px}.mt td,.mt th{padding:6px 6px 6px 0;border-top:1px solid var(--line);vertical-align:middle;font-size:14px;text-align:left}.mt th{font-size:12px;font-weight:600;color:var(--mute);border-top:0}.mt .bc{width:64px}.mt .n{text-align:right;white-space:nowrap}.mt .name{font-weight:600;overflow-wrap:normal}@media (max-width:420px){.mt .bc,.mt th:nth-child(3){display:none}}.mt .seg{flex:none;position:relative}.ms header>div{min-width:0;flex:1 1 260px}.ms header>.need{max-width:100%}.goal{margin:2px 0;font-size:14px}.pb{margin:6px 0 0}.pb .seg{margin-top:3px}
 .bar.small{height:6px;margin:6px 0}.s-blocked{background:var(--blocked)}.own{margin-top:10px;border:1px solid var(--owner);background:var(--owner-bg);border-radius:8px;padding:8px 10px}.own h4{margin:0;font-size:13px;color:var(--owner)}.own ul,.own ol{margin:4px 0 0;padding-left:18px}.own li{margin:4px 0}.own p{margin:2px 0}
 ol.path{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}ol.path>li{display:flex;gap:10px;padding:8px 10px;border-left:4px solid var(--line);border-radius:8px;background:var(--bg)}ol.path>li.owner{border-color:var(--owner);background:var(--owner-bg)}ol.path ul{margin:2px 0;padding-left:18px}ol.path p{margin:2px 0}ol.path>li>div{min-width:0;flex:1}.no{flex:none;width:22px;height:22px;border-radius:50%;background:var(--define-bg);text-align:center;font-weight:700;font-size:12px;line-height:22px}.owner>.no{background:var(--owner);color:var(--on-owner)}
-.mix{display:flex;gap:4px 16px;flex-wrap:wrap;margin:0 0 6px}.item .meta{display:block;margin-top:3px}.item .row .meta{display:inline}.item summary.meta{display:list-item}`;
+.mix{display:flex;gap:4px 16px;flex-wrap:wrap;margin:0 0 6px}.item .meta{display:block;margin-top:3px}.item .row .meta{display:inline}.item summary.meta{display:list-item}.arch h3{font-size:14px;margin:10px 0 0}`;
 // The language and the time in the viewer's zone; then the reload: every 10 s, never while text is selected or a control (but the two top buttons) has focus, paused when the viewer says so
 // (remembered like the language), with the open folds, the scroll and the focus put back after it.
-const script = `(function(){var h=document.documentElement,L,T=document.querySelectorAll('time[datetime]');try{L=localStorage.getItem('buddy-lang')}catch(e){}if(L!=='es'&&L!=='en')L=/^es/i.test(navigator.language||'')?'es':'en';
+const script = `(function(){var h=document.documentElement,L,T=document.querySelectorAll('time[datetime]');try{L=localStorage.getItem('buddy-lang')}catch(e){}if(L!=='es'&&L!=='en')L=h.getAttribute('data-default')||(/^es/i.test(navigator.language||'')?'es':'en');
 function set(l){h.lang=l;document.title=h.getAttribute('data-title-'+l);var b=document.querySelectorAll('.lang button');for(var i=0;i<b.length;i++)b[i].setAttribute('aria-pressed',String(b[i].getAttribute('data-set')===l));
 for(i=0;i<T.length;i++){var d=new Date(T[i].getAttribute('datetime'));if(!isNaN(d))try{T[i].textContent=d.toLocaleString(l,{dateStyle:'medium',timeStyle:'short'})}catch(e){}}}
 var g=document.querySelector('.lang');g.hidden=false;g.addEventListener('click',function(e){var l=e.target.getAttribute('data-set');if(!l)return;set(l);try{localStorage.setItem('buddy-lang',l)}catch(x){}});set(L)})();
@@ -317,6 +333,7 @@ export function effState(rows, r) {
 }
 
 export function boardHtml(b, m) {
+  RECORD_LANG = b.docLang === 'es' ? 'es' : 'en';
   // The measures (live-board AC7, AC10) come from `boardMeasures`; without them the page has no look-back and no process fold. Minutes and days read the same in both languages.
   const ownerMs = id => (m?.minutes.milestones || []).find(x => x.id === id);
   const top = b.slices.filter(r => !r.change); const byId = new Map(b.slices.map(r => [r.id, r]));
@@ -325,16 +342,12 @@ export function boardHtml(b, m) {
   const mergeTx = m => (m && ['merged', 'pending', 'unknown'].includes(m.state) ? tx(m.state, m.trunk) : '');   // another state (none) says nothing: it was reading the word "Nothing yet" (the audit's m7)
   // a title in a line of what waits for you is marked with the records' language, wherever it stands in the line
   const marked = h => [...ttl].reduce((s, [k, t]) => s.split(esc(k)).join(`${rec(t)} [${esc(k.slice(t.length + 2, -1))}]`), h);
-  const waitHtml = w => { const t = ES.reduce((s, [re, to]) => s.replace(re, to), w.text); const sfx = w.since ? `  · ${age(w.since, b.now)}` : ''; return `<li>${marked(both(w.text + sfx, t + sfx))}${w.under?.length ? `<ul>${w.under.map(waitHtml).join('')}</ul>` : ''}</li>`; };
-  const view = b.view ?? b.waiting;
+  const noCmd = t => t.replace(/\s*\((?:[^()]*\s)?buddy [^()]*\)/g, '');   // the owner talks to Buddy, never to the program: a command in a line never reaches him
+  const waitInner = w => { const en_ = noCmd(w.text); const t = ES.reduce((s, [re, to]) => s.replace(re, to), en_); const sfx = w.since ? `  · ${age(w.since, b.now)}` : ''; return marked(both(en_ + sfx, t + sfx)); };
+  const waitHtml = w => `<li>${waitInner(w)}</li>`;
   const stepOf = c => (c.step ? tx('step', c.step.n, c.step.total, recA(c.step.text)) : '');
   const nextHtml = !b.next ? tx('queued') : b.next.kind === 'milestone' ? tx('nextMs', recA(b.next.title), b.next.id)
     : `${rec(b.next.title)} [${esc(b.next.id)}]${b.next.change ? `, ${tx('pieceOf', recA(`${b.next.change.title} [${b.next.change.id}]`))}` : ''} · ${b.next.waits_for?.length ? tx('waitsNext', recA(b.next.waits_for.map(o => `${o.title} [${o.id}]`).join(', '))) : tx(b.next.status in W ? b.next.status : 'ready')}`;
-  const tiles = `<div class="tiles"><section class="box ${view.length ? 'owner' : ''}"><h2>${view.length ? tx('waiting', view.length) : tx('nothing')}</h2>${view.length ? `<ul>${view.map(waitHtml).join('')}</ul>` : ''}</section>
-<section class="box agent"><h2>${tx('now')}</h2>${(b.current || []).length ? `<ul>${b.current.map(c => `<li>${rec(c.title)} [${esc(c.id)}]${c.step ? ` · ${stepOf(c)}` : ''}</li>`).join('')}</ul>` : `<p>${b.discovery ? tx('d' + b.discovery) : tx('idle')}</p>`}<h2 style="margin-top:10px">${tx('next')}</h2><p>${nextHtml}</p></section></div>`;
-  // What changed since the owner last looked (AC20): from the digest's own reading of his last look, in his words; nothing when he never marked one.
-  const lk = m?.looked; const shownLk = (lk?.items || []).slice(0, 8);
-  const lookHtml = !lk ? '' : `<section class="box"><h2>${tx('lookT')}</h2><p class="meta">${tx('lookSince', new Safe(`<time datetime="${esc(lk.since)}">${esc(lk.since.slice(0, 16).replace('T', ' '))} UTC</time>`))}</p>${shownLk.length ? `<ul>${shownLk.map(i => `<li>${tx('lk_' + i.kind, recA(i.title))}</li>`).join('')}${lk.items.length > 8 ? `<li class="meta">${tx('andMore', lk.items.length - 8)}</li>` : ''}</ul>` : `<p>${tx('lkNone')}</p>`}</section>`;
   // The overall bar (AC18): each milestone as wide as its changes, filled by those accepted; the changes of no milestone apart, outside the percentage.
   const ms = b.milestones || []; const sum = k => ms.reduce((n, m) => n + m.changes[k], 0); const loose = top.filter(r => !r.milestone);
   const mstate = m => tx(W['m_' + m.status] ? 'm_' + m.status : m.status in W ? m.status : 'm_refining');
@@ -356,58 +369,84 @@ export function boardHtml(b, m) {
       + (p ? `<div class="pb"><span class="meta now">${tx('now')}: ${tx('pieceNow', i + 1, n)} — ${rec(p.title)}</span>${p.steps.total ? `<br>${tasks(p)}${fill_(p.steps.done, p.steps.total)}` : ''}</div>` : '')
       + `<details class="pcs"><summary class="meta">${tx('pcsFold', ps.length)}</summary><ul class="l">${ps.map((q, j) => `<li class="item ${q.status === 'delivered' ? 'define' : GROUP[q.status] ?? 'agent'}"><b>${j + 1}. ${rec(q.title)}</b><div class="row">${pchip(q)}${tasks(q)}</div></li>`).join('')}</ul></details>`; };
   // A change's card: its title, its state, its tasks or its pieces, and what it waits for; nothing meant for developers (AC21).
+  const ways = r => [...(r.howto || []), ...kids(r.id).flatMap(p => p.howto || [])];
+  // What a change waiting for the owner carries in its own card (AC3): the departures to decide, the notes of the reviews, and how to try it; the list of changes is this one.
+  const ownExtra = r => { const dep = (r.departures || 0) + kids(r.id).reduce((n, p) => n + (p.departures || 0), 0); const nt = waitBy.get(r.id)?.notes || 0; const w = ways(r);
+    const tail = [dep ? tx('depN', dep) : '', nt ? tx('noteN', nt) : ''].filter(Boolean).join(' · ');
+    return (tail ? `<p class="wl">${tail}</p>` : '') + (w.length ? `<details><summary class="meta">${tx('ownHow', w.length)}</summary><ol>${w.map(h => `<li>${rec(h.steps)} <i>${tx('expect')}: ${rec(h.expect)}</i></li>`).join('')}</ol></details>` : `<p class="meta">${tx('ownNone')}</p>`); };
   const item = r => { const st = eff(r); const g = GROUP[st] ?? 'agent'; const now = (b.current || []).some(c => c.id === r.id); const ps = kids(r.id);
     const acc = r.assurance ? `<span class="meta">${tx(r.assurance)}${mergeTx(r.merge) ? ' · ' + mergeTx(r.merge) : ''}</span>` : '';
-    return `<li class="item ${g}${now ? ' now' : ''}"><b>${rec(titleText(r))}</b><div class="row">${chip(g, st)}${!ps.length && r.steps.total ? `<span class="meta">${tx('steps', r.steps.done, r.steps.total)}</span>` : ''}${now ? `<span class="meta now">${tx('tag')}</span>` : ''}${acc}${r.pulse?.stale ? `<span class="meta now">${tx('stalled', r.pulse.ago)}</span>` : ''}</div>${ps.length ? pieceBlock(ps) : ''}${waitsEn(r).length ? `<p class="wl">${waitsEn(r).join(' · ')}</p>` : ''}</li>`; };
+    return `<li class="item ${g}${now ? ' now' : ''}"><b>${rec(titleText(r))}</b><div class="row">${chip(g, st)}${!ps.length && r.steps.total ? `<span class="meta">${tx('steps', r.steps.done, r.steps.total)}</span>` : ''}${now ? `<span class="meta now">${tx('tag')}</span>` : ''}${acc}${r.pulse?.stale ? `<span class="meta now">${tx('stalled', r.pulse.ago)}</span>` : ''}</div>${ps.length ? pieceBlock(ps) : ''}${waitsEn(r).length ? `<p class="wl">${waitsEn(r).join(' · ')}</p>` : ''}${GROUP[st] === 'owner' ? ownExtra(r) : ''}</li>`; };
   const of = (list, g) => list.filter(r => (GROUP[eff(r)] ?? 'agent') === g);
+  // What waits for the owner is counted once (AC2): the changes in his group, and every other thing that waits (a question, a merge, a priority); the line at the top, the heading and each milestone use these.
+  const isTry = w => w.kind === 'accept' && byId.has(w.ref) && w.text.startsWith('try and accept:');
+  const others = (b.waiting ?? []).filter(w => !isTry(w)); const ownerCh = of(top, 'owner'); const total = ownerCh.length + others.length;   // the number is that of changes (ownerCh); the rest (a question, a merge, a request, the risk) is listed under the heading but never added to it
+  const waitBy = new Map((b.waiting ?? []).filter(isTry).map(w => [w.ref, w]));
   const bar = list => { const n_ = groupCounts(b.slices, list); const seg = BARS.map(g => [g, n_[g]]).filter(([, n]) => n);
     return `<div class="bar" aria-hidden="true">${seg.map(([g, n]) => `<span class="s-${g}" style="flex:${n}"></span>`).join('')}</div><div class="legend">${seg.map(([g, n]) => `<span><i class="dot ${g}"></i>${n} ${tx('g_' + g).toLowerCase()}</span>`).join('')}</div>`; };
-  // My own test (AC9): only in the group waiting for me, what I try and accept for each change, from the ways to try its criteria (its pieces' too).
-  const ownTest = rs => { const ls = rs.filter(r => r.status !== 'abandoned'); if (!ls.length) return '';
-    const ways = r => [...(r.howto || []), ...kids(r.id).flatMap(p => p.howto || [])];
-    const one = r => { const w = ways(r); return `<li><b>${rec(r.title)}</b>${w.length ? `<details><summary class="meta">${tx('ownHow', w.length)}</summary><ol>${w.map(h => `<li>${rec(h.steps)} <i>${tx('expect')}: ${rec(h.expect)}</i></li>`).join('')}</ol></details>` : `<p class="meta">${tx('ownNone')}</p>`}</li>`; };
-    return `<div class="own"><h4>${tx('ownT')}</h4><p class="help">${tx('ownH')}</p><ul>${ls.map(one).join('')}</ul></div>`; };
   // The path from today to the release (AC2): only with two or more milestones still ahead; "Today" points at what waits for me without repeating it, then each milestone not accepted, in order,
   // with what is built in it; the steps where I act (give the go-ahead, try and accept) are in my colour.
   const lives = ms.filter(m => m.status !== 'accepted');
   const pathStep = (n, owner, head, body) => `<li class="${owner ? 'owner' : ''}"><span class="no">${n}</span><div><b>${head}</b>${owner ? ` ${chip('owner', 'youAct')}` : ''}${body}</div></li>`;
   const pathHtml = lives.length < 2 ? '' : `<section class="box"><h2>${tx('pathT')}</h2><ol class="path">${[
-    pathStep(1, view.length > 0, tx('today'), `<p class="meta">${view.length ? tx('todayN', view.length) : tx('nothingNow')}</p>`),
+    pathStep(1, total > 0, tx('today'), `<p class="meta">${ownerCh.length ? tx('todayN', ownerCh.length) : total ? tx('todayO') : tx('nothingNow')}</p>`),
     ...lives.map((m, k) => { const list = top.filter(r => r.milestone === m.id && r.status !== 'abandoned' && r.status !== 'accepted'); const mine = of(list, 'owner').length;
       const acts = [m.status === 'ready' ? tx('pGo') : null, mine ? tx('pTry', mine) : null, m.status === 'delivered' ? tx('pAcc') : null].filter(Boolean);
-      const built = list.slice(0, 4).map(r => `<li>${rec(r.title)}</li>`).join('') + (list.length > 4 ? `<li class="meta">${tx('andMore', list.length - 4)}</li>` : '');
-      return pathStep(k + 2, acts.length > 0, `${rec(m.title)} <span class="meta">${mstate(m)}</span>`, `${acts.length ? `<ul class="act">${acts.map(a => `<li>${a}</li>`).join('')}</ul>` : ''}<p class="meta">${tx('builtIn')}:</p>${list.length ? `<ul>${built}</ul>` : `<p class="meta">${tx('pNoCh')}</p>`}`); })].join('')}</ol></section>`;
+      const rest = list.filter(r => !ownerCh.includes(r)); const built = rest.slice(0, 4).map(r => `<li>${rec(r.title)}</li>`).join('') + (rest.length > 4 ? `<li class="meta">${tx('andMore', rest.length - 4)}</li>` : '');   // what waits for the owner is in its card, not here again
+      return pathStep(k + 2, acts.length > 0, `${rec(m.title)} <span class="meta">${mstate(m)}</span>`, `${acts.length ? `<ul class="act">${acts.map(a => `<li>${a}</li>`).join('')}</ul>` : ''}${rest.length ? `<p class="meta">${tx('builtIn')}:</p><ul>${built}</ul>` : list.length ? '' : `<p class="meta">${tx('pNoCh')}</p>`}`); })].join('')}</ol></section>`;
   const card = (m, open) => { const list = top.filter(r => r.milestone === m.id); const mine = of(list, 'owner').length;
     const need = mine ? tx('needOwner', mine) : m.status === 'ready' ? tx('needGo') : m.status === 'delivered' ? tx('needAccept') : tx('needNone');
     const groups = !open ? '' : `<div class="groups">${GROUPS.map(g => { const rs = of(list, g); if (!rs.length && g !== 'owner') return '';
-      const body = (rs.length ? `<ul class="l">${rs.map(item).join('')}</ul>` : `<p class="empty">${tx('none')}</p>`) + (g === 'owner' ? ownTest(rs) : '');
+      const body = rs.length ? `<ul class="l">${rs.map(item).join('')}</ul>` : `<p class="empty">${tx('none')}</p>`;
       return g === 'done' ? `<details class="group done"><summary><h3>${tx('g_done')} <span class="meta">${rs.length}</span></h3></summary>${body}</details>`
         : `<section class="group ${g}"><h3>${tx('g_' + g)} <span class="meta">${rs.length}</span></h3><p class="help">${tx('h_' + g)}</p>${body}</section>`; }).join('')}</div>`;
     return `<article class="ms"><header><div><p class="kick">${tx('ms')}</p><h2>${rec(m.title)}</h2>${m.request ? `<p class="goal">${rec(m.request)}</p>` : ''}<p class="meta">${mstate(m)} · ${tx('acc', m.changes.accepted, m.changes.total)}</p></div><p class="need ${mine ? 'owner' : ''}">${need}</p></header>${bar(list)}${groups}</article>`; };
-  const live = ms.filter(m => m.status !== 'accepted'); const current = live.find(m => ['building', 'delivered'].includes(m.status)) ?? live[0];
+  const live = ms.filter(m => m.status !== 'accepted'); const current = live.find(m => m.id === ownerCh[0]?.milestone) ?? live.find(m => ['building', 'delivered'].includes(m.status)) ?? live[0];   // the line names the milestone of the change it points to
+  // The owner's line (AC1): where he stands (the milestone and its stage) and the one thing to do now, before everything else.
+  const gc = current ? groupCounts(b.slices, top.filter(r => r.milestone === current.id)) : null;
+  const stage = !current ? '' : current.status === 'delivered' || (gc.owner && !gc.agent && !gc.define) ? tx('stReview') : mstate(current);
+  const act = ownerCh.length ? tx('lineTry', ownerCh.length, recA(ownerCh[0].title)) : others.length ? waitInner(others[0]) : current?.status === 'ready' ? tx('pGo') : (b.current || []).length ? tx('lineBuild', recA(b.current[0].title)) : tx('lineNone');
+  const tone = total || current?.status === 'ready' ? 'owner' : (b.current || []).length ? 'agent' : 'define';
+  const whereHtml = `<p class="where ${tone}">${current ? `<b>${rec(current.title)} [${esc(current.id)}]</b><span class="stage">${stage}</span>` : ''}<span class="do">${act}</span></p>`;
+  // What waits for the owner, once (AC2, AC3): the changes by milestone (each is in its own card below), then every other thing that waits.
+  const perMs = ms.map(m => [m, of(top.filter(r => r.milestone === m.id), 'owner').length]).filter(([, n]) => n); const nLoose = of(loose, 'owner').length;
+  const tiles = `<div class="tiles"><section class="box ${total ? 'owner' : ''}"><h2>${ownerCh.length ? tx('waiting', ownerCh.length) : others.length ? tx('waitingAny') : tx('nothing')}</h2>${total ? `<ul>${[...perMs.map(([m, n]) => `<li>${tx('tileMs', recA(m.title), n)}</li>`), ...(nLoose ? [`<li>${tx('tileLoose', nLoose)}</li>`] : []), ...(ownerCh.length && others.length ? [`<li class="meta">${tx('alsoWait')}</li>`] : []), ...others.map(waitHtml)].join('')}</ul>` : ''}</section>
+<section class="box agent"><h2>${tx('now')}</h2>${(b.current || []).length ? `<ul>${b.current.map(c => `<li>${rec(c.title)} [${esc(c.id)}]${c.step ? ` · ${stepOf(c)}` : ''}</li>`).join('')}</ul>` : `<p>${b.discovery ? tx('d' + b.discovery) : tx('idle')}</p>`}<h2 style="margin-top:10px">${tx('next')}</h2><p>${nextHtml}</p></section></div>`;
+  // What changed since the owner last looked (AC20): from the digest's own reading of his last look, in his words; nothing when he never marked one. A change that waits for him is in its card, not here again.
+  const lk = m?.looked; const lkItems = (lk?.items || []).filter(i => !(i.kind === 'delivered' && ownerCh.some(r => r.id === i.id))); const shownLk = lkItems.slice(0, 8);
+  const lookHtml = !lk || (lk.items.length && !lkItems.length) ? '' : `<section class="box"><h2>${tx('lookT')}</h2><p class="meta">${tx('lookSince', new Safe(`<time datetime="${esc(lk.since)}">${esc(lk.since.slice(0, 16).replace('T', ' '))} UTC</time>`))}</p>${shownLk.length ? `<ul>${shownLk.map(i => `<li>${tx('lk_' + i.kind, recA(i.title))}</li>`).join('')}${lkItems.length > 8 ? `<li class="meta">${tx('andMore', lkItems.length - 8)}</li>` : ''}</ul>` : `<p>${tx('lkNone')}</p>`}</section>`;
   const looseHtml = !ms.length ? `<ul class="l">${top.map(item).join('')}</ul>` : loose.length ? `<details class="fold"><summary><b>${tx('loose')}</b> <span class="meta">${loose.length}</span></summary><ul class="l">${loose.map(item).join('')}</ul></details>` : '';
   // How the process is going (AC10), folded at the end: for the milestone in progress the average time a change spent in each stage, how many times it asked me and how long it waited, then the work mix and the routes.
   const chs = current ? top.filter(r => r.milestone === current.id) : top;
   const avg = ['refining', 'ready', 'building', 'delivered'].map(k => { const v = chs.map(r => m?.stages?.[r.id]?.[k] || 0).filter(n => n > 0); return v.length ? [k, Math.round(v.reduce((a, c) => a + c, 0) / v.length)] : null; }).filter(Boolean);
   const mixOk = m?.work_mix?.total || Object.keys(m?.routes || {}).length; const asks = current && ownerMs(current.id)?.asked ? ownerMs(current.id) : null;
   const procHtml = !m || !(avg.length || asks || mixOk) ? '' : `<details class="fold"><summary><b>${tx('procT')}</b></summary>${current ? `<p class="meta">${tx('procFor', recA(current.title))}</p>` : ''}${avg.length ? `<p class="meta">${tx('stagesT')} ${avg.map(([k, n]) => `${tx(k)} <span class="nw">${span(n)}</span>`).join(' · ')}</p>` : ''}${asks ? `<p class="meta">${tx('asked', asks.asked, span(asks.waited_minutes))}</p>` : ''}${m.work_mix?.total ? `<h3 class="meta">${tx('mixT', m.work_mix.days, m.work_mix.total)}</h3><p class="mix">${['product', 'tests', 'records', 'evidence', 'process'].map(k => `<span><b>${m.work_mix.share[k]}%</b> ${tx('mx_' + k)}</span>`).join('')}</p>` : ''}${Object.keys(m.routes || {}).length ? `<p class="meta">${tx('routesT', m.work_mix.days)}: ${Object.entries(m.routes).filter(([, n]) => n > 0).map(([k, n]) => `${W['rt_' + k] ? tx('rt_' + k) : esc(k)} ${n}`).join(' · ')}</p>` : ''}</details>`;
-  return `<!doctype html><html lang="en" data-title-en="Buddy board" data-title-es="Tablero de Buddy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Buddy board</title><style>
+  // The archived milestones (R243), folded, one fold per batch: its note and date, what it cost (its changes, and the owner's minutes when the measures have them), each milestone with its changes.
+  const cost = a => { const ws = (m?.minutes.milestones || []).filter(x => a.milestones.some(y => y.id === x.id)); const n = ws.reduce((k, x) => k + x.asked, 0); return n ? ` · ${tx('asked', n, span(ws.reduce((k, x) => k + x.waited_minutes, 0)))}` : ''; };
+  const archHtml = (b.archived || []).map(a => `<details class="fold arch"><summary><b>${tx('archT', recA(a.note))}</b> <span class="meta"><time datetime="${esc(a.at)}">${esc(a.at.slice(0, 10))}</time> · ${tx('msN', a.milestones.length)} · ${a.changes} ${tx('chg', a.changes)}${cost(a)}</span></summary>${a.milestones.map(x => `<h3>${rec(x.title)}</h3><ul class="l">${x.list.map(c => `<li class="item ${GROUP[c.status] ?? 'agent'}"><b>${rec(c.title)}</b></li>`).join('')}</ul>`).join('')}</details>`).join('');
+  const deps = b.departures || [];   // R312: for the Standards Owner, each with its ADR
+  const byDec = new Map(); for (const x of deps) byDec.set(x.id, [...(byDec.get(x.id) || []), x]);   // by decision: the same one is not said once per rule (the audit)
+  const depHtml = !deps.length ? '' : `<details class="fold"><summary><b>${tx('depT', deps.length)}</b></summary><ul>${[...byDec].map(([id, xs]) => `<li>${rec(xs[0].title)} [${esc(id)}]: ${xs.map(x => `${esc(x.rule)}${x.text ? `: ${rec(x.text)}` : ''}${x.missing ? ` (${tx('depGone')})` : ''}`).join('; ')}</li>`).join('')}</ul></details>`;
+  const pn = b.project ? `${esc(b.project)} · ` : ''; const dl = b.panelLang === 'es' ? 'es' : 'en';
+  return `<!doctype html><html lang="${dl}"${b.panelLang ? ` data-default="${dl}"` : ''} data-title-en="${pn}Buddy board" data-title-es="${pn}Tablero de Buddy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pn}${dl === 'es' ? 'Tablero de Buddy' : 'Buddy board'}</title><style>
 ${style}
-</style></head><body><main><div class="top"><div><h1>${tx('title')}</h1><p class="sub"><time datetime="${esc(b.now)}">${esc(b.now.slice(0, 16).replace('T', ' '))} UTC</time> · ${tx('gen')}</p></div><div class="ctl"><span class="hold" role="status" hidden>${tx('hold')}</span><button type="button" class="pause" data-state="run" hidden><span data-s="run">${tx('pause')}</span><span data-s="paused">${tx('resume')}</span></button><div class="lang" hidden role="group" aria-label="Language / Idioma"><button type="button" data-set="en" aria-pressed="true">EN</button><button type="button" data-set="es" aria-pressed="false">ES</button></div></div></div>
+</style></head><body><main><div class="top"><div><h1>${pn}${tx('title')}</h1><p class="sub"><time datetime="${esc(b.now)}">${esc(b.now.slice(0, 16).replace('T', ' '))} UTC</time> · ${tx('gen')}</p></div><div class="ctl"><span class="hold" role="status" hidden>${tx('hold')}</span><button type="button" class="pause" data-state="run" hidden><span data-s="run">${tx('pause')}</span><span data-s="paused">${tx('resume')}</span></button><div class="lang" hidden role="group" aria-label="Language / Idioma"><button type="button" data-set="en" aria-pressed="true">EN</button><button type="button" data-set="es" aria-pressed="false">ES</button></div></div></div>
+${whereHtml}
 ${tiles}
 ${lookHtml}${pathHtml}
 ${overall}
-${live.map(m => card(m, m === current)).join('\n')}
-${looseHtml}${procHtml}</main><script>${script}</script></body></html>
+${live.map(m => card(m, m === current || of(top.filter(r => r.milestone === m.id), 'owner').length > 0)).join('\n')}
+${looseHtml}${archHtml}${depHtml}${procHtml}</main><script>${script}</script></body></html>
 `;
 }
 
 // The page of the open board, kept current (A1, A2 of live-board): a command that wrote a record calls this, and the page `.buddy/board.html` is rewritten
 // only when it already exists (the owner asked for it once with `buddy board --out .buddy/board.html`). It never makes the command fail: a page that cannot be written stays as it was.
+export const panelLanguage = () => (languageSet() ? languageOf() : null);   // the language the owner chose for the panels (`buddy tools language`); none until he chose
 export function refreshBoardPage(repo) {
   try {
     const f = path.join(repo, BUDDY_LOCAL, 'board.html'); if (!fs.existsSync(f)) return false;
-    const index = refreshIndex(repo).index; const b = loadBoard(repo, new Date().toISOString().slice(0, 19) + 'Z', { index });
+    const index = refreshIndex(repo).index; const b = loadBoard(repo, new Date().toISOString().slice(0, 19) + 'Z', { index, panelLang: panelLanguage() });
     fs.writeFileSync(f, boardHtml(b, boardMeasures(repo, b, index))); return true;
   } catch { return false; }
 }

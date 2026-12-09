@@ -98,7 +98,7 @@ test('the go-ahead for a milestone commits its whole plan: its record, its chang
   const q = loadBatchFile(path.join(d, batch)).questions[0].id;
   const a = buddy(['queue', 'answer', batch, '--q', q, '--text', 'Euros only'], d); assert.equal(a.status, 0, a.stderr);
   assert.equal(git(['log', '-1', '--format=%s'], d).trim(), `chore: record the owner's answer to ${q}`);
-  assert.deepEqual(git(['show', '--name-only', '--format=', 'HEAD'], d).trim().split('\n'), [batch]); devUntouched(d);
+  assert.deepEqual(git(['show', '--name-only', '--format=', 'HEAD'], d).trim().split('\n'), [batch.split(path.sep).join('/')]); devUntouched(d);
   assert.equal(buddy(['move', 'mvp', 'ready'], d).status, 0);
   const go = buddy(['move', 'mvp', 'building'], d); assert.equal(go.status, 0, go.stderr);
   assert.equal(git(['log', '-1', '--format=%s'], d).trim(), "chore: record the owner's go-ahead for the milestone mvp and its plan");

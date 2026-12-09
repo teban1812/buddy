@@ -6,16 +6,17 @@ import path from 'node:path';
 import { startSlice, startMilestone, moveSlice } from '../src/slicestore.mjs';
 import { loadBoard, boardText, groupWaiting } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 const NOW = '2026-11-07T12:00:00Z';
 function project() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-')); fs.mkdirSync(path.join(d, 'docs')); let min = 0;
   const now = () => new Date(Date.UTC(2026, 10, 3, 8, min++, 30));
   const m = startMilestone({ repo: d, title: 'First release', request: 'g', name: 'first', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], now });
-  for (const to of ['ready', 'building']) moveSlice(d, m.id, to, { now });
+  withWays(d, m.id); for (const to of ['ready', 'building']) moveSlice(d, m.id, to, { now });
   const make = (title, milestone) => {
     const s = startSlice({ repo: d, title, request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], milestone, now });
-    for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to, { now }); return s;
+    withWays(d, s.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to, { now }); return s;
   };
   return { d, m, make };
 }

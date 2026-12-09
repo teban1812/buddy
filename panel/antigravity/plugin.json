@@ -2,6 +2,6 @@
   "name": "buddy-panel",
   "displayName": "Buddy panel",
   "description": "A panel beside the conversation: what waits for you, what Buddy is building, what comes next and the milestone in progress.",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "license": "MIT"
 }

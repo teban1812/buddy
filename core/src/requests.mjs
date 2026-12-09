@@ -36,6 +36,10 @@ export const dependsText = it => (it.depends_on?.length ? `depends on ${it.depen
 // One item in one line for `list`: [priority] text, source, what it depends on, destination.
 export const itemText = it => [`${priorityLabel(it) ? `[${priorityLabel(it)}] ` : ''}${it.text}`, it.source, dependsText(it), destinationText(it)].filter(Boolean).join('  · ');
 
+// One request as a program reads it (`list --json`): the same fields in every entry; what a request does not have is null, never left out or invented.
+export const requestJson = it => ({ id: it.id, text: it.text, source: it.source, priority: it.priority ?? null, priority_origin: priorityOrigin(it), priority_why: it.priority_why ?? null, depends_on: it.depends_on ?? [],
+  destination: it.destination ?? null, to: it.to ?? null, reason: it.reason ?? null, question: it.question ?? null });
+
 export function readRequests(repo) {
   const file = path.join(repo, REQUESTS);
   if (!fs.existsSync(file)) return { file, exists: false, data: { schema: 'buddy/requests@1', last: 0, items: [] } };

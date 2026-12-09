@@ -10,6 +10,7 @@ import { addRequest, setRequest, removeRequest, readRequests, setPriority, confi
 import { verify } from '../src/verify.mjs';
 import { loadBoard, boardText } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 // The priority (MoSCoW) and the dependencies of what was asked, and the order of the work that follows from them (R132).
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
@@ -111,7 +112,7 @@ test('a Must with no destination is its own alarm on the board and the digest, b
 test('a milestone is not accepted while a Must covered by one of its changes, abandoned, has no destination again', () => {
   const d = project(3); setPriority(d, 'RQ1', 'must', { now }); setPriority(d, 'RQ2', 'should', { now });
   setRequest(d, 'RQ1', { to: 'export-csv' }, { now }); setRequest(d, 'RQ2', { to: 'export-csv' }, { now }); setRequest(d, 'RQ3', { to: 'mvp' }, { now });
-  for (const to of ['ready', 'building', 'delivered']) moveSlice(d, 'mvp', to, { now });
+  withWays(d, 'mvp'); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, 'mvp', to, { now });
   moveSlice(d, 'export-csv', 'abandoned', { now });
   assert.throws(() => moveSlice(d, 'mvp', 'accepted', { by: 'owner', now }), /1 Must of what you asked for lost its destination in this milestone: Item 1 \[RQ1\], covered by Export the list \[export-csv\], abandoned/);
   setRequest(d, 'RQ1', { deferred: 'the next milestone' }, { now });   // a Should left behind does not hold it back

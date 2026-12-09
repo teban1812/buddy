@@ -123,7 +123,7 @@ export function originNote(o, date = todayStr()) {
 
 // --- libraries -------------------------------------------------------------------------------------------------------
 
-const looksRemote = s => /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^[\w.-]+@[\w.-]+:/.test(s);
+export const looksRemote = s => /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^[\w.-]+@[\w.-]+:/.test(s);
 
 // A library's address as it may be written down or shown: never the user name, password or token of a URL, nor its query.
 export function publicUrl(source) {
@@ -325,12 +325,17 @@ export function readProfiles(dir, shown = null) {
     if (!CONTRACTS.includes(contract)) throw new Error(`${the} follows contract ${contract}; this Buddy understands up to contract ${top}: install a newer Buddy`);
     if (j.default_profile !== undefined && !(typeof j.default_profile === 'string' && j.default_profile.trim())) throw new Error(`the library's ${LIBRARY_JSON} names its default profile in "default_profile", and it must be a profile's name, not ${JSON.stringify(j.default_profile)}`);
     if (typeof j.profiles !== 'object' || Array.isArray(j.profiles) || !j.profiles) throw new Error(`the library's ${LIBRARY_JSON} has no "profiles" object ({ "name": "...", "profiles": { "<profile>": "<one line>" } })`);
+    if (j.renamed_profiles !== undefined && (typeof j.renamed_profiles !== 'object' || Array.isArray(j.renamed_profiles) || !j.renamed_profiles
+      || Object.entries(j.renamed_profiles).some(([k, v]) => !k.trim() || typeof v !== 'string' || !v.trim())))
+      throw new Error(`the library's ${LIBRARY_JSON} names renamed profiles in "renamed_profiles", and it must be an object mapping each old profile name to its new name ({ "<old>": "<new>" })`);
+    const renamedProfiles = j.renamed_profiles ? Object.fromEntries(Object.entries(j.renamed_profiles).map(([k, v]) => [k.trim(), v.trim()])) : {};
     const profiles = Object.entries(j.profiles).filter(([n]) => n !== GENERAL).map(([name, line]) => ({ name, line: typeof line === 'string' ? line.replace(/\s+/g, ' ').trim() : '' }));
-    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, described: true, contract, contractDeclared: declared, defaultProfile: j.default_profile ? j.default_profile.trim() : null, profiles };
+    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, described: true, contract, contractDeclared: declared, defaultProfile: j.default_profile ? j.default_profile.trim() : null, profiles, renamedProfiles };
   }
   const names = [...new Set([...subdirs('standards'), ...subdirs('templates')])].filter(n => n !== GENERAL).sort();
-  return { name: null, described: false, contract: 1, contractDeclared: false, defaultProfile: null, profiles: names.map(name => ({ name, line: '' })) };
+  return { name: null, described: false, contract: 1, contractDeclared: false, defaultProfile: null, profiles: names.map(name => ({ name, line: '' })), renamedProfiles: {} };
 }
+const renamedProfileError = (shown, profile, about) => about.renamedProfiles && Object.hasOwn(about.renamedProfiles, profile) ? new Error(`the profile "${profile}" in the library ${shown} was renamed to "${about.renamedProfiles[profile]}"; use --profile ${about.renamedProfiles[profile]} instead`) : null;
 
 // Contract 2: the questions asked before a project is born, in the front matter of questions/general.md (always asked)
 // and questions/<profile>.md: `questions:`, a list of { id, text, why (the clause that needs the answer), choices (optional
@@ -447,6 +452,15 @@ export function promptsReport(prompts, title) {
   return [`${title}:`, ...prompts.map(p => `  ${p.name}  ${p.description}`)];
 }
 
+// What a machine needs to build and test a profile (R316): standards/<profile>/prerequisites.md, a table in the rules' format that Buddy reads
+// before the project is born, checks and offers to install with the owner's yes. Its text after the front matter, or null; the program never runs it.
+export function readPrerequisites(dir, profile) {
+  const file = path.join(dir, 'standards', profile, 'prerequisites.md');
+  return fs.existsSync(file) ? parseDocument(fs.readFileSync(file, 'utf8')).body.trim() : null;
+}
+export const prerequisitesReport = (text, profile) => text ? [`Prerequisites of the profile ${profile}, from the library's standards/${profile}/prerequisites.md (check each on this machine before the project is born):`, text]
+  : [`Prerequisites of the profile ${profile}: none declared (the library has no standards/${profile}/prerequisites.md).`];
+
 // buddy init --list-profiles (with the general questions), or --questions --profile <name> (that profile's questions and steps):
 // the library is chosen as init would choose it and read (shallow, into a temporary folder).
 export function listProfiles({ library = null, version = null, profile = null, env = process.env, config = undefined } = {}) {
@@ -454,8 +468,11 @@ export function listProfiles({ library = null, version = null, profile = null, e
   const got = fetchLibrary(lib);
   try {
     const about = readProfiles(got.dir, lib.shown);
-    if (profile && !about.profiles.some(p => p.name === profile)) throw new Error(`the library ${lib.shown} has no profile "${profile}"; its profiles: ${about.profiles.map(p => p.name).join(', ') || 'none'}`);
-    return { lib, commit: got.commit, inGit: got.inGit, ...about, questions: readQuestions(got.dir, profile || GENERAL), steps: profile ? readSteps(got.dir, profile) : [], normative: profile ? readNormative(got.dir) : [], prompts: profile ? readPrompts(got.dir, profile) : [] };
+    if (profile && !about.profiles.some(p => p.name === profile)) {
+      const renamed = renamedProfileError(lib.shown, profile, about); if (renamed) throw renamed;
+      throw new Error(`the library ${lib.shown} has no profile "${profile}"; its profiles: ${about.profiles.map(p => p.name).join(', ') || 'none'}`);
+    }
+    return { lib, commit: got.commit, inGit: got.inGit, ...about, questions: readQuestions(got.dir, profile || GENERAL), steps: profile ? readSteps(got.dir, profile) : [], normative: profile ? readNormative(got.dir) : [], prompts: profile ? readPrompts(got.dir, profile) : [], prerequisites: profile ? readPrerequisites(got.dir, profile) : null };
   } finally { got.cleanup(); }
 }
 
@@ -488,7 +505,7 @@ export function libraryOriginNote(lib, got, date = todayStr(), copied = [GENERAL
   if (!copied.includes(GENERAL)) lines.push(`- The library has no general standards (no \`standards/${GENERAL}/\` folder)${lib.profile ? ': only the profile\'s were copied' : ''}.`);
   if (lib.profile && !copied.includes(lib.profile)) lines.push(`- The profile \`${lib.profile}\` has no standards of its own in the library (no \`standards/${lib.profile}/\` folder): only the general ones were copied.`);
   lines.push('', 'Each standards file says in its front matter whether it is born with the project (`lifecycle: birth`: from now on the project\'s own, edited here) or kept up to date by the library (`lifecycle: evergreen`: the project keeps the version pinned above until it decides to move it).',
-    '', 'To update: copy the same folders from the new version over these, review the difference in the project\'s history and update this note.', '');
+    '', 'To update: `buddy library update` shows what a newer version of the library changes in the evergreen files, and with the owner\'s yes moves to it and updates this note.', '');
   return lines.join('\n');
 }
 
@@ -541,10 +558,20 @@ function claudeMdAction(root, cameFromTemplate, name = 'CLAUDE.md') {
   return { done: r.change === 'created' ? 'created' : r.change === 'kept' ? 'kept' : 'merged', what: name, note };
 }
 
+// A file of lines (.gitignore) that is already there takes the template's lines it lacks, at its end: every line it has stays, in its
+// order, and a line is never written twice, so running it again changes nothing. Returns whether the file changed.
+function mergeLines(to, wanted) {
+  const have = fs.readFileSync(to, 'utf8'); const known = new Set(have.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
+  const add = []; for (const l of wanted.split(/\r?\n/)) { const t = l.trim(); if (!t || known.has(t)) continue; known.add(t); add.push(l); }
+  if (!add.length) return false;
+  fs.writeFileSync(to, have + (have === '' || have.endsWith('\n') ? '' : '\n') + add.join('\n') + '\n'); return true;
+}
+
 function copyTemplate(files, root, names) {
-  const copied = [], skipped = [];
+  const copied = [], skipped = [], merged = [];
   for (const f of files) {
     const to = path.join(root, f.rel);
+    if (fs.existsSync(to) && f.rel === '.gitignore') { if (mergeLines(to, rename(fs.readFileSync(f.from, 'utf8'), names))) merged.push(f.rel); continue; }
     if (fs.existsSync(to)) { skipped.push(f.rel.split(path.sep).join('/')); continue; }
     fs.mkdirSync(path.dirname(to), { recursive: true });
     const buf = fs.readFileSync(f.from);
@@ -552,7 +579,7 @@ function copyTemplate(files, root, names) {
     try { fs.chmodSync(to, fs.statSync(f.from).mode & 0o777); } catch { /* modes do not matter where they cannot be set */ }
     copied.push(f.rel);
   }
-  return { copied, skipped };
+  return { copied, skipped, merged };
 }
 
 // --- an existing project ----------------------------------------------------------------------------------------------
@@ -634,6 +661,7 @@ export function initProject({ repo = process.cwd(), standards = null, library = 
         const tpl = path.join(got.dir, 'templates', lib.profile);
         folders = standardsFolders(got.dir, lib.profile);
         if (!folders.some(f => f.name === lib.profile) && !isDir(tpl)) {
+          const renamed = renamedProfileError(lib.shown, lib.profile, about); if (renamed) throw renamed;
           const have = [...new Set([...subdirs('standards'), ...subdirs('templates')])].filter(n => n !== GENERAL).sort();
           throw new Error(`the library ${lib.shown} has no profile "${lib.profile}" (neither standards/${lib.profile}/ nor templates/${lib.profile}/); ${have.length ? `its profiles: ${have.join(', ')}` : 'it has no standards/ or templates/ folder: it does not look like a library'}`);
         }
@@ -740,9 +768,10 @@ export function initProject({ repo = process.cwd(), standards = null, library = 
     else if (lib && noTemplate) actions.push({ done: 'skipped', what: 'the base application', note: 'not asked for (--no-template)' });
     else if (lib && !plan) actions.push({ done: 'skipped', what: 'the base application', note: `the library has no template for the profile ${lib.profile}` });
     else if (lib) {
-      const { copied, skipped } = copyTemplate(plan, root, names);
-      born = copied.length > 0; copiedClaudeMd = copied.includes('CLAUDE.md'); made.push(...copied.map(rel => path.join(root, rel)));
-      const left = skipped.length ? `; ${skipped.length} already existed and ${skipped.length === 1 ? 'was' : 'were'} left as ${skipped.length === 1 ? 'it was' : 'they were'}: ${skipped.slice(0, 8).join(', ')}${skipped.length > 8 ? ` and ${skipped.length - 8} more` : ''}` : '';
+      const { copied, skipped, merged } = copyTemplate(plan, root, names);
+      born = copied.length > 0; made.push(...merged.map(rel => path.join(root, rel))); copiedClaudeMd = copied.includes('CLAUDE.md'); made.push(...copied.map(rel => path.join(root, rel)));
+      const joined = merged.length ? `; the template's lines of ${merged.join(', ')} were added to the one already there, which keeps every line it had` : '';
+      const left = joined + (skipped.length ? `; ${skipped.length} already existed and ${skipped.length === 1 ? 'was' : 'were'} left as ${skipped.length === 1 ? 'it was' : 'they were'}: ${skipped.slice(0, 8).join(', ')}${skipped.length > 8 ? ` and ${skipped.length - 8} more` : ''}` : '');
       actions.push({ done: copied.length ? 'copied' : 'kept', what: 'the base application', note: `${copied.length} file${copied.length === 1 ? '' : 's'} of the profile's template, named ${names.pascal} (${names.kebab}), without the library's history${left}` });
     }
     // The project's first architecture decision record: what it is born from. The template's own records in docs/decisions/ came with it.

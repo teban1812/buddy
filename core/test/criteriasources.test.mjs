@@ -12,5 +12,5 @@ test('Buddy studies each criterion\'s source early: the instruction is in the mi
   const change = buddy.split('\n').find(l => l.startsWith('2. **Ask** the costly questions'));
   assert.match(milestone ?? '', /for each criterion where what it asks for comes from[\s\S]*costly question/);
   assert.match(change ?? '', /source[\s\S]*unknown is one, never discovered halfway through the build/);
-  assert.ok(buddy.split(/\s+/).length < 5500 && buddy.split('\n').length < 115, 'buddy.md stays under its cap');
+  // buddy.md's size is held by size.test.mjs (6,000 words, R303).
 });

@@ -27,16 +27,16 @@ test('AC2: new-project loads intake to read the PRD or the prototype instead of 
 test('AC1, AC2, AC3: Buddy\'s main instructions point to each skill in a short paragraph, keep what applies after intake, and are shorter', () => {
   const para = lead => { const at = buddy.indexOf(lead); assert.ok(at > 0, lead); return buddy.slice(at, buddy.indexOf('\n', at)); };
   assert.match(para('**The birth of a project.**'), /no `docs\/context\.md`[^\n]*load the `new-project` skill of this plugin/);
-  assert.match(para('**Intake.**'), /PRD, a prototype or the specification of a large initiative, at birth or later in any project[^\n]*load the `intake` skill of this plugin/);
+  assert.match(para('**Intake.**'), /PRD, a prototype or the specification of a large initiative mature enough to plan from, at birth or later in any project[^\n]*load the `intake` skill of this plugin/);
   for (const moved of ['## When the owner hands over a PRD', 'buddy init --list-profiles', 'buddy requests priority', 'reading.json']) assert.ok(!buddy.includes(moved), moved);
   for (const kept of ['**Each change names the screens it covers**', '**At acceptance, show where the build departs from the prototype**', 'the owner may step away', 'A new milestone starts only with the owner\'s go-ahead', '**End every reply']) assert.ok(buddy.includes(kept), kept);
-  const words = buddy.split(/\s+/).length; const lines = buddy.split('\n').length;
-  assert.ok(words < 5500 && lines < 115, `buddy.md has ${words} words and ${lines} lines; before the split it had 6127 words and 125 lines`);
+  // Its size (6127 words and 125 lines before the split) is held by size.test.mjs: 6,000 words (R303).
 });
 test('weigh-change-against-standards AC1-AC3: while refining Buddy weighs the change against every rule of the standards, a milestone once (R194)', () => {
   const at = buddy.indexOf('While refining, weigh the change against every rule of `docs/standards/`'); assert.ok(at > 0);
   const para = buddy.slice(at, buddy.indexOf('\n', at));
-  assert.match(para, /breaks a `must` rule[^\n]*is a blocking question: nothing is built around it, and when the rule names who decides[^\n]*tell the owner so/);
+  assert.match(para, /breaks a `must` rule[^\n]*blocks: nothing is built around it until the owner changes the design or departs from the rule/);   // R312: the owner decides, with an ADR
+  assert.match(para, /Who may depart from a `must` rule, and what the departure then needs, is the library's departure clause in its standards; with none, the owner may depart with an ADR, recorded at once with his reason/);
   assert.match(para, /A departure from a recommended rule \(`should`, `prefer`\) is one of the change's assumptions, with its reason/);
   assert.match(para, /Name only what conflicts or departs, never every rule the change meets/);
   assert.match(buddy, /asked \*\*once for the milestone\*\*, and its technology choices are weighed then against the rules/);
@@ -63,7 +63,7 @@ test('the documentation language: English with no question, asked once on a sign
   const birth = skill('new-project');
   assert.match(birth, /ask now, once, in which language to keep the project's documentation[^\n]*with no such sign ask nothing/);
   assert.match(birth, /rewrite `docs\/context\.md` whole in that language/);
-  for (const part of ['the `title` of its header', 'its introduction', 'every section heading', 'each question of the library with its answer, worded as you asked it', '`risk_section: <the heading you gave the risk section>`', 'never translated']) assert.ok(birth.includes(part), part);
+  for (const part of ['the `title` of its header', 'its introduction', 'every section heading', 'each question of the library with its answer, worded as you asked it', '`<key>_section: <the heading you gave that section>`', 'never translated']) assert.ok(birth.includes(part), part);
   assert.match(birth, /refuses a context whose named section is missing or has no line/);
 });
 

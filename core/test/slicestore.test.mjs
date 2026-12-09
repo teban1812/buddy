@@ -84,7 +84,7 @@ test('steps: add, nest, number, tick, reopen', () => {
   assert.equal(stepAddTo(d, s.id, 'Duplicates (AC2)').num, '3');
   assert.deepEqual(stepsOf(readSlice(d, s.id)).map(x => x.num), ['1', '2', '2.1', '2.2', '3']);
   assert.throws(() => stepSetIn(d, s.id, '1', true), /steps are ticked while the slice is being built \(building or rework\); .* is refining/);     // a plan is written in refining, ticked in building
-  for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
+  withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
   assert.throws(() => stepSetIn(d, s.id, '2', true), /open sub-steps/);
   stepSetIn(d, s.id, '1', true); stepSetIn(d, s.id, '2.1', true);
   assert.deepEqual(stepsOf(readSlice(d, s.id)).filter(x => x.done).map(x => x.num), ['1', '2.1']);
@@ -98,7 +98,7 @@ test('a step a decision voided is dropped with its reason, stays in the record a
   const d = repo(); const s = mk(d);
   stepAddTo(d, s.id, 'Storage'); stepAddTo(d, s.id, 'Screen'); stepAddTo(d, s.id, 'Empty state', { under: '2' }); stepAddTo(d, s.id, 'Cross-tool run');
   assert.throws(() => stepDropIn(d, s.id, '3', 'R9'), /steps are dropped while the slice is being built/);
-  for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
+  withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
   assert.throws(() => stepDropIn(d, s.id, '3', ' '), /say why/); assert.throws(() => stepDropIn(d, s.id, '2', 'R9'), /open sub-steps/);
   stepSetIn(d, s.id, '1', true); assert.throws(() => stepDropIn(d, s.id, '1', 'R9'), /is done/);
   stepDropIn(d, s.id, '3', 'R9 voided it');
@@ -116,13 +116,13 @@ test('moves follow the table: legal ones pass, the rest say where one can go', (
   const d = repo(); const s = mk(d);
   assert.throws(() => moveSlice(d, s.id, 'accepted', { by: 'owner' }), /from refining it can go to: ready, abandoned/);
   assert.throws(() => moveSlice(d, s.id, 'nonsense'), /unknown state/);
-  for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to, { now: clock() });
+  withWays(d, s.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to, { now: clock() });
   assert.equal(readSlice(d, s.id).data.status, 'delivered');
   assert.deepEqual(canon(d), []);
 });
 test('accepting: only the owner, only with every step done, and the record says who and when', () => {
   const d = repo(); const s = mk(d); stepAddTo(d, s.id, 'Only step');
-  for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to);
+  withWays(d, s.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to);
   assert.throws(() => moveSlice(d, s.id, 'accepted'), /only the Product Owner/);
   assert.throws(() => moveSlice(d, s.id, 'accepted', { by: 'owner' }), /still open/);
   assert.equal(readSlice(d, s.id).data.status, 'delivered');      // refused, rolled back
@@ -135,7 +135,7 @@ test('accepting: only the owner, only with every step done, and the record says 
 });
 test('a change in slices cannot be accepted while a slice of it is open', () => {
   const d = repo(); const e = mk(d, { title: 'E' }); mk(d, { inChange: e.id });
-  for (const to of ['ready', 'building', 'delivered']) moveSlice(d, e.id, to);
+  withWays(d, e.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, e.id, to);
   assert.throws(() => moveSlice(d, e.id, 'accepted', { by: 'owner' }), /1 piece\(s\) of E \[e\] are not delivered yet: Save books \[save-books, refining\]/);   // refused before it reaches the verifier (R83)
 });
 test('blocking questions: ready refuses an open one; blocked needs one', () => {
@@ -143,9 +143,9 @@ test('blocking questions: ready refuses an open one; blocked needs one', () => {
   const s = mk(d);
   const batch = createBatch({ slice: s.id, questions: [{ situation: 'What happens to a duplicate?', blocking: true, options: [{ label: 'Refuse', cost: 'none' }, { label: 'Allow', cost: 'two copies' }] }] }, { date: '2026-10-31' });
   writeBatchFile(path.join(d, 'docs', 'questions.md'), batch); link(s.id, batch.id);
-  assert.throws(() => moveSlice(d, s.id, 'ready'), e => e.message.includes(`still open: What happens to a duplicate? [${batch.questions[0].id}]`));   // named by its text, id beside it (R78)
+  assert.throws(() => toReady(d, s.id), e => e.message.includes(`still open: What happens to a duplicate? [${batch.questions[0].id}]`));   // named by its text, id beside it (R78)
   // a question raised mid-build: unlinked at first, so blocking is refused; once the batch is linked, blocked is allowed
-  const t = mk(d, { title: 'T' }); for (const to of ['ready', 'building']) moveSlice(d, t.id, to);
+  const t = mk(d, { title: 'T' }); withWays(d, t.id); for (const to of ['ready', 'building']) moveSlice(d, t.id, to);
   assert.throws(() => moveSlice(d, t.id, 'blocked'), /no open blocking question/);
   link(t.id, batch.id); moveSlice(d, t.id, 'blocked'); assert.equal(readSlice(d, t.id).data.status, 'blocked');
   moveSlice(d, t.id, 'building'); assert.equal(readSlice(d, t.id).data.status, 'building');   // blocked -> building is legal; the verifier then no longer asks for the question
@@ -156,6 +156,7 @@ test('the CLI: start, step, status, move and verify --canonical, with the short 
   const id = JSON.parse(run('status', '--json').stdout)[0].id;
   assert.equal(run('step', 'add', id, 'Add the flag').status, 0);
   const early = run('step', 'done', id, '1'); assert.equal(early.status, 1); assert.match(early.stderr, /steps are ticked while the slice is being built/);
+  assert.equal(run('slice', 'try', 'set', id, 'AC1', '--steps', 'Open the list', '--expect', 'It shows what the criterion says').status, 0);   // written while it refines (write-the-way-to-try-first)
   assert.equal(run('move', id, 'ready').status, 0); assert.equal(run('move', id, 'building').status, 0); assert.equal(run('step', 'done', id, '1').status, 0);
   assert.match(run('status').stdout, /\[1\/1\]/);
   const bad = run('move', id, 'accepted', '--by', 'owner'); assert.equal(bad.status, 1); assert.match(bad.stderr, /refused: a slice cannot go from building to accepted/);
@@ -169,8 +170,8 @@ test('a batch that names its slice counts as the slice\'s even when the slice do
   const d = repo(); const s = mk(d); const t = mk(d, { title: 'T' });
   const spec = id => ({ slice: id, questions: [{ situation: 'May a book be deleted?', blocking: true, options: [{ label: 'Yes', cost: 'data loss' }, { label: 'No', cost: 'none' }] }] });
   const b = createBatch(spec(s.id), { date: '2026-10-31' }); writeBatchFile(path.join(d, 'docs', 'q1.md'), b);       // no `batches:` in the slice
-  assert.throws(() => moveSlice(d, s.id, 'ready'), /blocking question\(s\) still open/);
-  for (const to of ['ready', 'building']) moveSlice(d, t.id, to);
+  assert.throws(() => toReady(d, s.id), /blocking question\(s\) still open/);
+  withWays(d, t.id); for (const to of ['ready', 'building']) moveSlice(d, t.id, to);
   assert.throws(() => moveSlice(d, t.id, 'blocked'), /no open blocking question/);
   const c = createBatch(spec(t.id), { date: '2026-10-31', rand: () => 'bbbb' }); writeBatchFile(path.join(d, 'docs', 'q2.md'), c);
   moveSlice(d, t.id, 'blocked'); assert.equal(readSlice(d, t.id).data.status, 'blocked');
@@ -181,7 +182,7 @@ test('accepting presents what was assumed and needs the Product Owner to confirm
   const d = repo(); const s = mk(d); stepAddTo(d, s.id, 'Only step');
   const b = createBatch({ slice: s.id, questions: [{ situation: 'Order of the list?', options: [{ label: 'Newest first', cost: 'none' }, { label: 'Oldest first', cost: 'none' }] }] }, { date: '2026-10-31' });
   assumeDefaults(b); addAssumedDefaults(b, ['The list keeps its order.']); const f = path.join(d, 'docs', 'questions.md'); writeBatchFile(f, b);
-  for (const to of ['ready', 'building']) moveSlice(d, s.id, to); stepSetIn(d, s.id, '1', true); moveSlice(d, s.id, 'delivered');
+  withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to); stepSetIn(d, s.id, '1', true); moveSlice(d, s.id, 'delivered');
   assert.throws(() => moveSlice(d, s.id, 'accepted', { by: 'owner' }), /2 assumed default\(s\) the Product Owner has not confirmed: .*Order of the list/);
   const card = acceptCard(d, s.id); assert.match(card, /confirm what was assumed on your behalf \(2\)/); assert.match(card, /1\. .*Order of the list\?.*-> (Newest|Oldest) first.*\[Q-/); assert.match(card, /2\. The list keeps its order\.\s+\[B-.*#0\]/); assert.match(card, /AC1  Shows saved books/);
   // one question confirmed with a chosen option, the free-text default confirmed with its own id: both count
@@ -204,13 +205,13 @@ test('confirmAllAssumed says ok to everything assumed in the batch, and the CLI 
 });
 import { loadBoard, boardText, boardHtml } from '../src/board.mjs';
 test('the acceptance records its channel and its assurance level: recorded, not signed (R61), and the board and the view say so', () => {
-  const d = repo(); const s = mk(d); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to);
+  const d = repo(); const s = mk(d); withWays(d, s.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to);
   assert.throws(() => moveSlice(d, s.id, 'accepted', { by: 'owner', channel: 'telepathy' }), /channel must be/);
   moveSlice(d, s.id, 'accepted', { by: 'owner', channel: 'chat', now: clock() });
   const a = readSlice(d, s.id).data.accepted; assert.equal(a.channel, 'chat'); assert.equal(a.assurance, 'recorded'); assert.deepEqual(canon(d), []);
   const text = boardText(loadBoard(d, '2026-10-31T18:00:00Z')); assert.match(text, new RegExp(`accepted \\(1\\)\\n  ${s.id}  Save books  · accepted, recorded only`));
   assert.match(boardHtml(loadBoard(d, '2026-10-31T18:00:00Z')), /accepted, recorded only/);
-  const cli = mk(d, { title: 'B' }); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, cli.id, to); moveSlice(d, cli.id, 'accepted', { by: 'owner' });
+  const cli = mk(d, { title: 'B' }); withWays(d, cli.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, cli.id, to); moveSlice(d, cli.id, 'accepted', { by: 'owner' });
   assert.equal(readSlice(d, cli.id).data.accepted.channel, 'cli');                                   // the CLI is the default channel
   const r = spawnSync(process.execPath, [BUDDY, 'move', cli.id, 'rework', '--repo', d], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); assert.equal(readSlice(d, cli.id).data.accepted, undefined);
 });
@@ -255,7 +256,7 @@ test('rename a slice; refused after refining, refused on a bad or taken name, an
   assert.throws(() => renameSlice(d, 'keep-books', 'reading-list'), /the name reading-list is taken/); assert.throws(() => renameSlice(d, 'keep-books', 'Keep_Books'), /is not a slice name/);
   const cli = spawnSync(process.execPath, [BUDDY, 'slice', 'rename', 'keep-books', 'hold-books', '--repo', d], { encoding: 'utf8' }); assert.equal(cli.status, 0, cli.stderr);
   assert.match(cli.stdout, /renamed keep-books to hold-books: .*hold-books\.md\n  followed: .*questions-1\.md\n$/);
-  moveSlice(d, 'hold-books', 'ready'); assert.throws(() => renameSlice(d, 'hold-books', 'keep-books'), /Save books \[hold-books\] is ready: a change or slice is renamed only while it is refining/);
+  toReady(d, 'hold-books'); assert.throws(() => renameSlice(d, 'hold-books', 'keep-books'), /Save books \[hold-books\] is ready: a change or slice is renamed only while it is refining/);
   const before = fs.readdirSync(dir).sort(); fs.writeFileSync(path.join(dir, 'questions-2.md'), fs.readFileSync(path.join(dir, 'questions-1.md'), 'utf8').replace(/^id: B-\S+/m, 'id: B-2026-10-31-0bad').replace(/^slice: hold-books/m, 'slice: ghost'));
   assert.throws(() => renameSlice(d, e.id, 'book-list'), /unknown slice ghost/);                // a problem under docs/buddy refuses the whole rename
   assert.ok(fs.existsSync(dir)); assert.ok(!fs.existsSync(path.join(d, 'docs/buddy/backlog/2026-10-31-book-list'))); assert.deepEqual(fs.readdirSync(dir).sort(), [...before, 'questions-2.md'].sort());
@@ -276,7 +277,7 @@ test('criteria and exclusions: written at start, added, corrected and removed wh
   stepAddTo(d, s.id, 'Sort (AC3)'); assert.throws(() => goalRemove(d, s.id, 'criteria', 'AC3'), /AC3 \(Sorted by title\) is cited by step 1; change that step first/);
   for (const x of ['X1', 'X3', 'X4']) goalRemove(d, s.id, 'excludes', x); assert.equal(readSlice(d, s.id).data.excludes, undefined);   // an empty list leaves the record
   assert.equal(goalAdd(d, s.id, 'excludes', 'Nothing beyond the criteria above').ref, 'X1'); assert.deepEqual(canon(d), []);
-  moveSlice(d, s.id, 'ready');
+  toReady(d, s.id);
   for (const f of [() => goalAdd(d, s.id, 'criteria', 'More'), () => goalSet(d, s.id, 'excludes', 'X1', 'x'), () => goalRemove(d, s.id, 'criteria', 'AC1')])
     assert.throws(f, e => e.message.startsWith(`Save books [${s.id}] is ready: `) && e.message.includes('The goal is fixed when a change is ready; changing it is the owner\'s decision and goes back through refining') && !/\b[RQ]\d+\b/.test(e.message));
   moveSlice(d, s.id, 'building'); stepSetIn(d, s.id, '1', true); moveSlice(d, s.id, 'delivered');
@@ -295,6 +296,7 @@ test('the CLI: start --exclude, criteria and excludes add|edit|remove, refused a
   assert.deepEqual(readSlice(d, 'archive').data.criteria.map(c => c.text), ['Hidden from the list', 'Listed in the archive']);
   const miss = run('criteria', 'edit', 'archive'); assert.equal(miss.status, 2); assert.match(miss.stderr, /missing <AC id>/);
   assert.equal(run('criteria', 'frob', 'archive').status, 2);
+  for (const ac of ['AC1', 'AC2']) assert.equal(run('slice', 'try', 'set', 'archive', ac, '--steps', 'Open the list', '--expect', 'It shows what the criterion says').status, 0);
   assert.equal(run('move', 'archive', 'ready').status, 0);
   const late = run('excludes', 'add', 'archive', 'More'); assert.equal(late.status, 1); assert.match(late.stderr, /^refused: Archive a book \[archive\] is ready: what it does not include can be changed only while it is refining\. The goal is fixed when a change is ready/);
   assert.equal(run('move', 'archive', 'refining').status, 0); assert.equal(run('excludes', 'add', 'archive', 'More').status, 0);   // the owner's decision: back through refining
@@ -302,15 +304,15 @@ test('the CLI: start --exclude, criteria and excludes add|edit|remove, refused a
 test('the ready rule: criteria, exclusions and no blocking question open, for every kind and for a change made of slices (R114)', () => {
   const d = repo();
   const none = mk(d, { title: 'Fix the sort', kind: 'fix', criteria: [], excludes: [] });
-  assert.throws(() => moveSlice(d, none.id, 'ready'), e => e.message === `not ready: it has no acceptance criteria: say how it will be accepted with buddy criteria add ${none.id} "<text>"; it does not say what it leaves out: add that with buddy excludes add ${none.id} "<text>" ("Nothing beyond the criteria above" is a valid answer)`);
+  assert.throws(() => toReady(d, none.id), e => e.message === `not ready: it has no acceptance criteria: say how it will be accepted with buddy criteria add ${none.id} "<text>"; it does not say what it leaves out: add that with buddy excludes add ${none.id} "<text>" ("Nothing beyond the criteria above" is a valid answer)`);
   goalAdd(d, none.id, 'criteria', 'Sorted by title');
-  assert.throws(() => moveSlice(d, none.id, 'ready'), e => /^not ready: it does not say what it leaves out/.test(e.message) && !e.message.includes('criteria add'));
-  goalAdd(d, none.id, 'excludes', 'Nothing beyond the criteria above'); moveSlice(d, none.id, 'ready'); assert.equal(readSlice(d, none.id).data.status, 'ready');
+  assert.throws(() => toReady(d, none.id), e => /^not ready: it does not say what it leaves out/.test(e.message) && !e.message.includes('criteria add'));
+  goalAdd(d, none.id, 'excludes', 'Nothing beyond the criteria above'); toReady(d, none.id); assert.equal(readSlice(d, none.id).data.status, 'ready');
   const e = mk(d, { title: 'Reading list', criteria: [], excludes: [] }); mk(d, { inChange: e.id });   // a change of slices needs its own
-  assert.throws(() => moveSlice(d, e.id, 'ready'), /not ready: it has no acceptance criteria/);
+  assert.throws(() => toReady(d, e.id), /not ready: it has no acceptance criteria/);
   const q = mk(d, { title: 'Q', criteria: [] });
   writeBatchFile(path.join(d, 'docs', 'q.md'), createBatch({ slice: q.id, questions: [{ situation: 'Keep or drop?', blocking: true, options: [{ label: 'Keep', cost: 'none' }, { label: 'Drop', cost: 'loss' }] }] }, { date: '2026-10-31' }));
-  assert.throws(() => moveSlice(d, q.id, 'ready'), e => /^not ready: it has no acceptance criteria.*; blocking question\(s\) still open: Keep or drop\?/.test(e.message));   // everything missing at once
+  assert.throws(() => toReady(d, q.id), e => /^not ready: it has no acceptance criteria.*; blocking question\(s\) still open: Keep or drop\?/.test(e.message));   // everything missing at once
   assert.equal(readSlice(d, q.id).data.status, 'refining');
 });
 test('verify applies the ready rule to records opened from the cutoff on, and the older rule to those opened before', () => {
@@ -320,7 +322,7 @@ test('verify applies the ready rule to records opened from the cutoff on, and th
   const problems = () => verify([path.join(d, 'docs')]).problems.map(p => `${path.basename(path.dirname(p.file))} ${p.where}: ${p.message}`);
   const newer = mk(d, { title: 'Newer', kind: 'fix', now: at('2026-11-02') }); const older = mk(d, { title: 'Older', now: at('2026-11-01') });
   const change = mk(d, { title: 'Newer change', now: at('2026-11-03') }); mk(d, { title: 'Its slice', inChange: change.id, now: at('2026-11-03') });
-  for (const id of [newer.id, older.id, change.id]) moveSlice(d, id, 'ready');
+  for (const id of [newer.id, older.id, change.id]) toReady(d, id);
   mk(d, { title: 'Draft', criteria: [], excludes: [], now: at('2026-11-05') });                            // refining: nothing asked yet
   assert.deepEqual(problems(), []);
   for (const id of [newer.id, older.id, change.id]) strip(id, 'excludes');
@@ -335,12 +337,12 @@ test('verify applies the ready rule to records opened from the cutoff on, and th
 
 test('a delivered change can be sent back to refining, with the owner\'s decision: its goal is edited and it goes through ready and building again (reopen-goal-after-finding)', () => {
   const d = repo(); const s = mk(d); stepAddTo(d, s.id, 'Only step');
-  for (const to of ['ready', 'building']) moveSlice(d, s.id, to); stepSetIn(d, s.id, '1', true); moveSlice(d, s.id, 'delivered');
+  withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to); stepSetIn(d, s.id, '1', true); moveSlice(d, s.id, 'delivered');
   assert.throws(() => goalAdd(d, s.id, 'excludes', 'Showing it in the board'), /only while it is refining/);
   moveSlice(d, s.id, 'rework'); moveSlice(d, s.id, 'refining');                                   // rework -> refining is how the goal is reopened
   const before = readSlice(d, s.id).data.excludes?.length || 0;
   const r = goalAdd(d, s.id, 'excludes', 'Showing it in the board'); assert.equal(readSlice(d, s.id).data.excludes.length, before + 1); assert.ok(r.ref);
-  moveSlice(d, s.id, 'ready'); moveSlice(d, s.id, 'building');
+  toReady(d, s.id); moveSlice(d, s.id, 'building');
   assert.equal(stepsOf(readSlice(d, s.id))[0].done, true, 'the work already done stays ticked'); moveSlice(d, s.id, 'delivered');
   assert.deepEqual(canon(d), []);
   assert.throws(() => moveSlice(d, s.id, 'refining'), /from delivered it can go to: accepted, rework, abandoned/);   // only through rework
@@ -350,7 +352,7 @@ import { deliverChangeOf, partsOf } from '../src/slicestore.mjs';
 test('the accept card of a change in pieces: its criteria, the assumptions across its pieces, one line per piece, only the exceptions (R83)', () => {
   const d = repo(); const now = clock();
   const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', criteria: ['Books can be kept'], excludes: ['Sharing'], now });
-  const piece = t => { const p = startSlice({ repo: d, title: t, request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id, now }); stepAddTo(d, p.id, 'Build', { now }); for (const to of ['ready', 'building']) moveSlice(d, p.id, to, { now }); stepSetIn(d, p.id, '1', true, { now }); return p.id; };
+  const piece = t => { const p = startSlice({ repo: d, title: t, request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id, now }); stepAddTo(d, p.id, 'Build', { now }); withWays(d, p.id); for (const to of ['ready', 'building']) moveSlice(d, p.id, to, { now }); stepSetIn(d, p.id, '1', true, { now }); return p.id; };
   const a = piece('Save books'), b = piece('Remove a book');
   const bt = createBatch({ slice: a, questions: [{ situation: 'Order of the list?', options: [{ label: 'Newest first', cost: 'none' }, { label: 'Oldest first', cost: 'none' }] }] }, { date: '2026-10-31' });
   assumeDefaults(bt); const f = path.join(d, 'docs', 'questions.md'); writeBatchFile(f, bt);
@@ -379,7 +381,7 @@ test('the accept card of a change in pieces: its criteria, the assumptions acros
 test('a change in pieces: only the owner accepts it, a refused acceptance writes nothing, and an abandoned piece stays abandoned', () => {
   const d = repo(); const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', criteria: ['Works'], excludes: ['Sharing'] });
   const ids = ['One', 'Two'].map(t => startSlice({ repo: d, title: t, request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id }).id);
-  for (const to of ['ready', 'building', 'delivered']) moveSlice(d, ids[0], to); moveSlice(d, ids[1], 'abandoned');
+  withWays(d, ids[0]); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, ids[0], to); moveSlice(d, ids[1], 'abandoned');
   assert.equal(deliverChangeOf(d, ids[0]).data.status, 'delivered'); assert.equal(deliverChangeOf(d, ids[0]), null);   // already delivered: nothing to do
   assert.throws(() => moveSlice(d, ch.id, 'accepted'), /only the Product Owner accepts/);
   assert.equal(readSlice(d, ids[0]).data.status, 'delivered');
@@ -403,12 +405,12 @@ test('assumptions are announced before building: at most five, proposed, then co
   assert.equal(readSlice(d, s.id).data.assumptions[1].correction, 'X2');
   assert.throws(() => assumeSet(d, s.id, 'all', 'corrected', { by: 'owner' }), /one assumption at a time/); assert.throws(() => assumeSet(d, s.id, 'A9', 'confirmed', { by: 'owner' }), /no assumption A9; there are: A1/);
   assert.deepEqual(assumeSet(d, s.id, 'A1', 'confirmed', { by: 'owner' }).changed, ['A1']);
-  moveSlice(d, s.id, 'ready'); const b = moveSlice(d, s.id, 'building');   // allowed, with the unconfirmed ones named
+  toReady(d, s.id); const b = moveSlice(d, s.id, 'building');   // allowed, with the unconfirmed ones named
   assert.deepEqual(b.unconfirmed.map(x => x.id), ['A3', 'A4', 'A5']);
   assert.throws(() => assumeAdd(d, s.id, 'Late', 'x'), /is building: assumptions are announced before building/);
   assert.deepEqual(assumeSet(d, s.id, 'all', 'confirmed', { by: 'owner' }).changed, ['A3', 'A4', 'A5']);
   assert.deepEqual(readSlice(d, s.id).data.assumptions.map(x => x.status), ['confirmed', 'corrected', 'confirmed', 'confirmed', 'confirmed']);
-  assert.equal(moveSlice(d, mk(d, { title: 'Other' }).id, 'ready').unconfirmed, undefined);
+  assert.equal(toReady(d, mk(d, { title: 'Other' }).id).unconfirmed, undefined);
   assert.deepEqual(canon(d), []);
 });
 test('only the owner confirms or corrects an assumption, with by owner, as lowering a costly decision (RQ1, R139)', () => {
@@ -424,7 +426,7 @@ test('a correction becomes a criterion under the same rules: the vague-words war
   const c = assumeSet(d, s.id, 'A1', 'corrected', { by: 'owner', criterion: 'The list is fast for many readers' });
   assert.equal(c.correction, 'AC3'); assert.ok(c.vague.length); assert.equal(readSlice(d, s.id).data.criteria.at(-1).text, 'The list is fast for many readers');
   assert.deepEqual(readSlice(d, s.id).data.assumptions.map(a => [a.status, a.correction]), [['corrected', 'AC3'], ['proposed', undefined]]);
-  moveSlice(d, s.id, 'ready');
+  toReady(d, s.id);
   assert.throws(() => assumeSet(d, s.id, 'A2', 'corrected', { by: 'owner', criterion: 'Translated' }), /is ready: acceptance criteria can be changed only while it is refining/);
   assert.equal(readSlice(d, s.id).data.assumptions[1].status, 'proposed');   // nothing half-done
   assert.deepEqual(canon(d), []);
@@ -458,6 +460,7 @@ test('the CLI announces, confirms and warns when building with assumptions not c
 });
 
 import { reclassifyDecision } from '../src/slicestore.mjs';
+import { toReady, withWays } from './_ready.helper.mjs';
 test('a reclassification is written into the record, canonical, and the evidence stays byte for byte as it was (R140)', () => {
   const d = repo(); const s = mk(d); const dir = path.join(path.dirname(readSlice(d, s.id).file), 'evidence'); fs.mkdirSync(dir, { recursive: true });
   const name = 'evidence-2026-11-02T100000Z-run.json'; const file = path.join(dir, name);

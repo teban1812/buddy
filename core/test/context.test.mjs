@@ -180,3 +180,22 @@ test('confirm --line on a non-statement explains numbering without the header an
     return true;
   });
 });
+
+// The new-project skill tells Buddy to name every section in the header of a context born in another language (follow-the-projects-own-voice, AC3):
+// a Spanish context built from exactly the keys the skill lists accepts `context add --section` for each section, by its Spanish heading.
+test('a context born in Spanish with the header the new-project skill describes accepts context add for every section', async () => {
+  const { SECTION_NAMES } = await import('../src/context.mjs');
+  const skill = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../skills/new-project/SKILL.md'), 'utf8');
+  const keys = Object.keys(SECTION_NAMES);
+  for (const k of keys) assert.ok(skill.includes('`' + k + '`'), `the skill does not name the header key ${k}_section`);
+  const es = { purpose: 'Propósito y resultados', users: 'Usuarios', constraints: 'Restricciones', setting: 'Contexto', success: 'Cómo se ve el éxito', non_goals: 'Lo que no haremos', risk: 'Apetito de riesgo', who_decides: 'Quién decide qué', unknowns: 'Incógnitas', quality: 'Metas de calidad' };
+  const header = '---\nschema: buddy/context@0\ntitle: Contexto de tienda\nupdated: 2026-01-01\n' + keys.map(k => `${k}_section: ${es[k]}\n`).join('') + '---\n# Contexto\n\n'
+    + keys.map(k => `## ${es[k]}\n- Pendiente. \`unknown\`\n\n`).join('');
+  const d = tmp(); const f = path.join(d, 'context.md'); fs.writeFileSync(f, header);
+  for (const k of keys) {
+    for (const name of [SECTION_NAMES[k], es[k]]) {
+      const r = spawnSync('node', [BIN, 'add', '--file', f, '--section', name, '--text', `Dicho en ${k}.`], { encoding: 'utf8' });
+      assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    }
+  }
+});

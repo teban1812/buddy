@@ -95,6 +95,25 @@ test('the board and the digest: what has nobody waits for the owner, with the to
   assert.match(boardText(loadBoard(d, NOW)), /  - 2 of what you asked for have no destination yet: Export to CSV \[RQ1\] \| Print \[RQ4\]\n\nWhat you asked for \(5\): 1 excluded, 2 deferred, 2 without a destination yet\n/);
 });
 
+test('list --json: every entry is an object with the same fields, whatever its destination, priority or dependencies; the board reads the same map', () => {
+  const d = project();
+  for (const [t, s] of [['One', 'a'], ['Two', 'b'], ['Three', 'c'], ['Four', 'd']]) run(d, 'requests', 'add', t, '--source', s);
+  run(d, 'requests', 'set', 'RQ1', '--to', 'export-csv'); run(d, 'requests', 'set', 'RQ2', '--deferred', 'later');
+  run(d, 'requests', 'priority', 'RQ3', 'must', '--proposed', '--why', 'core'); run(d, 'requests', 'depend', 'RQ4', '--on', 'RQ3', '--assumed');
+  for (const args of [[], ['--open']]) {
+    const list = JSON.parse(run(d, 'requests', 'list', '--json', ...args).stdout);
+    assert.ok(list.length > 0);
+    for (const x of list) assert.equal(typeof x, 'object'); // no bare text among the entries
+    const shape = Object.keys(list[0]).sort();
+    for (const x of list) assert.deepEqual(Object.keys(x).sort(), shape);
+  }
+  const all = JSON.parse(run(d, 'requests', 'list', '--json').stdout); const by = id => all.find(x => x.id === id);
+  assert.equal(by('RQ1').destination, 'covered'); assert.equal(by('RQ1').to, 'export-csv'); assert.equal(by('RQ1').priority, null);
+  assert.equal(by('RQ2').reason, 'later'); assert.equal(by('RQ3').destination, null); assert.equal(by('RQ3').priority_origin, 'assumed');
+  assert.deepEqual(by('RQ4').depends_on, [{ id: 'RQ3', origin: 'assumed' }]); assert.deepEqual(by('RQ3').depends_on, []);
+  assert.match(boardText(loadBoard(d, NOW)), /What you asked for \(4\): 1 covered, 1 deferred, 1 Must without a destination yet \(RQ3\), 1 without a destination yet/);
+});
+
 test('the CLI: requests add, set, list, remove', () => {
   const d = project();
   assert.match(run(d, 'requests', 'list').stdout, /no map of what was asked yet/);

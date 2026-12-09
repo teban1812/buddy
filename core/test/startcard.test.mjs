@@ -9,6 +9,7 @@ import { startMilestone, startSlice, moveSlice, assumeAdd, assumeNone, assumeSet
 import { createBatch, writeBatchFile } from '../src/queue.mjs';
 import { milestoneCard } from '../src/startcard.mjs';
 import { verify } from '../src/verify.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 function project() {
@@ -37,14 +38,14 @@ test('the card says what will be built and in what order, the doubts that wait a
 test('with no doubt and no assumption it says so, asks only for the go-ahead, and a building milestone says it is already building', () => {
   const { d, m, a, b } = project(); assumeNone(d, a.id); assumeNone(d, b.id);
   const card = milestoneCard(d, m.id); assert.match(card, /Doubts: none open\./); assert.match(card, /\nStudied, nothing to assume: Save books, Sort books\.\n/); assert.doesNotMatch(card, /Not studied yet|none announced/); assert.match(card, /Say "yes" to start, or answer a doubt or correct an assumption first\. Nothing is built until you do\./);
-  moveSlice(d, m.id, 'ready'); moveSlice(d, m.id, 'building');
+  toReady(d, m.id); moveSlice(d, m.id, 'building');
   assert.match(milestoneCard(d, m.id), /^START  .*already building/); assert.match(milestoneCard(d, m.id), /Already building: this is what is being built\./);
   assert.throws(() => milestoneCard(d, 'ghost'), /there is no milestone ghost; they are: /);
 });
 test('the command prints it, and the refusal to start a change in a milestone that waits points to it', () => {
   const { d, m, a } = project();
   const out = spawnSync(process.execPath, [BUDDY, 'milestone', 'card', m.id], { cwd: d, encoding: 'utf8' }); assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /waits for your go-ahead/);
-  moveSlice(d, a.id, 'ready');
+  toReady(d, a.id);
   assert.throws(() => moveSlice(d, a.id, 'building'), new RegExp(`buddy move ${m.id} building\\)\\. Present it first: buddy milestone card ${m.id}`));
 });
 test('a change not studied yet is named as such, apart from one studied with nothing to assume; a delivered, accepted or abandoned one never is', () => {

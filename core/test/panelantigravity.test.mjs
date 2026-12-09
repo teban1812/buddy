@@ -206,3 +206,42 @@ test('each panel\'s missing-program message names how to install Buddy in its to
   assert.match(bundle, /agy plugin install <path to Buddy\\?'s repository>\/core/, 'Antigravity bundle carries its install command in EN');
   assert.ok(bundle.includes('agy plugin install <ruta del repositorio de Buddy>/core'), 'Antigravity bundle carries its install command in ES');
 });
+
+// fold-waiting-list-in-panel: Antigravity's page folds a long list with Claude Code's own rules (words.js), so both panels fold, count, group and remember alike.
+test('Antigravity\'s page folds more than three things behind one line, groups them by kind and keeps the fold until something new waits, with Claude Code\'s rules', async () => {
+  const { isLong, byKind, foldOf, summaryOf, headOf } = await import(pathToFileURL(path.join(CLAUDE, 'words.js')).href);
+  const a = (ref, kind = 'accept', text = `try and accept: ${ref} [${ref}]`) => ({ kind, text, ref });
+  const five = [a('save-books'), a('q1', 'answer', 'answer: Which database? [q1]'), a('export-csv'), a('s1.md', 'step', 's1.md, the record of the step s1, waits for your approval'), a('v2', 'accept', 'accept the milestone: Version 2 [v2]')];
+  assert.equal(summaryOf(five, 'en'), '5 wait for you: 3 to accept, 1 question, 1 approval');
+  assert.equal(summaryOf(five, 'es'), '5 esperan por ti: 3 por aceptar, 1 pregunta, 1 aprobación');
+  assert.deepEqual(byKind(five).map(g => [headOf(g, 'en'), g.lines.map(w => w.ref)]), [['To accept (3)', ['save-books', 'export-csv', 'v2']], ['Question (1)', ['q1']], ['Approval (1)', ['s1.md']]]);
+  assert.equal(isLong(five), true); assert.equal(isLong(five.slice(0, 3)), false, 'three or fewer show as before');
+  let f = foldOf(null, five); assert.equal(f.open, false, 'a long list starts folded');
+  f = foldOf({ ...f, open: true }, five.slice(1)); assert.equal(f.open, true, 'a refresh with nothing new keeps it unfolded');
+  assert.equal(foldOf(f, [...five.slice(1), a('q2', 'answer', 'answer: Which host? [q2]')]).open, false, 'something new folds it again');
+  const page = fs.readFileSync(path.join(PLUGIN, 'src', 'page.js'), 'utf8');
+  for (const name of ['isLong', 'byKind', 'foldOf', 'summaryOf', 'headOf']) assert.ok(page.includes(`${name}(`), `the page uses words.js ${name}`);
+  const bundle = fs.readFileSync(path.join(PLUGIN, 'dist', 'server.mjs'), 'utf8');
+  assert.ok(bundle.includes('esperan por ti') && bundle.includes('wait for you: ') && bundle.includes('aria-expanded'), 'the bundle is current');
+});
+
+// count-milestone-changes-in-panel-fold: each change of a milestone's group counts as one thing (its number and each line under it), so one group of 19 folds,
+// and folded its Review the milestone button stays (heldOf); Antigravity's page uses the same rules.
+test('a milestone\'s group of many changes folds, each change counted, with the group\'s own button kept for the folded view, in both panels', async () => {
+  const { isLong, byKind, summaryOf, countOf, heldOf } = await import(pathToFileURL(path.join(CLAUDE, 'words.js')).href);
+  const group = (n, under = []) => ({ kind: 'accept', ref: 'pe', text: `Primera entrega [pe]: ${n} changes wait for your acceptance (see each and answer: buddy milestone review pe)`,
+    under: under.map(r => ({ kind: 'accept', text: `try and accept: ${r} [${r}] (1 departure from the prototype to decide)`, ref: r })) });
+  assert.equal(isLong([group(19)]), true, 'one line of 19 changes folds');
+  assert.equal(summaryOf([group(19)], 'en'), '19 wait for you: 19 to accept');
+  assert.equal(summaryOf([group(19)], 'es'), '19 esperan por ti: 19 por aceptar');
+  assert.equal(countOf(group(19, ['a1', 'a2'])), 21, 'the lines under a group are changes too');
+  const q = { kind: 'answer', text: 'answer: Which database? [q1]', ref: 'q1' };
+  assert.deepEqual(byKind([group(19, ['a1']), q]).map(g => [g.kind, g.n]), [['accept', 20], ['answer', 1]]);
+  assert.deepEqual(heldOf([group(19, ['a1']), q]).map(w => w.ref), ['pe'], 'folded, only the group\'s own button stays');
+  const outside = { kind: 'accept', ref: null, text: 'Outside any milestone: 2 changes wait for your acceptance (see them: buddy slice list, then buddy slice accept-card <change>)' };
+  assert.equal(countOf(outside), 2); assert.equal(isLong([group(2), q]), false, 'three or fewer show as before');
+  const page = fs.readFileSync(path.join(PLUGIN, 'src', 'page.js'), 'utf8');
+  assert.ok(page.includes('heldOf('), 'the page keeps the group\'s button when folded');
+  const bundle = fs.readFileSync(path.join(PLUGIN, 'dist', 'server.mjs'), 'utf8');
+  assert.ok(bundle.includes('changes wait for your acceptance/'), 'the bundle is current');
+});

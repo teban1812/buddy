@@ -11,6 +11,7 @@ import { createBatch, writeBatchFile } from '../src/queue.mjs';
 import { loadBoard, boardText, boardHtml } from '../src/board.mjs';
 import { digest } from '../src/digest.mjs';
 import { canonicalText } from '../src/slice.mjs';
+import { toReady, withWays } from './_ready.helper.mjs';
 
 // Milestones and the backlog (R118): docs/buddy/milestones/<date>-<name>/milestone.md with its changes in changes/, docs/buddy/backlog/
 // for the changes of no milestone.
@@ -47,9 +48,9 @@ test('a milestone is a folder with milestone.md; a change opened in it goes to i
 
 test('a milestone follows the ready rule and is accepted only when every change of it is accepted or abandoned', () => {
   const d = repo(); mvp(d, { criteria: [], excludes: [] });
-  assert.throws(() => moveSlice(d, 'mvp', 'ready'), /not ready: it has no acceptance criteria.*it does not say what it leaves out/);
+  assert.throws(() => toReady(d, 'mvp'), /not ready: it has no acceptance criteria.*it does not say what it leaves out/);
   const e = repo(); mvp(e); const a = change(e, 'Save books', { milestone: 'mvp' });
-  for (const to of ['ready', 'building', 'delivered']) moveSlice(e, 'mvp', to);
+  withWays(e, 'mvp'); for (const to of ['ready', 'building', 'delivered']) moveSlice(e, 'mvp', to);
   assert.throws(() => moveSlice(e, 'mvp', 'accepted', { by: 'owner' }), /1 change\(s\) of the milestone are not accepted yet: Save books \[save-books, refining\]/);
   assert.match(loadBoard(e, NOW).waiting.map(w => w.text).join('\n'), /accept the milestone: First release/);
   moveSlice(e, a.id, 'abandoned'); assert.equal(moveSlice(e, 'mvp', 'accepted', { by: 'owner' }).data.status, 'accepted'); assert.deepEqual(problems(e), []);
@@ -110,7 +111,7 @@ test('move-to moves a change folder with everything in it between a milestone an
 test('the board groups the changes under their milestone, then the backlog; without milestones it is one group', () => {
   const d = repo(); change(d, 'Loose fix', { kind: 'fix' });
   const plain = boardText(loadBoard(d, NOW)); assert.doesNotMatch(plain, /MILESTONE|BACKLOG/); assert.match(plain, /\nrefining \(1\)\n  loose-fix /);
-  mvp(d); const a = change(d, 'Save books', { milestone: 'mvp' }); change(d, 'Storage', { inChange: a.id }); moveSlice(d, a.id, 'ready');
+  mvp(d); const a = change(d, 'Save books', { milestone: 'mvp' }); change(d, 'Storage', { inChange: a.id }); toReady(d, a.id);
   const b = loadBoard(d, NOW);
   assert.deepEqual(b.milestones.map(m => [m.id, m.status, m.changes]), [['mvp', 'refining', { accepted: 0, total: 1 }]]);
   assert.deepEqual(b.slices.map(r => [r.id, r.milestone]), [['loose-fix', null], ['save-books', 'mvp'], ['storage', 'mvp']]);
@@ -146,11 +147,11 @@ test('questions at the level of a milestone: queue new --slice <milestone> write
   assert.equal(q('new', '--in', spec).status, 0); assert.ok(fs.existsSync(path.join(d, 'docs/buddy/milestones/2026-10-31-mvp/questions-2.md')));   // the spec's slice field
   assert.match(q('new', '--in', spec, '--slice', 'nowhere').stderr, /no slice or change nowhere/);
   assert.deepEqual(problems(d), []);
-  assert.throws(() => moveSlice(d, 'mvp', 'ready'), /not ready: blocking question\(s\) still open: Which database\? \[Q-/);
+  assert.throws(() => toReady(d, 'mvp'), /not ready: blocking question\(s\) still open: Which database\? \[Q-/);
   assert.match(boardText(loadBoard(d, NOW)), /  - answer: Which database\? \[Q-[0-9a-f-]+\] \(for First release \[mvp\]\)/);
   const qid = fs.readFileSync(file, 'utf8').match(/id: (Q-\S+)/)[1];
   assert.equal(q('answer', file, '--q', qid, '--option', 'b').status, 0);
-  assert.equal(moveSlice(d, 'mvp', 'ready').data.status, 'ready'); assert.deepEqual(problems(d), []);
+  assert.equal(toReady(d, 'mvp').data.status, 'ready'); assert.deepEqual(problems(d), []);
   // the batches move with the milestone when it is renamed while refining
   const e = repo(); mvp(e); fs.writeFileSync(path.join(e, 'spec.json'), fs.readFileSync(spec));
   assert.equal(spawnSync(process.execPath, [BUDDY, 'queue', 'new', '--in', 'spec.json'], { cwd: e }).status, 0);

@@ -9,18 +9,19 @@ import { startSlice, startMilestone, moveSlice, stepAddTo, stepSetIn } from '../
 import { createBatch, answerQuestion, writeBatchFile } from '../src/queue.mjs';
 import { ownerMinutes, minutesLines, span } from '../src/minutes.mjs';
 import { digest, digestText } from '../src/digest.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const at = (d, h, m = 0) => () => new Date(Date.UTC(2026, 9, d, h, m, 0)); const iso = (d, h, m = 0) => at(d, h, m)().toISOString().slice(0, 19) + 'Z';
 const G = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
 const repo = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'om-')); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: d }); fs.mkdirSync(path.join(d, 'docs')); return d; };
-const building = (d, title, now, opts = {}) => { const s = startSlice({ repo: d, title, request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], now, ...opts }); stepAddTo(d, s.id, 'One', { now }); for (const to of ['ready', 'building']) moveSlice(d, s.id, to, { now }); stepSetIn(d, s.id, '1', true, { now }); return s; };
+const building = (d, title, now, opts = {}) => { const s = startSlice({ repo: d, title, request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], now, ...opts }); stepAddTo(d, s.id, 'One', { now }); withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to, { now }); stepSetIn(d, s.id, '1', true, { now }); return s; };
 const evidence = (dir, slice, when, reasons = []) => { const e = path.join(dir, 'evidence'); fs.mkdirSync(e, { recursive: true }); fs.writeFileSync(path.join(e, `evidence-${when.replace(/:/g, '')}-${slice}.json`), JSON.stringify({ when, slice, reasons })); };
 
 // A milestone with one change: two questions (one answered a day later, one still open), a checkpoint exception, then a clean one, then the acceptance.
 function alpha() {
   const d = repo(); startMilestone({ repo: d, title: 'Version one', name: 'v1', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], now: at(29, 8) });
-  for (const to of ['ready', 'building']) moveSlice(d, 'v1', to, { now: at(29, 8) });                  // the owner's go-ahead (R147)
+  withWays(d, 'v1'); for (const to of ['ready', 'building']) moveSlice(d, 'v1', to, { now: at(29, 8) });                  // the owner's go-ahead (R147)
   const a = building(d, 'Alpha', at(29, 9), { milestone: 'v1' }); const dir = path.dirname(a.file);
   const b = createBatch({ slice: a.id, questions: [{ situation: 'Which?', blocking: false, options: [{ label: 'x', cost: 'c' }, { label: 'y', cost: 'c' }] }, { situation: 'And?', blocking: false, options: [{ label: 'x', cost: 'c' }, { label: 'y', cost: 'c' }] }] }, { date: '2026-10-30' });
   answerQuestion(b, b.questions[0].id, { option: 'a', at: '2026-10-31' }); writeBatchFile(path.join(dir, 'questions-1.md'), b);
@@ -47,7 +48,7 @@ test('a change in pieces accepted at once is one acceptance, from its last piece
   const p1 = building(d, 'Piece one', at(31, 7), { inChange: c.id }); const p2 = building(d, 'Piece two', at(31, 7), { inChange: c.id });
   evidence(dir, p1.id, '2026-10-31T09:00:00.000Z'); moveSlice(d, p1.id, 'delivered', { now: at(31, 9) });
   evidence(dir, p2.id, '2026-10-31T11:00:00.000Z'); moveSlice(d, p2.id, 'delivered', { now: at(31, 11) });
-  for (const to of ['ready', 'delivered']) moveSlice(d, c.id, to, { now: at(31, 11) }); moveSlice(d, c.id, 'accepted', { by: 'owner', now: at(31, 12) });
+  withWays(d, c.id); for (const to of ['ready', 'delivered']) moveSlice(d, c.id, to, { now: at(31, 11) }); moveSlice(d, c.id, 'accepted', { by: 'owner', now: at(31, 12) });
   const x = ownerMinutes(d); assert.equal(x.changes.length, 1);
   assert.deepEqual(x.changes[0].events.map(e => [e.kind, e.minutes]), [['acceptance', 60]]);
   assert.deepEqual(x.milestones.map(m => m.id), [null]); assert.match(minutesLines(x)[0], /^  backlog: you were asked 1 time; it waited for you 1 h in all$/);

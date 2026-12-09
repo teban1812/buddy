@@ -10,11 +10,12 @@ import { registerWorker, seenWorker, finishWorker } from '../src/workers.mjs';
 import { loadBoard, boardText, ago } from '../src/board.mjs';
 import { digest, digestText, readMark, writeMark } from '../src/digest.mjs';
 import { checkpoint } from '../src/checkpoint.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/digest.mjs', import.meta.url));
 const at = (h, m = 0) => () => new Date(Date.UTC(2026, 9, 31, h, m, 0)); const iso = (h, m = 0) => at(h, m)().toISOString().slice(0, 19) + 'Z';
 const repo = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-')); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: d }); fs.mkdirSync(path.join(d, 'docs')); return d; };
-const building = (d, title, now) => { const s = startSlice({ repo: d, title, request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], now }); stepAddTo(d, s.id, 'One', { now }); for (const to of ['ready', 'building']) moveSlice(d, s.id, to, { now }); return s; };
+const building = (d, title, now) => { const s = startSlice({ repo: d, title, request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], now }); stepAddTo(d, s.id, 'One', { now }); withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to, { now }); return s; };
 
 test('ago: fine-grained, no locale', () => {
   assert.equal(ago('2026-10-31T09:59:30Z', iso(10)), '<1 min'); assert.equal(ago(iso(9, 55), iso(10)), '5 min'); assert.equal(ago(iso(7), iso(10)), '3 h'); assert.equal(ago('2026-10-29T10:00:00Z', iso(10)), '2 d');

@@ -26,6 +26,14 @@ Problems people have really met with Buddy, and their fixes. If yours is not her
 
 **Fix**: ask Buddy to write them again: `buddy init --permissions`. It touches nothing else. A project that existed before Buddy needs the same command once.
 
+## A new session does not start as Buddy
+
+**What you see**: Claude Code starts as its usual assistant, not as Buddy, or `claude plugin list` warns that the plugin's `agent` setting is deprecated.
+
+**Why**: the project's `.claude/settings.json` does not name Buddy as its main agent (a project born before 0.6.0), or names another agent you set there; `buddy init --permissions` keeps an agent already set and says so.
+
+**Fix**: run `buddy init --permissions` in the project; it writes `"agent": "buddy:buddy"` when no agent is set. If it reports another agent kept, remove that line yourself if Buddy should lead there.
+
 ## The library cannot be reached
 
 **What you see**: starting a project fails because the library cannot be read.
@@ -33,6 +41,14 @@ Problems people have really met with Buddy, and their fixes. If yours is not her
 **Why**: the default library is public, so this happens with a private library of your own organisation, or with no network. Buddy reads a library with your own git credentials and never asks for a password: a private library you have no access to, or git with no credentials for that host, fails.
 
 **Fix**: check it in your terminal with `git ls-remote <library url>`. If it asks for a password or fails, sign in to that host with git first (for GitHub, for example, the GitHub CLI's `gh auth login`, or your system's git credential manager), or ask the library's owner for read access. To start without a library, tell Buddy so: `--no-library` gives a project with no standards and no base application.
+
+## Buddy says he could not check the library
+
+**What you see**: at the start of a session Buddy tells you, once, that he could not check whether your library has a newer version.
+
+**Why**: at each session start Buddy asks the library for its latest version and gives up after a few seconds; with no network, or a library that cannot be reached or read, he says so and goes on with the work. The next session tries again, and the board and the digest keep their own once-a-day check.
+
+**Fix**: nothing is needed; the work is not affected. To see it yourself, run `git ls-remote --tags <library url>` as in the section above.
 
 ## The checkpoint finds no work in a slice
 

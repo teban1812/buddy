@@ -8,6 +8,7 @@ import { startSlice, moveSlice } from '../src/slicestore.mjs';
 import { addRequest, setRequest, setPriority, dependRequest, undependRequest, mapChanges, mapChangesText, orderWarningsText } from '../src/requests.mjs';
 import { loadBoard, boardText, boardHtml } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
+import { withWays } from './_ready.helper.mjs';
 const lang = h => h.replace(/<span lang="en">(.*?)<\/span>/g, '$1');   // the records' own text is marked with its language: out for what these tests read
 
 // Each change's priority and what it waits for on the board, the warnings of the order in what waits for the owner, and the digest's line
@@ -16,7 +17,7 @@ const NOW = '2026-11-02T18:00:00Z';
 let tick = 0; const now = () => new Date(Date.UTC(2026, 10, 2, 8, 0, tick++));
 const goal = { criteria: ['Works'], excludes: ['Nothing beyond the criteria above'] };
 const G = (d, args, date) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: d, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...(date ? { GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } : {}) } });
-const accept = (d, id) => { for (const to of ['ready', 'building', 'delivered']) moveSlice(d, id, to, { now }); moveSlice(d, id, 'accepted', { by: 'owner', now }); };
+const accept = (d, id) => { withWays(d, id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, id, to, { now }); moveSlice(d, id, 'accepted', { by: 'owner', now }); };
 function project() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bp-')); fs.mkdirSync(path.join(d, 'docs')); G(d, ['init', '-q', '-b', 'main']);
   const old = startSlice({ repo: d, title: 'Old idea', request: 'r', ...goal, now }); moveSlice(d, old.id, 'abandoned', { now });
@@ -54,7 +55,7 @@ test('a change says what it waits for: a change covering what its requests depen
   assert.match(lang(boardHtml(board)), new RegExp(`waits for: Sign in<`));
   const direct = startSlice({ repo: d, title: 'Report', request: 'r', ...goal, dependsOn: [b.id], now });
   board = loadBoard(d, NOW); assert.deepEqual(row(direct.id).waits_for.map(x => x.id), [b.id]);
-  for (const to of ['ready', 'building']) moveSlice(d, a.id, to, { now }); board = loadBoard(d, NOW); assert.deepEqual(row(b.id).waits_for.map(x => x.id), [a.id]);   // building: still waited for
+  withWays(d, a.id); for (const to of ['ready', 'building']) moveSlice(d, a.id, to, { now }); board = loadBoard(d, NOW); assert.deepEqual(row(b.id).waits_for.map(x => x.id), [a.id]);   // building: still waited for
   moveSlice(d, a.id, 'delivered', { now }); board = loadBoard(d, NOW); assert.deepEqual(row(b.id).waits_for, []); assert.doesNotMatch(boardText(board), /waits for: Sign in/);   // delivered: no longer (R144, R115)
   accept(d, direct.id); board = loadBoard(d, NOW); assert.deepEqual(row(direct.id).waits_for, []);                // an accepted change waits for nothing
 });
@@ -92,7 +93,7 @@ test('the digest says in one line what changed in the priorities and dependencie
 test('a change depending on a delivered (not accepted) change waits for nothing on the board, its page and the digest: all read the index (R144)', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bp-')); fs.mkdirSync(path.join(d, 'docs')); G(d, ['init', '-q', '-b', 'main']);
   const a = startSlice({ repo: d, title: 'Sign in', request: 'r', ...goal, now }); const b = startSlice({ repo: d, title: 'Save books', request: 'r', ...goal, dependsOn: [a.id], now });
-  for (const to of ['ready', 'building']) moveSlice(d, a.id, to, { now });
+  withWays(d, a.id); for (const to of ['ready', 'building']) moveSlice(d, a.id, to, { now });
   const shows = () => { const board = loadBoard(d, NOW); return [boardText(board), lang(boardHtml(board)), digestText(digest(d, NOW))].map(t => t.includes(`waits for: Sign in [${a.id}]`) || t.includes(`waits for Sign in [${a.id}]`)); };
   assert.deepEqual(shows(), [true, true, true]);                     // being built: waited for everywhere (the digest says it in Next)
   moveSlice(d, a.id, 'delivered', { now });

@@ -9,6 +9,7 @@ export type Milestone = { id: string; title: string; total: number; groups: { do
 export type Snapshot = {
   at: string
   lang: 'en' | 'es'
+  projectName?: string
   current: Item[]
   // The stage of discovering the product (1 to 3) while nothing is being built, or null.
   discovery?: 1 | 2 | 3 | null
@@ -21,6 +22,6 @@ export type Snapshot = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'buddy-panel': { snapshot: Shaped<Snapshot | null> }
+    'buddy-panel': { snapshot: Shaped<Snapshot | null>; fold: Shaped<{ open: boolean; keys: string[] } | null> }
   }
 }

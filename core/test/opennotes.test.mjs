@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startSlice, moveSlice, readSlice, howtoSet, acceptCard } from '../src/slicestore.mjs';
 import { loadBoard } from '../src/board.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 // RQ7 (R250): beside a change that waits and in its summary to accept, only the notes still open count: those of each piece's latest checkpoint, less what was settled after it.
 function setup() {
@@ -12,7 +13,7 @@ function setup() {
   const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', now });
   const piece = t => startSlice({ repo: d, title: t, request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id, now }).id;
   const ev = (slice, when, reasons) => { const dir = path.join(path.dirname(readSlice(d, ch.id).file), 'evidence'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `evidence-${when.replace(/[-:]/g, '').slice(0, 15)}Z-${slice}.json`), JSON.stringify({ when, slice, reasons })); };
-  const deliver = id => { for (const to of ['ready', 'building', 'delivered']) moveSlice(d, id, to, { now }); };
+  const deliver = id => { withWays(d, id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, id, to, { now }); };
   const waiting = () => loadBoard(d, '2026-10-31T18:00:00Z').waiting.filter(w => w.kind === 'accept').map(w => w.text);
   return { d, ch, piece, ev, deliver, waiting, now, card: () => acceptCard(d, ch.id) };
 }

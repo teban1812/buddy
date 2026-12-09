@@ -45,7 +45,7 @@ test('AC9: new-project, intake and Buddy\'s instructions offer discovering the p
     assert.match(t, /no PRD and no prototype, offer discovering the product as the first step of (this|the) same conversation/, f);
     assert.match(t, /load the `discover` skill/, f);
   }
-  assert.match(read('agents', 'buddy.md'), /With no PRD and no prototype, offer discovering the product first and load the `discover` skill/);
+  assert.match(read('agents', 'buddy.md'), /Anything else handed over \(regulations, procedures, notes\) is not one: with it, or nothing, offer discovering the product first and load the `discover` skill/);
 });
 
 // draw-flows-and-wireframes (R206, R260, R261): stage 2 of the same skill.
@@ -170,11 +170,32 @@ test('AC5: one place for each thing: theme linked, audit and findings in docs/di
 // choose-profile-after-discovery (R276): without a PRD or prototype, birth uses --no-profile and the profile is chosen at the end of discovery.
 test('choose-profile-after-discovery AC1, AC3: new-project uses --no-profile with no PRD and no prototype, and chooses a profile at birth with a PRD or prototype', () => {
   const birth = read('skills', 'new-project', 'SKILL.md');
-  assert.match(birth, /Recommend a profile in one line with its reason[^\n]*PRD or a prototype/);
-  assert.match(birth, /With no PRD and no prototype[^\n]*--no-profile/);
+  assert.match(birth, /Recommend a profile in one line with its reason[^\n]*PRD, a specification or a prototype mature enough/);
+  assert.match(birth, /With no PRD and no prototype mature enough[^\n]*--no-profile/);
   assert.match(birth, /`buddy init --no-profile/);
   assert.match(birth, /design\.md` and its themes/);
   assert.match(birth, /at the end of discovery, from what discovery found/);
+});
+// read-every-input-before-birth (R345): whatever is handed over at birth is read as discovery reads it, a PRD or a prototype too; only one mature enough goes to intake.
+const step2 = () => { const b = read('skills', 'new-project', 'SKILL.md'); return b.slice(b.indexOf('\n2. '), b.indexOf('\n3. ')); };
+test('read-every-input-before-birth AC1: at birth everything handed over is read first as discover\'s "Where the owner already is" says', () => {
+  const s = step2(); assert.ok(s.includes('"Where the owner already is"') && s.includes('`discover` skill'), s);
+  assert.ok(s.indexOf('Where the owner already is') < s.indexOf('`intake` skill'), 'the reading comes before intake');
+  assert.ok(discover.includes('## Where the owner already is'), 'the section new-project names exists');
+  assert.match(read('skills', 'new-project', 'SKILL.md'), /^description: [^\n]*reads whatever the owner hands over[^\n]*regulations, procedures, presentations, notes/m);
+});
+test('read-every-input-before-birth AC1, example that meets it: regulations, procedures and a presentation are discovery\'s sources, offered from the stage they reach, with no template or profile', () => {
+  const other = step2().split('\n').find(l => l.includes('**Anything else**')) || '';
+  for (const w of ['not yet mature enough', 'a PRD with no flows', 'a prototype never tried with users', 'regulations', 'procedures', 'presentations', 'notes', 'a partial brief', 'never a reason to choose a template or a profile', 'Offer discovery from the stage it reaches', 'as its sources', 'completing only what is missing']) assert.ok(other.includes(w), w);
+  assert.match(step2(), /In the last two cases[^\n]*load the `discover` skill[^\n]*born with `--no-profile`/);
+});
+test('read-every-input-before-birth AC1, example that does not: only a PRD, a specification or a prototype mature enough goes to intake and a profile at birth, and its name never makes it ready', () => {
+  assert.match(step2(), /A PRD, a specification or a prototype is weighed like anything else, never taken as ready because of its name[^\n]*whether it is mature enough to plan from; the owner confirms/);
+  const prd = step2().split('\n').find(l => l.includes('**A PRD, a specification or a prototype mature enough')) || '';
+  assert.match(prd, /loading the `intake` skill[^\n]*the profile is chosen at birth/);
+  const birth = read('skills', 'new-project', 'SKILL.md');
+  assert.match(birth, /With a PRD or a prototype mature enough, run `buddy init --profile/);
+  assert.match(birth, /\*\*With nothing mature enough\*\* \(other documents, inputs still to be worked on, or nothing\)[^\n]*--no-profile/);
 });
 test('choose-profile-after-discovery AC2: discover recommends a profile from what was discovered before planning the first milestone and brings it with init --profile', () => {
   const end = discover.slice(discover.indexOf('## The end of discovery'));

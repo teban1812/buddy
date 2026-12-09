@@ -11,6 +11,7 @@ import { requestTotalsText, readRequests, mapChanges, mapChangesText, REQUESTS }
 import { parseDocument } from './frontmatter.mjs';
 import { git } from './proc.mjs';
 import { named } from './ids.mjs';
+import { departuresHead, departureText } from './decisions.mjs';
 import { settledRecords } from './settle.mjs';
 import { ownerMinutes, minutesLines, stageTimes } from './minutes.mjs';
 import { buddyDir, ensureBuddyDir, isGitRepo } from './gitdir.mjs';
@@ -81,7 +82,7 @@ export function sinceLooked(repo, b) {
     .map(r => ({ kind: kind[effState(b.slices, r)], title: r.title, id: r.id })).filter(i => i.kind);
   return { since: from, items };
 }
-export const boardMeasures = (repo, b, index) => ({ minutes: ownerMinutes(repo, { index }), stages: stageTimes(repo, b.now, { index }), ...mixAndRoutes(repo, b, b.now), looked: sinceLooked(repo, b) });
+export const boardMeasures = (repo, b, index) => ({ minutes: ownerMinutes(repo, { index, archived: true }), stages: stageTimes(repo, b.now, { index }), ...mixAndRoutes(repo, b, b.now), looked: sinceLooked(repo, b) });
 
 export function digest(repo, now, { since, staleMinutes, index } = {}) {
   const x = index ?? buildIndex(repo); const from = since ?? readMark(repo); const b = loadBoard(repo, now, { staleMinutes, index: x });
@@ -101,7 +102,17 @@ export function digest(repo, now, { since, staleMinutes, index } = {}) {
   // all-time total of their milestones
   const minutes = ownerMinutes(repo, { since: from ?? undefined, index: x });
   const { work_mix, routes } = mixAndRoutes(repo, b, now);
-  return { now, since: from ?? null, first: !from, current: b.current, next: b.next, waiting: b.waiting, view: b.view, requests: b.requests ?? null, requests_changed, changed, checkpoints, workers_finished: finished, stalled, settled, minutes, work_mix, routes };
+  return { now, since: from ?? null, first: !from, current: b.current, next: b.next, waiting: b.waiting, view: b.view, requests: b.requests ?? null, requests_changed, changed, checkpoints, workers_finished: finished, stalled, settled, minutes, work_mix, routes, departures: b.departures };
+}
+
+// A newer version of the project's library (update-from-library, src/libupdate.mjs): what changed in what the project follows, in plain words.
+export const libraryChangeLine = x => `${x.title} (${x.rel}): ${x.kind}${x.drift ? `; the project edited it: kept as it is unless you add --force-file ${x.rel}` : ''}`;
+export function libraryNewsText(n) {
+  if (!n) return '';
+  return ['', `Your library has a new version: ${n.latest} (the project follows ${n.pinned})`,
+    ...(n.changes.length ? n.changes.map(x => `  - ${libraryChangeLine(x)}`) : ['  - nothing the project follows changed: only what is born with the project']),
+    '  What is born with the project (the base application, its prerequisites, its business context and answers) stays as it is.',
+    '  See the difference and decide: buddy library update'].join('\n');
 }
 
 const t16 = t => t.slice(0, 16).replace('T', ' ');
@@ -113,6 +124,8 @@ export function digestText(d) {
   o.push(view.length ? `Waiting for you (${view.length})` : 'Nothing is waiting for you.', ...view.flatMap(w => [`  - ${w.text}`, ...(w.under || []).map(u => `      - ${u.text}`)]));
   if (d.requests) o.push('', requestTotalsText(d.requests));
   if (d.requests_changed) o.push(...(d.requests ? [] : ['']), mapChangesText(d.requests_changed));
+  if (d.departures?.length) o.push('', departuresHead(d.departures), ...d.departures.map(x => `  - ${departureText(x)}`));   // every one, not only since the last look (R312)
+  if (d.library) o.push(libraryNewsText(d.library));   // a newer version of the library (update-from-library)
   if (d.stalled.length) o.push('', `Possibly stalled (${d.stalled.length})`, ...d.stalled.map(s => `  - ${s.title} [${s.id}]: Dev ${s.dev} last seen ${s.ago} ago`));
   if (d.changed.length) o.push('', `Changed${d.first ? '' : ' since then'} (${d.changed.length})`, ...d.changed.map(c => `  ${c.id}  ${c.status.padEnd(9)} ${[c.title, c.steps.total ? `[${c.steps.done}/${c.steps.total}]` : null, `· ${c.ago} ago`, pulseText(c.pulse)].filter(Boolean).join('  ')}`));
   if (d.checkpoints.length) o.push('', `Checkpoints run (${d.checkpoints.length}, ${d.checkpoints.filter(c => c.exceptions).length} with exceptions)`, ...d.checkpoints.map(c => `  ${c.slice ? named(c.title, c.slice) : '(no slice)'}  ${c.exceptions ? `${c.exceptions} exception(s): ${c.reasons.slice(0, 2).join(' | ').slice(0, 140)}` : 'clean'}`));

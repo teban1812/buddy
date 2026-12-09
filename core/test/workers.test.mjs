@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { registerWorker, seenWorker, finishWorker, workers, pidAlive } from '../src/workers.mjs';
 import { startSlice, moveSlice, stepAddTo } from '../src/slicestore.mjs';
 import { resumeBrief, briefText } from '../src/resume.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/worker.mjs', import.meta.url));
 const S = 'save-books';
@@ -42,7 +43,7 @@ test('a process id says whether a process still runs: a running worker whose pro
   finishWorker(d, 'proc-gone', 'stopped'); assert.equal(workers(d).find(x => x.id === 'proc-gone').status, 'stopped');
 });
 test('the resume brief lists the workers and tells Buddy to ask the running Dev by its id first', () => {
-  const d = repo(); const s = startSlice({ repo: d, title: 'T', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'] }); stepAddTo(d, s.id, 'Step'); for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
+  const d = repo(); const s = startSlice({ repo: d, title: 'T', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'] }); stepAddTo(d, s.id, 'Step'); withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
   const now = new Date().toISOString().slice(0, 19) + 'Z';
   assert.doesNotMatch(briefText(resumeBrief(d, s.id, now)), /Workers raised/);
   registerWorker(d, { slice: s.id, role: 'dev', id: 'agent-77' }); registerWorker(d, { slice: s.id, role: 'reviewer', id: 'agent-78' }); finishWorker(d, 'agent-78', 'done');

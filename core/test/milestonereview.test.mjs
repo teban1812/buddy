@@ -9,6 +9,7 @@ import { startMilestone, startSlice, moveSlice, stepAddTo, stepSetIn, readSlice,
 import { checkpoint, reviewerPrompt, reviewInputs } from '../src/checkpoint.mjs';
 import { milestoneReview } from '../src/review.mjs';
 import { verify } from '../src/verify.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const G = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' });
@@ -19,10 +20,10 @@ function repo() {
   return d;
 }
 const change = (d, title, extra = {}) => startSlice({ repo: d, title, request: `${title}, as the reader asked`, criteria: ['It works', 'It is easy'], excludes: ['Nothing beyond the criteria above'], ...extra });
-const building = (d, id) => { stepAddTo(d, id, 'Do it'); moveSlice(d, id, 'ready'); moveSlice(d, id, 'building'); stepSetIn(d, id, '1', true); };
+const building = (d, id) => { stepAddTo(d, id, 'Do it'); toReady(d, id); moveSlice(d, id, 'building'); stepSetIn(d, id, '1', true); };
 
-test('how to try a criterion: two parts, one per criterion of the change, while it is being built; the record stays canonical', () => {
-  const d = repo(); const c = change(d, 'Save books'); building(d, c.id);
+test('how to try a criterion: two parts, one per criterion of the change, from refining until it is delivered; the record stays canonical', () => {
+  const d = repo(); const c = change(d, 'Save books'); building(d, c.id); howtoRemove(d, c.id, 'AC2'); howtoRemove(d, c.id, 'AC1');   // the ones written to make it ready, withdrawn
   const r = howtoSet(d, c.id, 'ac1', { steps: 'Open the list and press Add', expect: 'The book is in the list' }); assert.equal(r.criterion, 'AC1');
   howtoSet(d, c.id, 'AC1', { steps: 'Open the list, press Add and type a title', expect: 'The book is in the list' });          // setting it again replaces it
   const [h, ...more] = readSlice(d, c.id).data.howto; assert.equal(more.length, 0); assert.match(h.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);   // when it was written (count-only-open-review-notes)
@@ -31,13 +32,14 @@ test('how to try a criterion: two parts, one per criterion of the change, while 
   assert.throws(() => howtoSet(d, c.id, 'AC2', { steps: '', expect: 'y' }), /what to do \(--steps\) is missing/); assert.throws(() => howtoSet(d, c.id, 'AC2', { steps: 'a', expect: 'b\nc' }), /one paragraph/);
   assert.deepEqual(verify([path.join(d, 'docs/buddy')], { canonical: true }).problems ?? [], []);
   assert.throws(() => howtoRemove(d, c.id, 'AC2'), /has no way to try it written; there is one for: AC1/); howtoRemove(d, c.id, 'AC1'); assert.equal(readSlice(d, c.id).data.howto, undefined);
-  const e = change(d, 'Not started'); assert.throws(() => howtoSet(d, e.id, 'AC1', { steps: 'a', expect: 'b' }), /is refining: how to try a criterion is written while the slice is being built or once it is delivered/);
+  const e = change(d, 'Not started'); howtoSet(d, e.id, 'AC1', { steps: 'a', expect: 'b' }); assert.equal(readSlice(d, e.id).data.howto[0].criterion, 'AC1');   // Buddy writes it while it refines (write-the-way-to-try-first)
+  moveSlice(d, e.id, 'abandoned'); assert.throws(() => howtoSet(d, e.id, 'AC1', { steps: 'a', expect: 'b' }), /is abandoned: how to try a criterion is written from refining until it is delivered/);
   moveSlice(d, c.id, 'delivered'); howtoSet(d, c.id, 'AC2', { steps: 'Look at the list', expect: 'It is easy to read' });   // Buddy writes the ones a delivered change lacks
   assert.equal(readSlice(d, c.id).data.howto.length, 1); assert.equal(readSlice(d, c.id).data.howto[0].criterion, 'AC2'); moveSlice(d, c.id, 'accepted', { by: 'owner' }); assert.throws(() => howtoSet(d, c.id, 'AC1', { steps: 'a', expect: 'b' }), /is accepted/);
 });
 test('a change opened from the day of the rule with a criterion nobody says how to try does not come out clean; the old ones are not asked', () => {
   const d = repo(); const c = change(d, 'Save books'); building(d, c.id); fs.writeFileSync(path.join(d, 'a.js'), 'export const a = 1;\n'); fs.writeFileSync(path.join(d, 'a.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");
-  howtoSet(d, c.id, 'AC1', { steps: 'Open the list', expect: 'It lists books' });
+  howtoSet(d, c.id, 'AC1', { steps: 'Open the list', expect: 'It lists books' }); howtoRemove(d, c.id, 'AC2');   // withdrawn while it is built: the checkpoint still asks for it
   const r = checkpoint({ repo: d, slice: c.id, review: clean, human: true });
   assert.equal(r.decision, 'NEEDS_HUMAN'); assert.match(r.evidence.reasons.join('|'), /no way to try AC2 is written: Dev writes how to try each criterion with buddy slice try set save-books <criterion> --steps "<what to do>" --expect "<what to see>"/); assert.doesNotMatch(r.evidence.reasons.join('|'), /AC1 is/);
   moveSlice(d, c.id, 'rework'); moveSlice(d, c.id, 'building'); howtoSet(d, c.id, 'AC2', { steps: 'Look at the list', expect: 'It is easy to read' });
@@ -59,10 +61,10 @@ test('the reviewer reads how each criterion is tried and may say that doing it w
 function milestone() {
   const d = repo(); const m = startMilestone({ repo: d, title: 'First release', request: 'Readers keep a list of books', criteria: ['A reader saves a book'], excludes: ['Sharing lists'] });
   const next = startMilestone({ repo: d, title: 'Second release', request: 'Readers share lists', criteria: ['A reader shares'], excludes: ['Payments'] });
-  moveSlice(d, m.id, 'ready'); moveSlice(d, m.id, 'building');
+  toReady(d, m.id); moveSlice(d, m.id, 'building');
   const a = change(d, 'Save books', { milestone: m.id }); const b = change(d, 'Sort books', { milestone: m.id, dependsOn: [a.id] });
   for (const c of [a, b]) building(d, c.id);
-  howtoSet(d, a.id, 'AC1', { steps: 'Open the list and press Add', expect: 'The book is in the list' });
+  howtoSet(d, a.id, 'AC1', { steps: 'Open the list and press Add', expect: 'The book is in the list' }); howtoRemove(d, a.id, 'AC2');   // a gap the script names
   for (const c of [a, b]) moveSlice(d, c.id, 'delivered');
   return { d, m, next, a, b };
 }

@@ -14,13 +14,14 @@ const item = (b, id, title, change, status = '') => {
 };
 const lines = ws => ws.map(w => ({ kind: w.kind, text: w.text, ref: w.ref ?? null, under: lines(w.under ?? []) }));
 
-export const empty = (error, lang) => ({ at: '', lang, current: [], next: null, milestone: null, waiting: [], error });
+export const empty = (error, lang) => ({ at: '', lang, project: null, projectName: '', current: [], next: null, milestone: null, waiting: [], error });
 export function fromBoard(b, lang) {
   const ms = b.milestones ?? [];
   const open = ms.find(m => m.status === 'building') ?? ms.find(m => m.status !== 'accepted') ?? null;
   const n = b.next;
   return {
     at: b.now, lang,
+    projectName: b.project ?? '',
     current: (b.current ?? []).map(c => item(b, c.id, c.title, c.change)),
     discovery: b.discovery ?? null,
     next: !n ? null : n.kind === 'milestone' ? { ...item(b, n.id, n.title, null, 'waits'), label: 'milestone' } : item(b, n.id, n.title, n.change?.id, n.status),

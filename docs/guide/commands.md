@@ -9,7 +9,8 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | Command | What it is for |
 | :-- | :-- |
 | `buddy library --set <git url or folder>` | Choose the library every new project starts from. |
-| `buddy library --show` | Say which library a new project would use, and why. |
+| `buddy library --show` | Say which library a new project would use, and why (and, in a project, its companion library's folder). |
+| `buddy library --local <folder>` | In a project, once: where its companion library's clone is on this machine, so the independent reviewer of every checkpoint sees the work a change commits there. Kept in the project's local git configuration, never committed. |
 | `buddy feedback --factory <folder>` | Choose the folder where your feedback notes go. |
 | `buddy tools` | Show which tools this machine has and the model word of each level, and change them (`buddy tools word <tool> <level> <word> [<effort>]`, `buddy tools reset`). Kept in your home folder, not in the project. |
 | `buddy tools language <en or es>` | The language of the panels beside the conversation (English by default). |
@@ -19,10 +20,11 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | Command | What it is for |
 | :-- | :-- |
 | `buddy init --list-profiles` | Show the library's profiles and its general questions. Creates nothing. |
-| `buddy init --questions --profile <profile>` | Show a profile's questions, steps and saved prompts. Creates nothing. |
+| `buddy init --questions --profile <profile>` | Show a profile's questions, steps, saved prompts and prerequisites (what a machine needs to build it). Creates nothing. |
 | `buddy init --profile <profile> --host github` | Create the project: standards, base application, context, first decision record, first commit. In a project born with `--no-profile`, brings that profile's template and standards after discovery. |
 | `buddy init --no-profile` | Create the project without a profile: context, general standards (with `design.md`) and themes, no template yet — used when discovery comes first. |
-| `buddy init --permissions` | Write only the routine permissions, for a project that existed before, or after a plugin update. |
+| `buddy library update` | When Buddy tells you at the start of a session, or the board or the digest says, that your library has a new version: see what it changes in what your project follows (its general standards, the profile's quality goals and Definition of Done, step checklists, saved prompts, normative index), then move to it (`--apply --by owner`) or stay (`--stay --by owner`); either is recorded as your decision. The base application and what was born with the project never change. |
+| `buddy init --permissions` | Write only the routine permissions and Buddy as the project's main agent (unless another agent is already set, which is kept), for a project that existed before, or after a plugin update. |
 | `buddy context add` | Write one line of the business context, in your words. |
 | `buddy context confirm` | Confirm a line of the context or of a step's record. |
 | `buddy context approve` | Record your approval of a step's record. |
@@ -33,9 +35,11 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | :-- | :-- |
 | `buddy milestone start` | Open a milestone. |
 | `buddy milestone goal` | Reword a milestone's goal in your words, in any state; the earlier wording stays in the record (needs `--by owner`). |
+| `buddy milestone archive` | Archive accepted milestones together with a note of why (for example *went to production on 2026-12-01*): `buddy milestone archive <milestone>... --note "<why>" --by owner`. A milestone not accepted is refused. Progress, the board, its page, the panels and your minutes then count only what is not archived; the archived stay on the board, folded by batch. |
 | `buddy start` | Open a change (in a milestone, or in the backlog). |
 | `buddy criteria` and `buddy excludes` | Add or correct a change's criteria and exclusions, while it is refining. |
 | `buddy slice assume` | Announce, confirm or correct the assumptions of a change. |
+| `buddy slice try` | Write how you will try one criterion: what to do and what to see (Buddy, before the change is ready; Dev may add detail while it is built). Written in your terms, a screen, a click and what you see: if a line names a test, a table, a command or a file path, Buddy warns and says what to write instead (it still saves it). `--evidence` keeps the developer's own proof apart; it is never shown on the board, in the summary to accept or in the review script. |
 | `buddy queue` | Put the costly questions to you, and record your answers. |
 | `buddy requests` | Keep the map of everything you asked for, with its priority and where it went. |
 | `buddy prototype` | List what an HTML prototype holds (`facts`), draft its manifest from Buddy's reading (`draft --reading`) and record your confirmation line by line (`confirm`). |
@@ -51,7 +55,6 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | :-- | :-- |
 | `buddy resume` | Where a slice stands, to pick up after a cut. |
 | `buddy step` | Plan a change's steps, tick one as done (Dev), or drop one a decision voided, with its reason (`step drop`). |
-| `buddy slice try` | Say how to try one criterion (Dev). |
 | `buddy checkpoint` | Check a slice: tests, scan, independent review. |
 | `buddy suite` | Run the project's whole test suite once; closing a milestone rests on it for two days (`--deep` runs the deep checks, when the project has them). |
 
@@ -59,9 +62,9 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 
 | Command | What it is for |
 | :-- | :-- |
-| `buddy milestone review` | The script to try a milestone's changes, one by one; Buddy reads it to you as part of the milestone's review, after checking the screens beside the prototype. |
-| `buddy slice accept-card` | The summary you see before accepting a change. |
-| `buddy slice divergence` | Departures from the prototype: declared by Dev, decided by you. |
+| `buddy milestone review` | The script to try a milestone's changes, one by one, with the quality goals UAT measures; Buddy reads it to you as part of the milestone's review, after checking the screens beside the prototype. |
+| `buddy slice accept-card` | The summary you see before accepting a change or a milestone (for a milestone, it also shows the client UAT sign-off record in `docs/review/<milestone>/uat-sign-off.md`, or states plainly that client testing is missing without refusing acceptance). |
+| `buddy slice divergence` | Departures from the prototype, declared by Dev. An improvement (the same flow a better way, with what changes for you if you prefer the prototype's way) is reported to you in the summary to accept and stays if you accept the change without saying anything; you may reject it. A divergence (it changes a flow, removes a function or contradicts a fixed text) waits for your decision. The independent reviewer judges each one; an improvement it doubts reaches you as an exception that needs your approval. |
 | `buddy view` | The story of a change, as a page or a short summary. |
 
 ## Looking around
@@ -71,7 +74,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy board` | Every milestone and change by state, and what waits for you; `--out .buddy/board.html` writes the page that refreshes itself. |
 | `buddy digest` | What changed since you last looked. |
 | `buddy status` | The changes in order, with their steps done. |
-| `buddy minutes` | How often each change asked you something, and how long it waited for you. |
+| `buddy minutes` | How often each change asked you something, and how long it waited for you (archived milestones are left out unless you name one). |
 | `buddy find` | Find a change, a criterion, a request or a decision by its words. |
 
 ## Outside a change

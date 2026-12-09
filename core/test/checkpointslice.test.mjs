@@ -9,6 +9,7 @@ import { checkpoint } from '../src/checkpoint.mjs';
 import { howtoSet, startSlice, startMilestone, moveChangeTo, moveSlice, stepAddTo, stepSetIn, readSlice } from '../src/slicestore.mjs';
 import { createBatch, writeBatchFile, assumeDefaults } from '../src/queue.mjs';
 import { EXAMPLES, WORKSHOP, G, clean, setup, withHowto, run, files, commitAll, other, edit, counting, runs, again } from './_checkpointslice.helper.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 test('a clean checkpoint approves, reads the request from the slice, and delivers it', () => {
   const { d, id } = setup(); let seen = '';
@@ -73,7 +74,7 @@ test('the checkpoint of a slice whose work is committed reviews and scans that w
 });
 test('the changes of an earlier slice on the same branch are not counted as this slice\'s (AC2)', () => {
   const { d, id } = setup(); commitAll(d, `feat: the thing\n\nSlice: ${id}`); moveSlice(d, id, 'delivered');
-  const b = startSlice({ repo: d, title: 'Another thing', request: 'Do another thing', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] }); moveSlice(d, b.id, 'ready'); moveSlice(d, b.id, 'building');
+  const b = startSlice({ repo: d, title: 'Another thing', request: 'Do another thing', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] }); toReady(d, b.id); moveSlice(d, b.id, 'building');
   fs.writeFileSync(path.join(d, 'other.js'), 'export const y = 2;\n'); commitAll(d, `feat: other\n\nSlice: ${b.id}`);
   fs.writeFileSync(path.join(d, 'other.test.js'), "import assert from 'node:assert';\nassert.equal(2, 2);\n");      // committed and uncommitted together
   assert.deepEqual(files(run(d, b.id)), ['other.js', 'other.test.js']);

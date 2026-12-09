@@ -40,7 +40,7 @@ export function parseSteps(body) {
 }
 
 // Canonical form (R5, Q37): the file equals what the program would write. Key order is fixed; the body is kept as it is.
-export const KEY_ORDER = ['schema', 'id', 'title', 'kind', 'status', 'rank', 'depends_on', 'branch', 'base', 'created', 'updated', 'accepted', 'request', 'request_history', 'batches', 'decisions', 'findings', 'criteria', 'excludes', 'assumptions', 'screens', 'divergences', 'howto', 'unverified', 'reclassified', 'outcome'];
+export const KEY_ORDER = ['schema', 'id', 'title', 'kind', 'status', 'rank', 'depends_on', 'branch', 'base', 'created', 'updated', 'accepted', 'archived', 'request', 'request_history', 'batches', 'decisions', 'findings', 'criteria', 'excludes', 'assumptions', 'screens', 'divergences', 'howto', 'unverified', 'reclassified', 'outcome'];
 export const orderKeys = data => Object.fromEntries([...KEY_ORDER.filter(k => k in data), ...Object.keys(data).filter(k => !KEY_ORDER.includes(k))].map(k => [k, data[k]]));
 export const canonicalText = (data, body) => dumpDocument(orderKeys(data), body.endsWith('\n') ? body : body + '\n');
 export const isCanonical = (text, data, body) => text.replace(/\r\n/g, '\n') === canonicalText(data, body.replace(/\r\n/g, '\n'));
@@ -159,6 +159,7 @@ export function checkSlice(docs, ctx, add) {
       if (!(s.screens || []).includes(v.screen)) add(f, `divergences.${v.id}`, `${v.screen} is not a screen this change covers`);
       if (v.status !== 'declared' && !v.decided) add(f, `divergences.${v.id}`, `is ${v.status} but nobody decided it (decided: by owner, at)`);
       if (v.status === 'declared' && v.decided) add(f, `divergences.${v.id}`, 'is declared but carries a decision');
+      if (v.decided?.channel === 'silence' && (v.kind !== 'improvement' || !v.if_otherwise || v.status !== 'accepted')) add(f, `divergences.${v.id}`, 'was accepted by silence, which only an improvement that says what changes for the owner can be');
     }
     const hw = new Set(); for (const h of s.howto || []) { if (hw.has(h.criterion)) add(f, `howto.${h.criterion}`, 'listed twice'); hw.add(h.criterion); if (!(s.criteria || []).some(c => c.id === h.criterion)) add(f, `howto.${h.criterion}`, `${h.criterion} is not a criterion of this change`); }
     const uv = new Set(); for (const u of s.unverified || []) { if (uv.has(u.screen)) add(f, `unverified.${u.screen}`, 'listed twice'); uv.add(u.screen); if (!(s.screens || []).includes(u.screen)) add(f, `unverified.${u.screen}`, `${u.screen} is not a screen this change covers`); }

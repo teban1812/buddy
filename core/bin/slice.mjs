@@ -7,6 +7,7 @@
 //   slice.mjs milestone card <milestone>                                the card before the go-ahead: what will be built and in what order, the doubts that wait for the owner, the assumptions made
 //   slice.mjs milestone review <milestone>                              the script of the review at the end of a milestone: promised and delivered, the order to try, and for each change how to try it and what the checks found
 //   slice.mjs milestone goal <milestone> "<text>" --by owner          the owner rewords a milestone's goal, in any state; the earlier wording stays in the record with its date (R250)
+//   slice.mjs milestone archive <milestone>... --note "<why>" --by owner   the owner archives accepted milestones in one batch with a note (R243); progress counts only what is not archived
 //   slice.mjs milestone start <title> --request <goal> [--name <name>] [--ac <text>]... [--exclude <text>]... [--branch <b>] [--repo <dir>] [--json]
 //                                      opens a milestone (docs/buddy/milestones/<date>-<name>/milestone.md); it moves through the states with `move`
 //   slice.mjs move-to <change> <milestone | backlog> [--repo <dir>] [--json]   moves a change's folder, everything in it, keeping its date and name
@@ -18,10 +19,10 @@
 //   slice.mjs move <id> <state> [--by owner] [--channel chat|cli|view] [--repo <dir>] [--json]    a legal move only; `accepted` needs --by owner
 //   slice.mjs step add <id> <text> [--under <n>] | step done <id> <n> | step undo <id> <n> | step drop <id> <n> --why "<the decision that voided it>"   [--repo <dir>] [--json]
 //   slice.mjs screens add <id> <screen>... | screens remove <id> <screen>...   the prototype's screens a change covers (R107); only while refining, and confirmed ones to be ready
-//   slice.mjs divergence add <id> --screen <s> --prototype "<what it does>" --built "<what was built>" --why "<reason>" [--kind improvement|divergence]   Dev declares a departure from the prototype (R127), while building
+//   slice.mjs divergence add <id> --screen <s> --prototype "<what it does>" --built "<what was built>" --why "<reason>" [--kind improvement|divergence] [--if-otherwise "<what changes for the owner if he prefers the way of the prototype; required for an improvement>"]   Dev declares a departure from the prototype (R127), while building
 //   slice.mjs divergence decide <id> <V id | all> accept|reject --by owner [--channel chat|cli|view]   the owner's verdict on the accept card, once delivered; accepting needs every departure accepted
 //   slice.mjs divergence remove <id> <V id>                             Dev withdraws one it has undone
-//   slice.mjs try set <id> <criterion> --steps "<what to do>" --expect "<what to see>"   how to try one acceptance criterion (Dev writes it while it builds; the milestone review uses it)
+//   slice.mjs try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<proof>"]   how to try one acceptance criterion in the owner's terms (a screen, a click, what he sees; it warns of a test, table, command or path; --evidence is Dev's own proof, never shown to him)
 //   slice.mjs try remove <id> <criterion>                               withdraws it
 //   slice.mjs unverified accept <id> <screen> --by owner [--channel chat|cli|view] [--note "<why>"]   the owner decides nobody tries again to verify a screen the reviewer could not (it never becomes a pass)
 //   slice.mjs unverified undo <id> <screen>                              it is a screen to verify again
@@ -44,8 +45,9 @@ import path from 'node:path';
 import { milestoneCard } from '../src/startcard.mjs';
 import { milestoneReview } from '../src/review.mjs';
 import { howtoSet, howtoRemove } from '../src/slicestore.mjs';
+import { TRY_ADVICE } from '../src/plainwords.mjs';
 import { recordApproval } from '../src/proc.mjs';
-import { planFiles, unverifiedAccept, unverifiedUndo, assumeAdd, assumeNone, assumeSet, reclassifyDecision, divergenceDecide, divergenceAdd, divergenceRemove, screensAdd, screensRemove, startSlice, startMilestone, moveChangeTo, rankChange, renameSlice, listSlices, listMilestones, readSlice, moveSlice, stepAddTo, stepSetIn, stepDropIn, stepsOf, acceptCard, goalAdd, goalSet, goalRemove, GOAL_FIELDS, rewordMilestoneGoal } from '../src/slicestore.mjs';
+import { planFiles, unverifiedAccept, unverifiedUndo, assumeAdd, assumeNone, assumeSet, reclassifyDecision, divergenceDecide, divergenceAdd, divergenceRemove, screensAdd, screensRemove, startSlice, startMilestone, moveChangeTo, rankChange, renameSlice, listSlices, listMilestones, readSlice, moveSlice, stepAddTo, stepSetIn, stepDropIn, stepsOf, acceptCard, goalAdd, goalSet, goalRemove, GOAL_FIELDS, rewordMilestoneGoal, archiveMilestones } from '../src/slicestore.mjs';
 
 const argv = process.argv.slice(2); const pos = []; const o = { ac: [], exclude: [], dep: [] }; const bool = new Set(['json']);
 for (let i = 0; i < argv.length; i++) {
@@ -67,7 +69,9 @@ try {
     if (msub === 'review') { console.log(milestoneReview(repo, need(pos[0], '<milestone>')).trimEnd()); process.exit(0); }   // the script of the review at the end of a milestone
     if (msub === 'card') { console.log(milestoneCard(repo, need(pos[0], '<milestone>')).trimEnd()); process.exit(0); }   // what Buddy presents before the owner gives the go-ahead
     if (msub === 'goal') { const r = rewordMilestoneGoal(repo, need(pos[0], '<milestone>'), need(pos[1], '"<new goal>"'), { by: o.by }); out({ id: r.data.id, request: r.request }, `the goal of ${r.data.id} now reads: ${r.request}`); recordApproval(repo, [r.file], `new goal of the milestone ${r.data.id}`); process.exit(0); }   // the owner's words; the earlier wording stays in the record
-    if (msub !== 'start') { console.error('usage: milestone goal <milestone> "<new goal>" --by owner | milestone start <title> --request <goal> [--name <name>] [--ac <text>]... [--exclude <text>]... | milestone card <milestone> | milestone review <milestone>'); process.exit(2); }
+    if (msub === 'archive') { const r = archiveMilestones(repo, pos, { note: o.note, by: o.by }); const ids = r.milestones.map(m => m.id).join(', ');   // the owner's decision, committed at once
+      out(r, `archived ${r.milestones.map(m => `${m.title} [${m.id}]`).join(', ')} in batch ${r.batch}: ${r.note}`); recordApproval(repo, r.milestones.map(m => m.file), `archiving of the milestones ${ids} (batch ${r.batch})`); process.exit(0); }
+    if (msub !== 'start') { console.error('usage: milestone archive <milestone>... --note "<why>" --by owner | milestone goal <milestone> "<new goal>" --by owner | milestone start <title> --request <goal> [--name <name>] [--ac <text>]... [--exclude <text>]... | milestone card <milestone> | milestone review <milestone>'); process.exit(2); }
     const r = startMilestone({ repo, title: need(pos[0], '<title>'), request: need(o.request, '--request'), name: o.name, criteria: o.ac, excludes: o.exclude, branch: o.branch });
     out({ id: r.id, file: r.file, status: r.data.status, rank: r.data.rank, proposed: r.proposed, shortened: r.shortened, vague: r.vague }, warned(`started the milestone ${r.id} (refining)${r.proposed ? `, name proposed from the title${r.shortened ? ', shortened' : ''}` : ''}\n${r.file}`, r.vague));
   } else if (cmd === 'move-to') {
@@ -104,15 +108,15 @@ try {
     else { console.error('usage: step add <id> <text> [--under n] | step done <id> <n> | step undo <id> <n> | step drop <id> <n> --why "<text>"'); process.exit(2); }
   } else if (cmd === 'divergence') {
     const sub = pos.shift(); const id = need(pos[0], '<id>');
-    if (sub === 'add') { const r = divergenceAdd(repo, id, { screen: need(o.screen, '--screen'), prototype: need(o.prototype, '--prototype "what the prototype does"'), built: need(o.built, '--built "what was built"'), why: need(o.why, '--why "<reason>"'), kind: o.kind }); out({ id, departure: r.entry }, `declared ${r.ref} (${r.entry.kind}) on ${r.entry.screen} of ${id}`); }
+    if (sub === 'add') { const r = divergenceAdd(repo, id, { screen: need(o.screen, '--screen'), prototype: need(o.prototype, '--prototype "what the prototype does"'), built: need(o.built, '--built "what was built"'), why: need(o.why, '--why "<reason>"'), kind: o.kind, ifOtherwise: o['if-otherwise'] }); out({ id, departure: r.entry }, `declared ${r.ref} (${r.entry.kind}) on ${r.entry.screen} of ${id}`); }
     else if (sub === 'decide') { const r = divergenceDecide(repo, id, need(pos[1], '<V id> | all'), need(pos[2], 'accept | reject'), { by: o.by, channel: o.channel }); out({ id, decided: r.decided, status: r.status }, `${r.decided.join(', ')} ${r.status} for ${id}`); recordApproval(repo, [r.file], `verdict on departures from the prototype of ${id} (${r.decided.join(', ')} ${r.status})`); }
     else if (sub === 'remove') { const r = divergenceRemove(repo, id, need(pos[1], '<V id>')); out({ id, removed: r.ref }, `withdrew ${r.ref} from ${id}`); }
-    else { console.error('usage: divergence add <id> --screen <s> --prototype "<what it does>" --built "<what was built>" --why "<reason>" [--kind improvement|divergence] | divergence remove <id> <V id> | divergence decide <id> <V id | all> accept|reject --by owner'); process.exit(2); }
+    else { console.error('usage: divergence add <id> --screen <s> --prototype "<what it does>" --built "<what was built>" --why "<reason>" [--kind improvement|divergence] [--if-otherwise "<what changes for the owner if he prefers the way of the prototype; required for an improvement>"] | divergence remove <id> <V id> | divergence decide <id> <V id | all> accept|reject --by owner'); process.exit(2); }
   } else if (cmd === 'try') {
     const sub = pos.shift(); const id = need(pos[0], '<id>');
-    if (sub === 'set') { const r = howtoSet(repo, id, need(pos[1], '<criterion>'), { steps: need(o.steps, '--steps "<what to do>"'), expect: need(o.expect, '--expect "<what to see>"') }); out({ id, criterion: r.criterion }, `how to try ${r.criterion} of ${id} is written`); }
+    if (sub === 'set') { const r = howtoSet(repo, id, need(pos[1], '<criterion>'), { steps: need(o.steps, '--steps "<what to do>"'), expect: need(o.expect, '--expect "<what to see>"'), evidence: o.evidence }); out({ id, criterion: r.criterion, warnings: r.warnings }, `how to try ${r.criterion} of ${id} is written${r.warnings.length ? `\nBut it names what the owner does not use (${r.warnings.map(w => w.message).join('; ')}). ${TRY_ADVICE}.` : ''}`); }
     else if (sub === 'remove') { const r = howtoRemove(repo, id, need(pos[1], '<criterion>')); out({ id, criterion: r.criterion }, `the way to try ${r.criterion} of ${id} is withdrawn`); }
-    else { console.error('usage: try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" | try remove <id> <criterion>'); process.exit(2); }
+    else { console.error('usage: try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<the developer\'s proof>"] | try remove <id> <criterion>'); process.exit(2); }
   } else if (cmd === 'unverified') {
     const sub = pos.shift(); const id = need(pos[0], '<id>');
     if (sub === 'accept') { const r = unverifiedAccept(repo, id, need(pos[1], '<screen>'), { by: o.by, channel: o.channel, note: o.note }); out({ id, screen: r.screen }, `${r.screen} of ${id} stays unverified by your decision; the check still reads "not run", never a pass`); recordApproval(repo, [r.file], `decision to leave ${r.screen} of ${id} unverified`); }

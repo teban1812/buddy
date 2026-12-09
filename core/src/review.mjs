@@ -4,6 +4,9 @@
 import { buildIndex, inputs as recordInputs } from './index.mjs';
 import { suiteGreen } from './evidence.mjs';
 import { validateCommand } from './proc.mjs';
+import { readContext, qualityLines } from './context.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const DONE = ['delivered', 'accepted'];
 const label = { delivered: 'delivered, waits for you', accepted: 'accepted', rework: 'sent back to rework', building: 'still being built', blocked: 'blocked', ready: 'ready, not started', refining: 'still being refined' };
@@ -19,6 +22,8 @@ export function milestoneReview(repo, id, { index, now = new Date() } = {}) {
   if (left.length) o.push(`  Not delivered (${left.length}): ${left.map(r => `${r.title} [${r.id}], ${label[r.status] ?? r.status}`).join('; ')}.`);
   if (abandoned.length) o.push(`  Abandoned: ${abandoned.map(r => `${r.title} [${r.id}]`).join('; ')}.`);
   if (validateCommand(repo)) { const g = suiteGreen(repo, recordInputs(repo).evidence, { now }); o.push(g.ok ? `  The whole test suite is green on the code as it is now (run ${String(g.when ?? '').slice(0, 16).replace('T', ' ')} UTC${g.slice ? ` while checking ${g.slice}` : ''}).` : `  The whole test suite has NOT been shown green on the code as it is now (${g.why}): run buddy suite before you accept.`); }
+  const ctx = path.join(repo, 'docs', 'context.md'); let goals = []; try { if (fs.existsSync(ctx)) { const c = readContext(ctx); goals = qualityLines(c.statements, c.data); } } catch { goals = []; }   // a context the reader refuses is checked elsewhere
+  if (goals.length) o.push('', 'What is measured before and during UAT, the quality goals of the business context:', ...goals.map(s => `  - ${s.text}${s.origin === 'human' ? '' : ' (not confirmed by you yet: confirm or correct it before UAT)'}`));
   o.push('', delivered.length ? `Order to try them (${delivered.length}):` : 'Nothing to try yet.');
   const buildsOn = c => [...new Set([...(c.depends_on || []), ...(c.waits_for || []).map(w => w.id)])].map(i => x.changes.find(r => r.id === i)?.title).filter(Boolean);   // what it was built on, so it is tried after it
   delivered.forEach((c, i) => o.push(`  ${i + 1}. ${c.title} [${c.id}]  ·  ${label[c.status]}${buildsOn(c).length ? `  ·  builds on ${buildsOn(c).join(', ')}: try that first` : ''}`));

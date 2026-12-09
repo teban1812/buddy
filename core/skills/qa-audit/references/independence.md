@@ -5,7 +5,7 @@ The audit runs inside the project, but it does not work for the team that built 
 ## The yardstick
 A gap against any of these is a defect, never a note:
 - **The owner's word**: the purpose and risk appetite in `docs/context.md`, the change's criteria, the assumptions the owner confirmed, the prototype screens the owner confirmed in the manifest.
-- **The project's standards** (`docs/standards/`), with the normative documents their index names. A `must` rule is waived only through the exception path the standard itself names, never by a team decision.
+- **The project's standards** (`docs/standards/`), with the normative documents their index names. A `must` rule is departed from only with the owner's recorded ADR (`departs`), never by a team decision; such an ADR is the owner's input to report as a source conflict, not a defect.
 - **Recognised references**: OWASP Top 10, accessibility basics, current vendor documentation of the stack.
 - **What the running app actually does.**
 

@@ -46,7 +46,7 @@ test('a folder that already holds a project gets the standards but no template, 
   const n = project('fresh'); g(n, 'init -q'); put(n, { 'README.md': '# mine\n', 'LICENSE': 'MIT\n', '.gitignore': 'x\n', '.editorconfig': 'root = true\n', '.claude/settings.json': '{}', 'docs/notes.md': 'n' });
   const fresh = run(['init', '--library', lib, '--profile', 'empty'], n); assert.equal(fresh.status, 0, fresh.stderr);
   assert.ok(fs.existsSync(path.join(n, 'package.json'))); assert.doesNotMatch(fresh.stdout, /already holds a project/);
-  assert.match(fresh.stdout, /copied +the base application \(1 file .*3 already existed/);
+  assert.match(fresh.stdout, /copied +the base application \(1 file .*added to the one already there.*2 already existed/);
 });
 // --- the pipeline of the repository's host ---
 test('init --host keeps only that host\'s pipeline of the template, says so in plain words and records it', () => {

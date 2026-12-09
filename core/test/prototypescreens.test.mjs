@@ -9,6 +9,7 @@ import { startSlice, moveSlice, readSlice, screensAdd, screensRemove } from '../
 import { draftOf, writeReading } from './_reading.helper.mjs';
 import { draftManifest, confirmManifest, readManifest, MANIFEST } from '../src/prototype.mjs';
 import { verify } from '../src/verify.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const HTML = `<section id="list"><h1>Reading list</h1><a href="#add">Add one</a><a href="#stats">Stats</a></section><section id="add"><h2>Add a book</h2><a href="#list">Back</a></section><section id="stats"><h1>Stats</h1><a href="#list">Back</a></section>`;
@@ -34,16 +35,16 @@ test('refusals: no manifest, an unknown screen (says which exist), nothing named
   assert.throws(() => screensAdd(d, c.id, ['list', 'nope']), /not a screen of the prototype: nope; the screens are: list, add, stats/);
   assert.throws(() => screensAdd(d, c.id, []), /name at least one screen/); assert.throws(() => screensRemove(d, c.id, ['list']), /does not cover: list/);
   assert.equal(readSlice(d, c.id).data.screens, undefined);                                   // the refused add left nothing
-  screensAdd(d, c.id, ['list']); confirmScreens(d, 'list'); moveSlice(d, c.id, 'ready');
+  screensAdd(d, c.id, ['list']); confirmScreens(d, 'list'); toReady(d, c.id);
   assert.throws(() => screensAdd(d, c.id, ['add']), /is ready: the screens it covers can be changed only while it is refining/);
   assert.throws(() => screensRemove(d, c.id, ['list']), /only while it is refining/);
 });
 test('ready needs the owner to have confirmed every screen the change covers', () => {
   const d = project(); const c = change(d); screensAdd(d, c.id, ['list', 'add']);
-  assert.throws(() => moveSlice(d, c.id, 'ready'), /screens it covers are not confirmed by you in the prototype's manifest: list, add .*buddy prototype confirm/);
-  confirmScreens(d, 'list'); assert.throws(() => moveSlice(d, c.id, 'ready'), /a screen it covers is not confirmed by you .*: add \(/);
-  confirmScreens(d, 'add'); moveSlice(d, c.id, 'ready'); assert.equal(readSlice(d, c.id).data.status, 'ready');
-  const free = change(d); moveSlice(d, free.id, 'ready'); assert.equal(readSlice(d, free.id).data.status, 'ready');          // a change that covers no screen is not held back
+  assert.throws(() => toReady(d, c.id), /screens it covers are not confirmed by you in the prototype's manifest: list, add .*buddy prototype confirm/);
+  confirmScreens(d, 'list'); assert.throws(() => toReady(d, c.id), /a screen it covers is not confirmed by you .*: add \(/);
+  confirmScreens(d, 'add'); toReady(d, c.id); assert.equal(readSlice(d, c.id).data.status, 'ready');
+  const free = change(d); toReady(d, free.id); assert.equal(readSlice(d, free.id).data.status, 'ready');          // a change that covers no screen is not held back
 });
 test('the verifier checks the screens against the manifest, when the manifest is among the files', () => {
   const d = project(); const c = change(d); screensAdd(d, c.id, ['list']); assert.deepEqual(verify([path.join(d, 'docs')]).problems, []);

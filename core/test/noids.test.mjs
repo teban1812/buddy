@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -55,6 +56,6 @@ test('no id in the instructions of the agents and the skills, the library guide,
 });
 test('what the commands print has none either: the help and the usage of each command', () => {
   const BUDDY = path.join(CORE, 'bin', 'buddy.mjs');
-  const help = spawnSync(process.execPath, [BUDDY, 'help'], { encoding: 'utf8' }).stdout; assert.doesNotMatch(help, ID);
-  for (const cmd of ['init', 'slice', 'checkpoint', 'settle', 'digest', 'board', 'prototype', 'requests', 'queue']) { const r = spawnSync(process.execPath, [BUDDY, cmd, '--help'], { encoding: 'utf8', timeout: 20000 }); assert.doesNotMatch(`${r.stdout}${r.stderr}`, ID, cmd); }
+  const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'noids-')); const help = spawnSync(process.execPath, [BUDDY, 'help'], { encoding: 'utf8', cwd: EMPTY }).stdout; assert.doesNotMatch(help, ID);
+  for (const cmd of ['init', 'slice', 'checkpoint', 'settle', 'digest', 'board', 'prototype', 'requests', 'queue']) { const r = spawnSync(process.execPath, [BUDDY, cmd, '--help'], { encoding: 'utf8', timeout: 20000, cwd: EMPTY }); assert.doesNotMatch(`${r.stdout}${r.stderr}`, ID, cmd); }
 });

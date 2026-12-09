@@ -1,6 +1,9 @@
 {
-  "description": "Buddy checks every git commit Buddy or Dev runs in a Buddy project: Conventional Commits, Buddy's trailers, and secrets in what is staged.",
+  "description": "Buddy checks every git commit Buddy or Dev runs in a Buddy project (Conventional Commits, Buddy's trailers, secrets in what is staged) and, at the start of each session, asks the project's library whether it has a newer version.",
   "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/sessionhook.mjs\"", "timeout": 10 }] }
+    ],
     "PreToolUse": [
       { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/commithook.mjs\"" }] }
     ]

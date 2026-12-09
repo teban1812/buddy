@@ -1,6 +1,6 @@
-# Working alone: being your own Product Owner
+# Development and day-to-day work
 
-When you work alone you wear two hats. As the developer you could do anything. As the owner you decide what is right. Buddy keeps the two apart: he does the work, and leaves you the decisions.
+During **Act 2: Development**, Buddy and Dev build each change slice by slice while leaving every decision that matters to you — whether you are an independent developer wearing both hats or a Product Owner working with an agent.
 
 ## The decisions only you take
 
@@ -12,7 +12,7 @@ Buddy records these only after you say so in the conversation. The program marks
 | Confirm or correct an assumption | before the change is built | `buddy slice assume <change> confirm all --by owner` |
 | Confirm a line of a step's record | after the project is born, or when a change touches the step | `buddy context confirm <record> --line <n> --by owner` |
 | Approve a step's record whole | after every line is decided or confirmed | `buddy context approve <record> --by owner` |
-| Accept or reject a departure from the prototype | at acceptance | `buddy slice divergence decide <change> <V id> accept --by owner` |
+| Accept or reject a divergence from the prototype (an improvement stays unless you reject it) | at acceptance | `buddy slice divergence decide <change> <V id> accept --by owner` |
 | Call a decision nobody specified cheap | when the reviewer marked it costly | `buddy slice decision <change> <n> cheap --by owner` |
 | Start a milestone | after its card | `buddy move <milestone> building` |
 | Reword a milestone's goal | whenever its words no longer say what you mean | `buddy milestone goal <milestone> "<your words>" --by owner` (the earlier wording stays in the record) |
@@ -25,7 +25,7 @@ Also yours: the risk appetite in `docs/context.md`, the criteria and exclusions 
 Most slices pass clean and ask nothing. When one does not, Buddy brings it to you in plain words. The usual cases:
 
 - **A check is red** (a test fails). The reviewer is not run. Dev fixes it and the slice is checked again.
-- **A standard would be broken** (a `must` rule). Nothing is built around it. You decide: change the design, or change the rule.
+- **A standard would be broken** (a `must` rule). Nothing is built around it. You decide: change the design, or depart from the rule. Buddy records your reason as a decision (an ADR), and the board and the digest list it for the Standards Owner to review afterwards.
 - **A costly decision nobody specified.** The reviewer found a choice Dev made that would be costly to undo (a new library, a new pattern). Keep it, or ask for another.
 - **A criterion is not met.** Send it back to Dev, or, if the finding shows the goal itself was wrong, move the change back to refining and correct its criteria.
 - **A screen the reviewer could not verify.** It never counts as a pass. Keep trying, or decide that nobody tries again (it stays *not verified* on the summary you accept).
@@ -40,7 +40,7 @@ Acceptance never blocks the work: while a change waits for you, Buddy builds the
 
 Ask for them when they would help:
 
-- **A QA audit** (*"try to break this change"*, or the whole app). Buddy loads the `qa-audit` skill and writes a report with how to reproduce each finding.
+- **A QA audit** (*"try to break this change"*, a milestone before passing to test, or the whole app). Buddy loads the `qa-audit` skill and writes a report with how to reproduce each finding. In a milestone review or when preparing a handoff to the test environment, it covers changes with screens or costly decisions by default (or the whole milestone on request) and never blocks passing to test.
 - **A usability audit** (*"can people do their job with this screen?"*). Buddy loads the `ux-audit` skill: usability and accessibility, of the prototype, a change or the whole app. On a prototype it is not optional: it runs before the test with users in [discovery](discovery.md), and before the screens of a prototype you hand over are confirmed.
 
 Their findings become requests only when you agree.
@@ -53,11 +53,11 @@ When you commit, or when you ask, Buddy **settles** those commits (`buddy settle
 
 ## Reading where things stand
 
-- **The board's page** (`buddy board --out .buddy/board.html`, then open that file in your browser): it refreshes itself every few seconds as Buddy works. At the top, what waits for you, one line each in your words, what is being built now and what comes next, then what changed since you last looked; one overall percentage and one row per milestone; the milestone in progress with its changes in four groups (waiting for you to try and accept, being worked on, still to define, done), and your own test at the end of the group that waits for you. Two colours run through it: one for what the agent does, one for what waits for you. Folded at the end, *How the process is going*: the average time a change spent in each stage, how many times you were asked and how long the work waited for you, and the mix of the last 14 days (product, tests, Buddy's records, process). It reads on a phone and a wide screen, light or dark, in Spanish or English. You can also just ask Buddy for it.
-- **The panel beside the conversation**: the same short view (what waits, now, next, the milestone), with a button for each thing that waits for you; the milestone's bar has the same groups, order and colours as the page's, with the counts written beside it (for example *12 done · 18 your turn · 1 in progress, of 31*), so it moves while changes are built and wait for you, not only when you accept; see [Getting started](getting-started.md#the-panel-beside-the-conversation-optional).
-- **`buddy board`**: the same as text: every milestone and change by state, with the same counts by group beside each milestone not yet done, and what is waiting for you.
+- **The board's page** (`buddy board --out .buddy/board.html`, then open that file in your browser): it refreshes itself every few seconds as Buddy works. At the very top, one line that says where you stand (the milestone and its stage) and the one thing to do now, for example *Try and accept 20 changes; start with «…»* or *Nothing: Buddy is building «…»*. Below it, what waits for you, counted once (the same number of changes in the line and the heading, and in the milestone's own count; a question, a merge, a request or a risk is listed under the heading but never added to that number), with the milestone that holds the first change to try open, what is being built now and what comes next, then what changed since you last looked; one overall percentage and one row per milestone; the milestone in progress with its changes in four groups (waiting for you, being worked on, still to define, done). Each change that waits for you is listed once, in that group, with what to decide and how to try it inside its own card. The page opens in the language you chose with `buddy tools language` (the buttons EN and ES still override it), its tab and heading carry the project's name, and a code (a requirement, a decision, a milestone, a change) always has its description beside it. Two colours run through it: one for what the agent does, one for what waits for you. Folded at the end, *How the process is going*: the average time a change spent in each stage, how many times you were asked and how long the work waited for you, and the mix of the last 14 days (product, tests, Buddy's records, process). The milestones you archived (`buddy milestone archive`, for example once a version is in production) are out of the percentage and the rows; each batch is one fold with its note and date, how many changes it had, how many times you were asked and how long it waited for you, and inside each milestone with its changes. It reads on a phone and a wide screen, light or dark, in Spanish or English. You can also just ask Buddy for it.
+- **The panel beside the conversation**: the same short view (what waits, now, next, the milestone), with a button for each thing that waits for you (more than three, each change of a milestone counted as one, fold behind one line of how many and of which kind, with the button to review each milestone still there, and unfold grouped by kind); the milestone's bar has the same groups, order and colours as the page's, with the counts written beside it (for example *12 done · 18 your turn · 1 in progress, of 31*), so it moves while changes are built and wait for you, not only when you accept; see [Getting started](getting-started.md#the-panel-beside-the-conversation-optional).
+- **`buddy board`**: the same as text: every milestone and change by state, with the same counts by group beside each milestone not yet done, and what is waiting for you; each batch of archived milestones is one line at the end, with its note, date and how many changes it had.
 - **`buddy digest`**: what changed since you last looked, what waits for you, what may be stalled, and the work mix of the last 14 days.
-- **`buddy minutes`**: how many times each change asked you something, and how long it waited for you.
+- **`buddy minutes`**: how many times each change asked you something, and how long it waited for you, leaving out the archived milestones unless you name one.
 - **`buddy view`**: the story of one change, as a page or a short summary.
 
 You rarely need to run them yourself: ask Buddy *"what is waiting for me?"* and he reads them for you.

@@ -17,7 +17,7 @@ import { emptyTree } from '../src/checkpoint.mjs';
 test('a slice whose first commit is the repository\'s root is measured from git\'s empty tree, not refused', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cpr-')); G(d, 'init', '-q', '-b', 'main'); fs.mkdirSync(path.join(d, 'docs'));
   const s = startSlice({ repo: d, title: 'First thing', request: 'Do the first thing', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] });
-  moveSlice(d, s.id, 'ready'); moveSlice(d, s.id, 'building'); assert.equal(readSlice(d, s.id).data.base, undefined);   // nothing to record: no commit yet
+  toReady(d, s.id); moveSlice(d, s.id, 'building'); assert.equal(readSlice(d, s.id).data.base, undefined);   // nothing to record: no commit yet
   fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node -e "0"' } }));
   fs.writeFileSync(path.join(d, 'thing.js'), 'export const x = 1;\n'); G(d, 'add', 'package.json', 'thing.js'); G(d, 'commit', '-qm', `feat: the first thing\n\nSlice: ${s.id}`);
   const r = run(d, s.id);
@@ -28,6 +28,7 @@ test('a slice whose first commit is the repository\'s root is measured from git\
 
 // fix-checks-from-field (R155): a red validate keeps the piece in building; a red validate runs once more, and a pass then names the unstable tests.
 import { failedTestNames } from '../src/checkpoint.mjs';
+import { toReady } from './_ready.helper.mjs';
 // validate runs .git/v.cjs (outside the tree, so the code fingerprint does not move); the change of package.json is not the slice's work
 const validateBy = (d, body) => { fs.writeFileSync(path.join(d, '.git', 'v.cjs'), body); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node .git/v.cjs' } })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: validate by a script'); };
 const COUNT = "const fs = require('fs'); const f = '.git/runs'; const n = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').length : 0; fs.appendFileSync(f, 'x');";
@@ -221,10 +222,10 @@ test('with validate green the reviewer runs despite a skip marker and a deleted 
 
 test('the owner\'s go-ahead on the slice\'s own milestone is not a change of someone else\'s record; another milestone moved by the slice still is', () => {
   const { d, id } = setup(); const m = startMilestone({ repo: d, title: 'Greeting', request: 'Greet', criteria: ['Greets'], excludes: ['Nothing else'] });
-  moveSlice(d, m.id, 'ready'); moveSlice(d, m.id, 'building'); moveChangeTo(d, id, m.id);          // the go-ahead, uncommitted, before Dev's work
+  toReady(d, m.id); moveSlice(d, m.id, 'building'); moveChangeTo(d, id, m.id);          // the go-ahead, uncommitted, before Dev's work
   const r = run(d, id); assert.doesNotMatch(r.evidence.reasons.join('|'), /changed the state of/, r.text);
   // another milestone moved to building by the slice's work is still someone else's record
-  const m2 = startMilestone({ repo: d, title: 'Later', request: 'Later', criteria: ['Later'], excludes: ['Nothing else'] }); moveSlice(d, m2.id, 'ready'); moveSlice(d, m2.id, 'building');
+  const m2 = startMilestone({ repo: d, title: 'Later', request: 'Later', criteria: ['Later'], excludes: ['Nothing else'] }); toReady(d, m2.id); moveSlice(d, m2.id, 'building');
   moveSlice(d, id, 'rework'); moveSlice(d, id, 'building');
   assert.match(run(d, id, { id: 'two' }).evidence.reasons.join('|'), /changed the state of later: Later from no record to building/);
 });
@@ -237,7 +238,7 @@ test('a new evidence file has a name of at most 50 characters, its summary inclu
   fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node -e "0"' } })); fs.mkdirSync(path.join(d, 'docs')); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
   const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', criteria: ['Works'], excludes: ['Sharing'] });
   const ids = ['Refuse acceptance on changed content of the list', 'Remove a book'].map(t => startSlice({ repo: d, title: t, request: 'Do it', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id }).id);
-  for (const id of ids) { moveSlice(d, id, 'ready'); moveSlice(d, id, 'building'); }
+  for (const id of ids) { toReady(d, id); moveSlice(d, id, 'building'); }
   fs.writeFileSync(path.join(d, 'a.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");
   const long = 'round-two-after-the-reviewer-asked-for-more-tests-on-the-list';
   const [one, two] = ids.map(id => run(d, id, { now, id: long }));                                   // the same second, the same run name, the same folder

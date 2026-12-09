@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // usage: see USAGE. Prepares a project; creates only what is missing.
 import { missingPanelReport } from '../src/tools.mjs';
-import { initProject, initReport, initPermissions, firstChecks, listProfiles, profilesReport, questionsReport, stepsReport, normativeReport, promptsReport, DEFAULT_LIBRARY, LIBRARY_JSON, FALLBACK_PROFILE } from '../src/init.mjs';
+import { initProject, initReport, initPermissions, firstChecks, listProfiles, profilesReport, questionsReport, stepsReport, normativeReport, promptsReport, prerequisitesReport, DEFAULT_LIBRARY, LIBRARY_JSON, FALLBACK_PROFILE } from '../src/init.mjs';
 
 const USAGE = 'usage: buddy init [--library <git url or folder>] [--version <tag or commit>] [--profile <name> | --no-profile] [--host github|azure|none] [--answers <file>] [--no-template] [--repo <dir>]\n'
   + '       buddy init --list-profiles [--library <git url or folder>] [--version <tag or commit>]\n'
@@ -26,7 +26,8 @@ its standards and its base application from a library, and runs the application'
   --list-profiles  show the library's profiles, each with its line from the library's ${LIBRARY_JSON}, its default
                 profile, the contract it follows and its general questions, and create nothing
   --questions   with --profile: show that profile's questions, its steps (each with its record and triggers) and the
-                library's normative documents (each with its version and link) and its saved prompts, and create nothing
+                library's normative documents (each with its version and link), its saved prompts and what a machine needs to build it
+                (its standards/<profile>/prerequisites.md, to check before the project is born), and create nothing
   --answers     a JSON file of the owner's answers to the library's questions, { "<question id>": "<answer>" }: each
                 goes into docs/context.md in its question's section and fills its open value {{name}} in the standards
 A library says in its ${LIBRARY_JSON} which contract it follows; one that needs a newer Buddy is refused, saying so.
@@ -72,7 +73,7 @@ try {
   if (o.questions) {
     if (!o.profile || ['standards', 'repo', 'noProfile', 'host', 'answers', 'noTemplate', 'noLibrary'].some(k => o[k])) { console.error(`error: --questions needs --profile and goes only with --library and --version; it creates nothing\n${USAGE}`); process.exit(2); }
     const got = listProfiles(o);
-    console.log([...questionsReport(got.questions, `Questions of the profile ${o.profile}`), '', ...stepsReport(got.steps, `Steps of the profile ${o.profile}, run after the requirements are read`), '', ...normativeReport(got.normative), '', ...promptsReport(got.prompts, `Saved prompts of the profile ${o.profile}, copied to .agents/skills/ (with a wrapper in .claude/skills/ for Claude Code)`)].join('\n'));
+    console.log([...questionsReport(got.questions, `Questions of the profile ${o.profile}`), '', ...prerequisitesReport(got.prerequisites, o.profile), '', ...stepsReport(got.steps, `Steps of the profile ${o.profile}, run after the requirements are read`), '', ...normativeReport(got.normative), '', ...promptsReport(got.prompts, `Saved prompts of the profile ${o.profile}, copied to .agents/skills/ (with a wrapper in .claude/skills/ for Claude Code)`)].join('\n'));
     process.exit(0);
   }
   const res = initProject(o);

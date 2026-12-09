@@ -35,6 +35,26 @@ export const actOf = w => {
   if (w.kind === 'merge') return 'merge'
   return 'other'
 }
+// A long list of what waits is folded behind one line (fold-waiting-list-in-panel): past FOLD_AT things the panel says how many wait and of which kind, and
+// unfolded it shows them grouped by kind, in KINDS' order. A line's kind follows its act; a step's record waits for an approval.
+// Each change counts as one thing (count-milestone-changes-in-panel-fold): a group line counts the changes it says wait ("19 changes wait for your
+// acceptance"), and each line under it counts too (the board puts there the changes of that group that need more than an acceptance, not counted in its number).
+export const FOLD_AT = 3
+export const KINDS = ['accept', 'decide', 'answer', 'merge', 'step', 'other']
+export const kindOf = w => (w.kind === 'step' ? 'step' : ({ group: 'accept', groupNone: 'accept', milestone: 'accept' })[actOf(w)] ?? actOf(w))
+const isGroup = w => ['group', 'groupNone'].includes(actOf(w))
+export const countOf = w => (isGroup(w) ? Number(/: (\d+) changes wait for your acceptance/.exec(w.text)?.[1] ?? 1) : 1) + (w.under ?? []).reduce((s, u) => s + countOf(u), 0)
+const total = ws => ws.reduce((s, w) => s + countOf(w), 0)
+export const byKind = ws => KINDS.map(k => ({ kind: k, lines: ws.filter(w => kindOf(w) === k) })).filter(g => g.lines.length).map(g => ({ ...g, n: total(g.lines) }))
+export const isLong = ws => total(ws) > FOLD_AT
+// Folded, a group's own button stays under the summary line (the review of the milestone, where each change is seen and answered); its changes' buttons wait for the unfold.
+export const heldOf = ws => ws.filter(isGroup)
+// Folded or unfolded stays as the owner left it until something new waits: a line whose key the last reading did not have folds the list again.
+const keys = ws => ws.flatMap(w => [`${w.kind}:${w.ref ?? w.text}`, ...keys(w.under ?? [])])
+export const foldOf = (was, ws) => ({ open: !!was?.open && keys(ws).every(k => was.keys.includes(k)), keys: keys(ws) })
+// The folded line ("5 wait for you: 3 to accept, 1 question, 1 approval") and the heading of each kind's group ("Questions (2)"), in the person's language.
+export const summaryOf = (ws, l) => TEXT[l].folded(total(ws), byKind(ws).map(g => `${g.n} ${TEXT[l].kinds[g.kind](g.n)}`).join(', '))
+export const headOf = (g, l) => (s => `${s[0].toUpperCase()}${s.slice(1)} (${g.n})`)(TEXT[l].kinds[g.kind](g.n))
 
 // The panel's own words, English by default and Spanish when the person set it (`buddy tools language es`). A hito is a milestone, a change may be
 // cut into pieces, and a piece or a change is built task by task (R241). Anything else, or no language set, is English.
@@ -55,6 +75,8 @@ export const TEXT = {
     act: { group: 'Review the milestone', groupNone: 'Review the changes', milestone: 'Accept the milestone', decide: 'Decide', accept: 'Try and accept', answer: 'Answer', merge: 'Merge', other: 'Look at it' }, refresh: 'Refresh', page: 'Open the full board', time: 'en',
     noBuddy: 'This project has no Buddy (there is no docs/buddy).', noProgram: "I did not find Buddy's program: install his plugin (claude plugin install buddy@buddy) or open Buddy's project.",
     noAnswer: m => `The board did not answer: ${m}`, noPage: 'I could not open the board.',
+    kinds: { accept: () => 'to accept', decide: () => 'to decide', answer: n => (n === 1 ? 'question' : 'questions'), merge: () => 'to merge', step: n => (n === 1 ? 'approval' : 'approvals'), other: () => 'to look at' },
+    folded: (n, parts) => `${n} wait for you: ${parts}`, unfold: 'Show all', fold: 'Hide',
     request: {
       milestone: r => `I want to accept the milestone ${r}`, decide: r => `I want to decide about ${r}`, group: r => `I want to review the changes of the milestone ${r}`, groupNone: 'Show me the changes waiting for my acceptance',
       accept: r => `Show me the summary to accept ${r}`, answer: r => `I want to answer the question ${r}`, merge: r => `What is needed to merge the branch ${r}?`, other: r => `What do you need from me about ${r}?`,
@@ -68,6 +90,8 @@ export const TEXT = {
     act: { group: 'Revisar el hito', groupNone: 'Revisar los cambios', milestone: 'Aceptar el hito', decide: 'Decidir', accept: 'Probar y aceptar', answer: 'Responder', merge: 'Integrar', other: 'Verlo' }, refresh: 'Actualizar', page: 'Abrir el tablero completo', time: 'es',
     noBuddy: 'Este proyecto no tiene Buddy (no hay docs/buddy).', noProgram: 'No encontré el programa de Buddy: instala su plugin (claude plugin install buddy@buddy) o abre el proyecto de Buddy.',
     noAnswer: m => `El tablero no respondió: ${m}`, noPage: 'No pude abrir el tablero.',
+    kinds: { accept: () => 'por aceptar', decide: () => 'por decidir', answer: n => (n === 1 ? 'pregunta' : 'preguntas'), merge: () => 'por integrar', step: n => (n === 1 ? 'aprobación' : 'aprobaciones'), other: () => 'por ver' },
+    folded: (n, parts) => `${n} esperan por ti: ${parts}`, unfold: 'Ver todo', fold: 'Ocultar',
     request: {
       milestone: r => `Quiero aceptar el hito ${r}`, decide: r => `Quiero decidir sobre ${r}`, group: r => `Quiero revisar los cambios del hito ${r}`, groupNone: 'Muéstrame los cambios que esperan mi aceptación',
       accept: r => `Muéstrame el resumen para aceptar ${r}`, answer: r => `Quiero responder la pregunta ${r}`, merge: r => `¿Qué hace falta para integrar la rama ${r}?`, other: r => `¿Qué necesitas de mí sobre ${r}?`,

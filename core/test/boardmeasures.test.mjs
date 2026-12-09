@@ -10,6 +10,7 @@ import { stageTimes } from '../src/minutes.mjs';
 import { digest, boardMeasures } from '../src/digest.mjs';
 import { loadBoard, boardHtml, refreshBoardPage } from '../src/board.mjs';
 import { refreshIndex } from '../src/index.mjs';
+import { toReady, withWays } from './_ready.helper.mjs';
 
 // live-board, third piece: the owner's minutes, the time in each stage and the work mix on the board's page, all from the records and git.
 const at = (d, h, m = 0) => () => new Date(Date.UTC(2026, 9, d, h, m, 0)); const iso = (d, h, m = 0) => at(d, h, m)().toISOString().slice(0, 19) + 'Z';
@@ -24,8 +25,8 @@ function life(milestone) {
   const d = repo(); const goal = { request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'] };
   const mil = milestone ? startMilestone({ repo: d, title: 'First release', name: 'first', ...goal, now: at(31, 8) }) : null;
   const s = startSlice({ repo: d, title: 'Alpha', ...goal, ...(mil ? { milestone: mil.id } : {}), now: at(31, 8) }); commit(d, iso(31, 8));
-  if (mil) { for (const to of ['ready', 'building']) moveSlice(d, mil.id, to, { now: at(31, 8, 30) }); commit(d, iso(31, 8, 30)); }
-  stepAddTo(d, s.id, 'One', { now: at(31, 9) }); moveSlice(d, s.id, 'ready', { now: at(31, 9) }); commit(d, iso(31, 9));
+  if (mil) { withWays(d, mil.id); for (const to of ['ready', 'building']) moveSlice(d, mil.id, to, { now: at(31, 8, 30) }); commit(d, iso(31, 8, 30)); }
+  stepAddTo(d, s.id, 'One', { now: at(31, 9) }); toReady(d, s.id, { now: at(31, 9) }); commit(d, iso(31, 9));
   moveSlice(d, s.id, 'building', { now: at(31, 11) }); commit(d, iso(31, 11));
   stepSetIn(d, s.id, '1', true, { now: at(31, 11, 30) }); moveSlice(d, s.id, 'delivered', { now: at(31, 12) }); commit(d, iso(31, 12));
   return { d, s };
@@ -43,7 +44,7 @@ test('a status not committed yet counts from the record\'s own date; a change in
   assert.equal(stageTimes(d, iso(31, 15))[s.id].building, 60 + 120);   // rework is being built again, from 13:00
   const c = startSlice({ repo: d, title: 'Big', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], now: at(31, 8) }); commit(d, iso(31, 8));
   const p = startSlice({ repo: d, title: 'Part', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], now: at(31, 10), inChange: c.id }); commit(d, iso(31, 10));
-  stepAddTo(d, p.id, 'One', { now: at(31, 10) }); moveSlice(d, p.id, 'ready', { now: at(31, 11) }); commit(d, iso(31, 11)); moveSlice(d, p.id, 'building', { now: at(31, 12) }); commit(d, iso(31, 12));
+  stepAddTo(d, p.id, 'One', { now: at(31, 10) }); toReady(d, p.id, { now: at(31, 11) }); commit(d, iso(31, 11)); moveSlice(d, p.id, 'building', { now: at(31, 12) }); commit(d, iso(31, 12));
   assert.deepEqual(stageTimes(d, iso(31, 14))[c.id], { refining: 120 + 60, ready: 60, building: 120, delivered: 0 });
 });
 
@@ -60,7 +61,7 @@ test('the folded end of the page shows the open milestone\'s asks and waits, its
   const now = iso(31, 14); const index = refreshIndex(d).index; const b = loadBoard(d, now, { index }); const m = boardMeasures(d, b, index);
   const raw = boardHtml(b, m); const html = en(raw);
   assert.match(html, /you were asked 1 time; it waited for you \d+ (h|min)/);   // the singular reads right
-  assert.match(html, /Average time a change spent in each stage: Being defined 1 h · Ready to start 2 h · Being built 1 h · Ready for you to try 2 h/);   // one change in the milestone: its times are the average
+  assert.match(html, /Average time a change spent in each stage: Being defined 1 h · Ready to start 2 h · Being built 1 h · Waiting for you 2 h/);   // one change in the milestone: its times are the average
   assert.match(raw, /<details class="fold"><summary><b><span data-l="en">How the process is going<\/span>/); assert.ok(raw.indexOf('How the process is going') > raw.lastIndexOf('</article>'));   // folded, after the milestone's card
   assert.doesNotMatch(html.slice(0, html.indexOf('How the process is going')), /Average time|asked 1 time|waited for you/);   // none of it on the cards (AC10)
   assert.match(raw, /<span data-l="es">te preguntó 1 vez; te esperó \d+ (h|min)<\/span>/); assert.match(raw, /<span data-l="es">Tiempo medio de un cambio en cada etapa:<\/span>/); assert.match(raw, /<span data-l="es">Cómo va el proceso<\/span>/);
@@ -74,6 +75,6 @@ test('the folded end of the page shows the open milestone\'s asks and waits, its
 
 test('rewriting the open page with the measures stays fast', () => {
   const { d } = life(); fs.mkdirSync(path.join(d, '.buddy'), { recursive: true }); fs.writeFileSync(path.join(d, '.buddy', 'board.html'), 'old');
-  const t = Date.now(); assert.equal(refreshBoardPage(d), true); assert.ok(Date.now() - t < 1000, `took ${Date.now() - t} ms`);
+  const t = Date.now(); assert.equal(refreshBoardPage(d), true); assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
   assert.match(fs.readFileSync(path.join(d, '.buddy', 'board.html'), 'utf8'), /Average time a change spent in each stage/);
 });

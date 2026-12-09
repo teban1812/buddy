@@ -10,17 +10,18 @@ import { draftOf, writeReading } from './_reading.helper.mjs';
 import { draftManifest, confirmManifest, MANIFEST } from '../src/prototype.mjs';
 import { loadBoard, boardText } from '../src/board.mjs';
 import { verify } from '../src/verify.mjs';
+import { toReady, withWays } from './_ready.helper.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const HTML = `<section id="list"><h1>Reading list</h1><a href="#add">Add one</a></section><section id="add"><h2>Add a book</h2><a href="#list">Back</a></section>`;
-const V1 = { screen: 'list', prototype: 'has no way to sort', built: 'sorts the list by title', why: 'a long list is hard to scan', kind: 'improvement' };
+const V1 = { screen: 'list', prototype: 'has no way to sort', built: 'sorts the list by title', why: 'a long list is hard to scan' };   // a divergence: these tests are about the departures the owner must decide
 const V2 = { screen: 'add', prototype: 'saves with one button', built: 'asks to confirm first', why: 'a wrong tap lost a book' };
 // A change covering two screens whose work is done and has declared two departures; delivered, so the owner can decide.
 function delivered() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-')); fs.mkdirSync(path.join(d, 'docs/inputs/prototype'), { recursive: true }); fs.writeFileSync(path.join(d, 'docs/inputs/prototype/index.html'), HTML);
   writeReading(d, HTML); fs.writeFileSync(path.join(d, MANIFEST), confirmManifest(draftManifest(draftOf(HTML), { date: '2026-11-01' }), { all: true, date: '2026-11-01' }).text);
   const s = startSlice({ repo: d, title: 'List and add books', request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'] }); screensAdd(d, s.id, ['list', 'add']); stepAddTo(d, s.id, 'Build');
-  moveSlice(d, s.id, 'ready'); moveSlice(d, s.id, 'building'); stepSetIn(d, s.id, '1', true); divergenceAdd(d, s.id, V1); divergenceAdd(d, s.id, V2); moveSlice(d, s.id, 'delivered');
+  toReady(d, s.id); moveSlice(d, s.id, 'building'); stepSetIn(d, s.id, '1', true); divergenceAdd(d, s.id, V1); divergenceAdd(d, s.id, V2); moveSlice(d, s.id, 'delivered');
   return { d, id: s.id };
 }
 const accept = (d, id) => moveSlice(d, id, 'accepted', { by: 'owner' });
@@ -28,10 +29,10 @@ const canon = d => verify([path.join(d, 'docs')], { canonical: true }).problems;
 
 test('the accept card lists each departure with what the prototype does, what was built and why', () => {
   const { d, id } = delivered(); const card = acceptCard(d, id);
-  assert.match(card, /Where the build departs from your prototype \(2 to decide, 2 in all\):/);
-  assert.match(card, /V1  improvement on screen list \[declared\]\n\s+the prototype has no way to sort\n\s+built: sorts the list by title\n\s+why: a long list is hard to scan/);
-  assert.match(card, /V2  DIVERGENCE on screen add \[declared\]/); assert.match(card, /Say which to accept and which to reject/);
-  const x = delivered(); divergenceDecide(x.d, x.id, 'all', 'accept', { by: 'owner' }); assert.match(acceptCard(x.d, x.id), /Where the build departs from your prototype \(0 to decide, 2 in all\)/);   // decided ones stay on the card
+  assert.match(card, /Where the build departs from your prototype and needs your decision \(2 to decide, 0 rejected\):/);
+  assert.match(card, /V1  on screen list \[declared\]  DIVERGENCE[^\n]*\n\s+the prototype has no way to sort\n\s+built: sorts the list by title\n\s+why: a long list is hard to scan/);
+  assert.match(card, /V2  on screen add \[declared\]  DIVERGENCE/); assert.match(card, /Say which to accept and which to reject/);
+  const x = delivered(); divergenceDecide(x.d, x.id, 'all', 'accept', { by: 'owner' }); assert.match(acceptCard(x.d, x.id), /Where the build departs from your prototype and needs your decision \(0 to decide, 0 rejected\)[\s\S]*V2  on screen add \[accepted\]/);   // decided ones stay on the card
 });
 test('accepting is refused while a departure is undecided, one at a time or all at once, and then it goes through', () => {
   const { d, id } = delivered(); assert.throws(() => accept(d, id), /2 departure\(s\) from the prototype are not decided yet: V1 on list, V2 on add\. The accept card lists them/);
@@ -75,9 +76,9 @@ test('the departures of the pieces are on the change\'s card and stop its accept
   writeReading(d, HTML); fs.writeFileSync(path.join(d, MANIFEST), confirmManifest(draftManifest(draftOf(HTML), { date: '2026-11-01' }), { all: true, date: '2026-11-01' }).text);
   const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', criteria: ['Works'], excludes: ['Sharing'] });
   const p = startSlice({ repo: d, title: 'List books', request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id }).id; screensAdd(d, p, ['list', 'add']);
-  for (const to of ['ready', 'building']) moveSlice(d, p, to); divergenceAdd(d, p, V1); divergenceAdd(d, p, V2); moveSlice(d, p, 'delivered'); moveSlice(d, ch.id, 'delivered');
+  withWays(d, p); for (const to of ['ready', 'building']) moveSlice(d, p, to); divergenceAdd(d, p, V1); divergenceAdd(d, p, V2); moveSlice(d, p, 'delivered'); moveSlice(d, ch.id, 'delivered');
   const card = acceptCard(d, ch.id);
-  assert.match(card, /Where the build departs from your prototype \(2 to decide, 0 rejected\):\n  V1 of List books \[list-books\]  improvement on screen list \[declared\]/);
+  assert.match(card, /Where the build departs from your prototype and needs your decision \(2 to decide, 0 rejected\):\n  V1 of List books \[list-books\]  on screen list \[declared\]  DIVERGENCE/);
   assert.throws(() => accept(d, ch.id), /2 departure\(s\) from the prototype are not decided yet: V1 on list \(List books \[list-books\]\), V2 on add \(List books \[list-books\]\)\. .*divergence decide <piece> <V id>/);
   assert.match(boardText(loadBoard(d, '2026-11-03T12:00:00Z')), /try and accept: Reading list \[reading-list\] \(2 departures from the prototype to decide; the reviews left 1 note\)/);   // the departures of the pieces are on their change's line (R249); no line for the piece
   divergenceDecide(d, p, 'V1', 'accept', { by: 'owner' }); divergenceDecide(d, p, 'V2', 'reject', { by: 'owner' });
@@ -95,15 +96,15 @@ test('a piece starts with its change\'s screens; made ready with none while its 
   const a = startSlice({ repo: d, title: 'List books', inChange: ch.id, ...goal });
   assert.deepEqual(a.data.screens, ['list', 'add']); assert.deepEqual(readSlice(d, a.id).data.screens, ['list', 'add']);   // a copy, on the record
   screensRemove(d, a.id, ['add']); assert.deepEqual(readSlice(d, a.id).data.screens, ['list']); assert.deepEqual(readSlice(d, ch.id).data.screens, ['list', 'add']);   // the change keeps its own
-  assert.equal(moveSlice(d, a.id, 'ready').no_screens, undefined);                                    // it covers one: nothing to say
+  assert.equal(toReady(d, a.id).no_screens, undefined);                                    // it covers one: nothing to say
   const b = startSlice({ repo: d, title: 'Store books', inChange: ch.id, ...goal }); screensRemove(d, b.id, ['list', 'add']);
-  const r = moveSlice(d, b.id, 'ready'); assert.equal(r.data.status, 'ready');
+  const r = toReady(d, b.id); assert.equal(r.data.status, 'ready');
   assert.deepEqual(r.no_screens, { change: ch.id, screens: ['list', 'add'], message: `its change covers screens list, add; this piece covers none: add the ones it builds with buddy slice screens add ${b.id} <screen>` });
   const c = startSlice({ repo: d, title: 'Remove books', inChange: ch.id, ...goal }); screensRemove(d, c.id, ['list', 'add']);
-  const run = spawnSync(process.execPath, [BIN, 'move', c.id, 'ready'], { cwd: d, encoding: 'utf8' });   // the CLI prints it as a warning
+  withWays(d, c.id); const run = spawnSync(process.execPath, [BIN, 'move', c.id, 'ready'], { cwd: d, encoding: 'utf8' });   // the CLI prints it as a warning
   assert.equal(run.status, 0, run.stderr); assert.match(run.stdout + run.stderr, /warning: its change covers screens list, add; this piece covers none: add the ones it builds with buddy slice screens add remove-books <screen>/);
   const plain = startSlice({ repo: d, title: 'Loose fix', ...goal }); const q = startSlice({ repo: d, title: 'Its piece', inChange: plain.id, ...goal });
-  assert.equal(q.data.screens, undefined); assert.equal(moveSlice(d, q.id, 'ready').no_screens, undefined);
+  assert.equal(q.data.screens, undefined); assert.equal(toReady(d, q.id).no_screens, undefined);
   const added = spawnSync(process.execPath, [BIN, 'slice', 'start', 'Edit books', '--request', 'r', '--in', ch.id], { cwd: d, encoding: 'utf8' });
   assert.equal(added.status, 0, added.stderr); assert.match(added.stdout, /covers its change's screens: list, add \(drop the ones it does not build with buddy slice screens remove edit-books <screen>\)/);
   assert.deepEqual(canon(d), []);

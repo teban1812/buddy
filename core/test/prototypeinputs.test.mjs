@@ -22,7 +22,7 @@ function setup({ screens = ['list', 'add'] } = {}) {
   G(d, 'add', 'package.json', 'docs/inputs'); G(d, 'commit', '-qm', 'base');
   const s = startSlice({ repo: d, title: 'List and add books', request: 'Let the reader list and add books', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] });
   if (screens.length) screensAdd(d, s.id, screens);
-  stepAddTo(d, s.id, 'Build both screens'); moveSlice(d, s.id, 'ready'); moveSlice(d, s.id, 'building'); stepSetIn(d, s.id, '1', true); howtoSet(d, s.id, 'AC1', { steps: 'Open the list and add a book', expect: 'The book is in the list' });
+  stepAddTo(d, s.id, 'Build both screens'); toReady(d, s.id); moveSlice(d, s.id, 'building'); stepSetIn(d, s.id, '1', true); howtoSet(d, s.id, 'AC1', { steps: 'Open the list and add a book', expect: 'The book is in the list' });
   fs.writeFileSync(path.join(d, 'books.js'), 'export const books = [];\n'); fs.writeFileSync(path.join(d, 'books.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");
   return { d, id: s.id };
 }
@@ -58,6 +58,7 @@ test('if the prototype changed since the manifest was drafted, the checkpoint sa
 // fix-checks-from-field (R155, AC3; the owner chose on 2026-11-05, R170): a screen the reviewer knew was there and could not verify does not pass. It is an
 // exception with what would let it be verified next time, and the owner may decide that nobody tries again: it still never reads as a pass.
 import { acceptCard, unverifiedAccept, unverifiedUndo, moveSlice as mv, readSlice as rd } from '../src/slicestore.mjs';
+import { toReady } from './_ready.helper.mjs';
 test('a screen the reviewer could not compare does not pass: it is an exception that says how to verify it next time', () => {
   const { d, id } = setup(); let seen = '';
   const nv = [{ screen: 'add', why: 'the fragment does not show the form', how_to_verify: 'give the fragment of the whole page' }];

@@ -216,7 +216,6 @@
           "prototype",
           "built",
           "why",
-          "kind",
           "status"
         ],
         "additionalProperties": false,
@@ -247,6 +246,11 @@
               "divergence"
             ]
           },
+          "if_otherwise": {
+            "$comment": "what changes for the owner if he prefers the prototype's way; an improvement is reported with it, and without it a departure is treated as a divergence",
+            "type": "string",
+            "minLength": 1
+          },
           "status": {
             "enum": [
               "declared",
@@ -275,7 +279,8 @@
                 "enum": [
                   "chat",
                   "cli",
-                  "view"
+                  "view",
+                  "silence"
                 ]
               }
             }
@@ -381,6 +386,18 @@
         }
       }
     },
+    "archived": {
+      "$comment": "an accepted milestone archived by the owner with others in one batch (R243): progress counts only what is not archived",
+      "type": "object",
+      "required": ["batch", "note", "at", "by"],
+      "additionalProperties": false,
+      "properties": {
+        "batch": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string", "minLength": 1 },
+        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+        "by": { "enum": ["owner"] }
+      }
+    },
     "unverified": {
       "$comment": "screens the reviewer knew were there and could not verify, for which the owner decided nobody tries again; the check stays 'not run', never a pass",
       "type": "array",
@@ -440,6 +457,11 @@
             "minLength": 1
           },
           "expect": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "$comment": "the developer's own proof of the criterion (tests, tables, commands): for Dev and the reviewer, never shown to the owner",
             "type": "string",
             "minLength": 1
           },

@@ -12,6 +12,7 @@ import { refreshIndex, indexFile, INDEX } from '../src/index.mjs';
 import { writeHandover } from '../src/resume.mjs';
 import { registerWorker, workers } from '../src/workers.mjs';
 import { gitDir, buddyDir, isGitRepo } from '../src/gitdir.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 // Buddy inside a git worktree (R146): there `.git` is a one-line file, and Buddy's folder is the worktree's own git folder, asked of git.
 const NOW = '2026-11-04T12:00:00Z';
@@ -29,7 +30,7 @@ function repoWithWorktrees() {
 }
 function building(wt, title) {
   const s = startSlice({ repo: wt, title, request: 'Do the thing the reader asked for', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] });
-  stepAddTo(wt, s.id, 'Do it'); moveSlice(wt, s.id, 'ready'); moveSlice(wt, s.id, 'building'); stepSetIn(wt, s.id, '1', true); howtoSet(wt, s.id, 'AC1', { steps: 'Use it', expect: 'It works' });
+  stepAddTo(wt, s.id, 'Do it'); toReady(wt, s.id); moveSlice(wt, s.id, 'building'); stepSetIn(wt, s.id, '1', true); howtoSet(wt, s.id, 'AC1', { steps: 'Use it', expect: 'It works' });
   fs.writeFileSync(path.join(wt, 'thing.js'), 'export const x = 1;\n'); fs.writeFileSync(path.join(wt, 'thing.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); return s.id;
 }
 

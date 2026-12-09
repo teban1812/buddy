@@ -13,6 +13,7 @@ import { routineRules, buddyCommands, writePermissions, PLUGIN_ROOT } from '../s
 import { startSlice, moveSlice } from '../src/slicestore.mjs';
 import { loadBoard } from '../src/board.mjs';
 import { BUDDY, tmp, HOME, run, g, snapshot, BIN, put, EMPTY_TEMPLATE, PIPELINES, fakeLibrary, project, esc } from './_init.helper.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 // --- contract 2: the library's questions, asked before the project is born (ask-at-birth) ---
 const QUESTIONS = {
@@ -68,7 +69,7 @@ test('AC1: init and --list-profiles say which library and version and why, and h
 test('AC1, AC2: Buddy\'s instructions say the library line, read the inputs, ask the general questions, recommend a profile with its reason, ask its questions, then init with the answers', () => {
   const birth = fs.readFileSync(fileURLToPath(new URL('../skills/new-project/SKILL.md', import.meta.url)), 'utf8');   // the birth lives in the new-project skill (split-birth-and-intake)
   const sec = birth.slice(birth.indexOf('# A new project'));   // its steps, after the front matter
-  const at = ['`Library:` line', 'PRD or a prototype', 'general questions', 'Recommend a profile in one line with its reason', '--questions --profile', '--answers <file>'].map(s => sec.indexOf(s));
+  const at = ['`Library:` line', 'Read whatever the owner handed over', 'general questions', 'Recommend a profile in one line with its reason', '--questions --profile', '--answers <file>'].map(s => sec.indexOf(s));
   assert.ok(at.every(i => i >= 0), JSON.stringify(at)); assert.deepEqual([...at].sort((a, b) => a - b), at);
   assert.match(sec, /`--library`[^\n]*`buddy library --set`/);
 });
@@ -109,7 +110,7 @@ test('AC1: init copies the step and writes its record: what the base application
   assert.match(text, /\n- PRV1-01: Authentication method chosen and written down \(App\. A #1; 4\.1\)\. Decided by the base application in src\/Shop\.Api\/Program\.cs\. `decided`\n- PRV1-03: Regulatory relevance of the data decided \(App\. A #3\)\. To draft\. `unknown`\n/);
   assert.match(spawnSync('git', ['show', '--name-only', '--format='], { cwd: d, encoding: 'utf8' }).stdout, /docs\/security\/prv-1\.md/);
   const line = readContext(rec).statements.find(s => s.text.startsWith('PRV1-03')).line;
-  const s = startSlice({ repo: d, title: 'Save books', request: 'A list', criteria: ['Shows saved books'], excludes: ['Sharing'] }); moveSlice(d, s.id, 'ready');
+  const s = startSlice({ repo: d, title: 'Save books', request: 'A list', criteria: ['Shows saved books'], excludes: ['Sharing'] }); toReady(d, s.id);
   const waits = new RegExp(`line ${line} \\(PRV1-03\\)`);
   assert.throws(() => moveSlice(d, s.id, 'building'), new RegExp(`development starts once the owner confirms and approves the records of the profile's steps: 1 line\\(s\\) of docs/security/prv-1\\.md, the record of the step prv-1, wait for your confirmation: line ${line} \\(PRV1-03\\); confirm or correct each with buddy context confirm docs/security/prv-1\\.md --line <n> --by owner, then read it whole and approve it with buddy context approve docs/security/prv-1\\.md --by owner`));
   const step = () => loadBoard(d, '2026-11-08T12:00:00Z').waiting.filter(w => w.kind === 'step');
@@ -132,7 +133,7 @@ test('AC1: init copies the step and writes its record: what the base application
   assert.deepEqual(step(), []); assert.equal(moveSlice(d, s.id, 'building').data.status, 'building');
   // any edit after the approval makes it stale: a line Buddy adds for a later change, or a change of words; no change moves to building until the owner approves again
   moveSlice(d, s.id, 'delivered'); fs.appendFileSync(rec, '- New sign-in with a partner: drafted. `assumed`\n');
-  const t = startSlice({ repo: d, title: 'Sign in', request: 'A partner', criteria: ['Signs in'], excludes: ['Sharing'] }); moveSlice(d, t.id, 'ready');
+  const t = startSlice({ repo: d, title: 'Sign in', request: 'A partner', criteria: ['Signs in'], excludes: ['Sharing'] }); toReady(d, t.id);
   assert.throws(() => moveSlice(d, t.id, 'building'), /\(New sign-in with a partner\)/); assert.match(step()[0].text, /\(New sign-in with a partner\)/);
   const added = readContext(rec).statements.find(x => x.text.startsWith('New sign-in')).line;
   assert.equal(run(['context', 'confirm', 'docs/security/prv-1.md', '--line', String(added), '--by', 'owner'], d).status, 0);

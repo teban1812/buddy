@@ -31,7 +31,14 @@ library.json                       what the library says about itself
 standards/
   general/                         the rules every project follows
     design.md                      its design rules, optional
+    quality-goals.md               the quality goals proposed to every project, optional
+    definition-of-ready.md         what a change needs before it is made ready, optional
+    definition-of-done.md          what a change must meet before it is delivered, optional
   <profile>/                       the rules of one profile
+    quality-goals.md               the quality goals proposed for that profile, optional
+    prerequisites.md               what a machine needs to build it, optional
+    definition-of-ready.md         that profile's own rows of each Definition, optional
+    definition-of-done.md
 templates/
   <profile>/                       the application a new project starts from
     docs/steps/<step>.decided.md   what this application already decides of a step
@@ -59,13 +66,15 @@ Each profile needs its own standards, its template, or both. Every other part is
 
 **Only what is committed.** Buddy fetches the library into a temporary folder at that version. Files you have not committed never reach a project. A folder that is not in git is copied as it is, without `node_modules`, `bin`, `obj`, `dist` and `.git`.
 
-**Three moments.** Buddy reads the library at three moments, and never after the project is born:
+**Three moments, and a fourth.** Buddy reads the library at three moments before the project is born:
 
 | Command | What Buddy reads |
 | :-- | :-- |
 | `buddy init --list-profiles` | `library.json` and the general questions |
-| `buddy init --questions --profile <profile>` | that profile's questions, steps (with its template's prefill), normative documents and saved prompts |
+| `buddy init --questions --profile <profile>` | that profile's questions, steps (with its template's prefill), normative documents, saved prompts and prerequisites |
 | `buddy init` | all of it, and then he copies it into the project |
+
+After birth he reads only the version the project pinned and newer ones, for what the project follows (see "Publishing a new version" below).
 
 **Refusals stop everything.** Buddy checks every part before he writes anything. If one part is malformed he stops, says which file and why, and the project folder is left as it was. Fix the library, commit, and run the command again.
 
@@ -94,12 +103,17 @@ The text after the front matter is for people, unless this guide says otherwise.
 - `contract`: a whole number, the version of the agreement between Buddy and the library. Contract 1 covers `library.json`, the standards and the templates. Contract 2 adds the questions, the steps, the normative documents, the saved prompts and the themes. A library that uses any of those declares `2`. Without `contract`, the library follows contract 1.
 - `default_profile`: the profile used when the owner names none. Without it, Buddy uses `dotnet-react`.
 - `profiles`: an object; each key is a profile's name and its value is the one line the owner reads when choosing. `general` is never a profile.
+- `renamed_profiles` (optional): an object mapping each old profile name to its new name (`{ "<old>": "<new>" }`). Renaming a profile leaves no alias: asking for the old name refuses, says it was renamed and gives the new name.
+
+### Naming profiles
+
+A profile's name must state its distinguishing choice (its sign-in, say, as in `cloudflare-own-sign-in`) or carry an ID, so two profiles on the same platform can always be told apart. When a profile is renamed, remove the old name from `profiles` and record the change in `renamed_profiles` instead of keeping an alias.
 
 **When Buddy reads it.** At all three moments, first of all.
 
 **What he copies into the project.** Nothing. He names the library, its version and the chosen profile in `docs/standards/ORIGIN.md` and in the project's first decision record, which lists every profile as the options considered.
 
-**What he refuses.** A contract he does not understand: "the library <name> follows contract 3; this Buddy understands up to contract 2: install a newer Buddy". A file that is not valid JSON, or not an object. A `contract` that is not a whole number from 1. A `default_profile` that is not a profile's name. A file with no `profiles` object. At birth, a profile that has neither `standards/<profile>/` nor `templates/<profile>/`: "the library <name> has no profile "<profile>"".
+**What he refuses.** A contract he does not understand: "the library <name> follows contract 3; this Buddy understands up to contract 2: install a newer Buddy". A file that is not valid JSON, or not an object. A `contract` that is not a whole number from 1. A `default_profile` that is not a profile's name. A file with no `profiles` object. A `renamed_profiles` that is not an object mapping non-empty strings to non-empty strings. Asking for a profile listed in `renamed_profiles`: Buddy refuses without an alias, says it was renamed and gives the new name. At birth, a profile that has neither `standards/<profile>/` nor `templates/<profile>/`: "the library <name> has no profile "<profile>"".
 
 A library without `library.json` still works: its profiles are the folders under `standards/` and `templates/`, without descriptions, and it follows contract 1. Write one anyway; the owner chooses better with a line for each profile.
 
@@ -123,13 +137,20 @@ A library without `library.json` still works: its profiles are the folders under
 
 **Where they live.** `standards/general/` holds the rules every profile receives; the name `general` is fixed. `standards/<profile>/` holds one profile's own rules. Either may be missing; a profile without its own standards needs a template.
 
-**Format.** Markdown files, in any subfolders. Buddy's agents read the whole text. A rule works best when it states its zone (`must` is fixed, `prefer` is the default, `free` is the builder's choice), how it is checked (a program first, then the reviewer) and the problem it prevents. Buddy's program does not read a `lifecycle` line in the front matter; it is a note for people about who owns the file after birth.
+**Format.** Markdown files, in any subfolders. Buddy's agents read the whole text. A rule works best in a rules table (`| Id | Zone | Rule | Checked by | Prevents |`) that states its zone (`must` is fixed unless the library's departure clause lets someone depart from it, see "Departing from a rule" under the Definitions; `prefer` is the default, `free` is the builder's choice), how it is checked (a program first, then the reviewer) and the problem it prevents. Two phrases in `Checked by` matter when a new `must` rule arrives in a later version of the library: `program` (such as `program: Semgrep (.semgrep/)`) tells Buddy to write a baseline of existing findings so only new code fails the scan, and `fixes what exists` tells Buddy to propose a change to bring older code in line, for the owner to rank. The `lifecycle` line of the front matter says who owns the file after birth: `evergreen`, the library (the project follows its newer versions when its owner decides to move); `birth`, the project. A file without one follows its folder: `standards/general/` is evergreen, `standards/<profile>/` is born with the project.
+
+**Writing a rule that holds.** What the audits of real projects showed (a real project's QA and usability audits, and the review of an organisation's library and the default library's rules that followed, 2026-11-30):
+- **A rule states the outcome the person gets, not the technique.** "After a change of page, focus moves to `main`" broke links to a section of the page. "Focus lands on what the address names" does not.
+- **A `must` names its exceptions, or says it has none.** A must followed to the letter where its norm allows exceptions causes defects. Examples: compact tables inflated to a 24 px target, wide tables squeezed instead of scrolling in their own region.
+- **One row holds one rule a reviewer can pass or fail.** Four rules in one row leave nobody able to say which part failed. A norm's criterion carries its level (WCAG 2.3.3 is AAA).
+- **A rule whose only source is one project's style choice enters as `prefer`,** or in the theme, until a second project confirms it. A rule backed by a norm, or by a defect a project paid for, may enter as `must`.
+- **Ids are unique within the library and its profiles.** Another library may use the same ids, since each organisation writes its own, so a citation names the library or the file with the id.
 
 **Open values.** A rule can leave a value to each project by writing `{{name}}` (letters, digits and `_`). A question fills it: the question that `fills` that name writes its answer in place of `{{name}}` in the project's copy. A value left unanswered stays as `{{name}}`, and Buddy tells the owner it is still to be defined. `{{name}}` is reserved for open values: Buddy replaces it in every text file of the project's `docs/standards/`.
 
-**When Buddy reads them.** At birth only.
+**When Buddy reads them.** At birth, and the evergreen ones again when the library publishes a newer version.
 
-**What he copies into the project.** `standards/general/` to `docs/standards/general/` and `standards/<profile>/` to `docs/standards/<profile>/`, then fills the open values. He writes `docs/standards/ORIGIN.md`: the library, profile, version and commit they came from. From then on the standards are the project's own.
+**What he copies into the project.** `standards/general/` to `docs/standards/general/` and `standards/<profile>/` to `docs/standards/<profile>/`, then fills the open values. He writes `docs/standards/ORIGIN.md`: the library, profile, version and commit they came from. From then on the files born with the project are its own; the evergreen ones follow the library when the project moves to a newer version.
 
 **What he refuses.** Nothing in the files themselves. A missing folder is not an error; `ORIGIN.md` says which ones were missing.
 
@@ -179,7 +200,7 @@ lifecycle: birth
 
 **When Buddy reads them.** At birth. He lists the template's files before writing anything.
 
-**What he copies into the project.** Every file of `templates/<profile>/`, renamed, into the project's root, without the library's history and without the other hosts' pipelines. He never overwrites a file the folder already has. He does not copy the template into a folder that already holds a project (any file or folder at its top other than `docs`, `.git`, `.claude`, `.gitignore`, `.gitattributes`, `.editorconfig`, a README or a LICENSE), nor with `--no-template`. Then he runs `setup` and `validate` once and tells the owner whether the project was born healthy. He also writes the project's first decision record, in `docs/decisions/`: which library, version and profile it was born from.
+**What he copies into the project.** Every file of `templates/<profile>/`, renamed, into the project's root, without the library's history and without the other hosts' pipelines. He never overwrites a file the folder already has, except that a `.gitignore` already there (the first init writes one with `.buddy/`) receives the template's lines it lacks, at its end: every line it had stays, in its order, and none is written twice. He does not copy the template into a folder that already holds a project (any file or folder at its top other than `docs`, `.git`, `.claude`, `.gitignore`, `.gitattributes`, `.editorconfig`, a README or a LICENSE), nor with `--no-template`. Then he runs `setup` and `validate` once and tells the owner whether the project was born healthy. He also writes the project's first decision record, in `docs/decisions/`: which library, version and profile it was born from.
 
 **What he refuses.** A template that brings a pipeline when the owner has not said where the repository lives: "the base application brings a pipeline that runs the project's checks on every push, and it needs to know where the repository will live: run init again with --host github (GitHub Actions), --host azure (Azure Pipelines) or --host none (no pipeline). Nothing was written". A project folder whose name has no letters or digits, or would make a name that starts with a digit.
 
@@ -229,7 +250,7 @@ jobs:
 - `text`: the question as the owner hears it. Write it in the Product Owner's language: describe a situation the owner knows (who uses the app and from where, who gives or removes access, what happens if data is lost) and offer the choices; leave the technical consequence and the clause to `why`.
 - `why`: why it is asked, stating the technical consequence and citing the clause of a standard or the decision that needs the answer.
 - `choices` (optional): the answers to offer. The owner may still answer otherwise.
-- `section`: where the answer goes in the project's business context: `Purpose and outcomes`, `Users`, `Constraints`, `Risk appetite` or `Unknowns`. Always one of these English names, whatever language the project's documentation is kept in.
+- `section`: where the answer goes in the project's business context: `Purpose and outcomes`, `Users`, `Constraints`, `Risk appetite` or `Unknowns`. Always one of these English names, whatever language the project's documentation is kept in: Buddy finds the section by the heading the context's header names for it (`users_section: Usuarios`, `risk_section: ...`, `purpose_section`, `constraints_section`, `unknowns_section`), or by this English name when the header names none.
 - `fills` (optional): the name of the open value the answer fills in the standards.
 
 The questions do not choose the profile. Buddy recommends one from the answers and each profile's line in `library.json`, and the owner chooses.
@@ -443,6 +464,128 @@ List the changes delivered since the last release, each with its acceptance crit
 | DSN-1 | must | Contrast: text has at least 4.5:1 against its background, in light and in dark mode (WCAG 1.4.3). | reviewer, on the screen | text people cannot read |
 ```
 
+## The quality goals
+
+**What they are.** What the software must reach for the business, each with a number or a list UAT can measure: how many people at the same time, how fast a page answers, how long it may be down, how long data is kept, accessibility. A library proposes defaults so that a project does not start from nothing; they are **proposals, not rules**. During discovery or the reading of a PRD, Buddy proposes those the project's risk justifies, **five at most**, adjusted to what the owner or the PRD says, and the owner confirms or corrects each.
+
+**Where they live.** A `quality-goals.md` file among the standards: `standards/general/quality-goals.md` for every project, and `standards/<profile>/quality-goals.md` for one profile. The goals of the chosen profile **add to the general ones**; give a profile's goals ids of their own (such as `QG-API-1`) so a project's line says which one it comes from. Optional.
+
+**Format.** A standards file like any other, with its front matter (`lifecycle: evergreen` when the library keeps them up to date) and a table in the rules' format: an `Id`, the `Zone` (always `proposal`: Buddy proposes it, the project confirms it, it never binds as a `must` does), the `Goal`, its `Target` (a number or a list; a goal with neither is not a goal) and how it is `Measured by`. Buddy's program does not read the table; Buddy reads it as he reads the rules.
+
+**When Buddy reads them.** In the project, after birth: in discovery and when he reads a PRD, from `docs/standards/general/quality-goals.md` and `docs/standards/<profile>/quality-goals.md`.
+
+**What he copies into the project.** The files themselves, with the standards. Each goal the owner confirms or corrects becomes a line of the "Quality goals" section of `docs/context.md`, citing the id it comes from (`People using it at the same time: up to 100 (QG-API-1)`), assumed until confirmed; the milestone review reads that section as what UAT measures. Measuring them is UAT's and the project's checks', never Buddy's.
+
+**What he refuses.** Nothing: the file is copied as it is, like any standards file.
+
+**Example.**
+
+<!-- file: standards/general/quality-goals.md -->
+```markdown
+---
+lifecycle: evergreen
+---
+# Quality goals
+
+| Id | Zone | Goal | Target | Measured by |
+| :-- | :-- | :-- | :-- | :-- |
+| QG-1 | proposal | How long its data is kept | 5 years, then deleted or archived | UAT, against the oldest records |
+```
+
+<!-- file: standards/node-api/quality-goals.md -->
+```markdown
+---
+lifecycle: evergreen
+---
+# Quality goals: Node.js web API
+
+| Id | Zone | Goal | Target | Measured by |
+| :-- | :-- | :-- | :-- | :-- |
+| QG-API-1 | proposal | Calls answered at the same time | up to 100 | a load test before UAT |
+| QG-API-2 | proposal | Time to answer a call | 95 % in under 500 ms | the same load test |
+```
+
+## The prerequisites
+
+**What they are.** What a machine needs to build, run and test a project of a profile: the SDKs, the runtime and the command-line tools its template's setup, validate and scans call. Not what Buddy himself needs (Claude Code or Antigravity, Node.js and git): without those he cannot start. Buddy checks them when the owner chooses the profile, before the project is born, because only then is it known what the project will need.
+
+**Where they live.** `standards/<profile>/prerequisites.md`, one per profile. Optional: a profile without one has nothing checked.
+
+**Format.** A standards file with its front matter (`lifecycle: birth`: the project's own once born, updated when it moves to another version of a tool) and one table in the rules' format, written so a program can read it: a `Tool`; `How to check it`, one command that prints the version; `Minimum version`, a plain number (`24`, `10`, `8.21`); `Windows (winget id)`, the id `winget install --id <id> -e` takes; `Mac (Homebrew)`, `formula <name>` or `cask <name>`; and what it is `Needed for`, so Buddy can say what will not work without it. Check each winget id and Homebrew name against their official listings. A cell that starts with `none` says there is no package on that system and how to install it by hand.
+
+**When Buddy reads them.** Before the project is born: `buddy init --questions --profile <profile>` prints the profile's prerequisites table with its questions. Buddy runs each check, tells the owner in plain words what is missing or too old, and offers each install one at a time, saying the command, that it downloads from the internet and installs outside the project, whether it can be undone and its cost; he runs it only after the owner's yes. Buddy's program never runs a check or an install.
+
+**What he copies into the project.** The file itself, with the profile's standards. A template may bring a script that reads that copy and checks the machine again, on any machine and at setup: the default library's templates bring `scripts/check-prerequisites.mjs` (`npm run prerequisites`, run first by `npm run setup`; with `--install` it asks before each install and runs it only on a yes, never in CI). Such a script is the library's, not Buddy's.
+
+**What he refuses.** Nothing: the file is copied as it is, like any standards file.
+
+**Example.**
+
+<!-- file: standards/node-api/prerequisites.md -->
+```markdown
+---
+lifecycle: birth
+---
+# Prerequisites: Node.js web API
+
+| Tool | How to check it | Minimum version | Windows (winget id) | Mac (Homebrew) | Needed for |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| Node.js (with npm) | `node --version` | 24 | `OpenJS.NodeJS.LTS` | formula `node` | installing, building and testing the API |
+| gitleaks | `gitleaks version` | 8.21 | `Gitleaks.Gitleaks` | formula `gitleaks` | the secrets scan before each commit |
+```
+
+## The Definition of Ready and of Done
+
+**What they are.** Two short lists of rules your organisation holds every change to. The **Definition of Ready** says what a change needs before it is built (criteria in business words, an example with numbers where money or dates are involved, where its data comes from); the **Definition of Done** says what it must meet before it is delivered (each criterion met, the tests green, the documentation up to date). Buddy keeps his own ready rule whatever a library says (criteria, what the change leaves out, how each criterion is tried, no blocking question open); a Definition of Ready adds to it, never replaces it.
+
+**Where they live.** Among the standards: `standards/general/definition-of-ready.md` and `standards/general/definition-of-done.md` for every project, and `standards/<profile>/definition-of-ready.md` or `standards/<profile>/definition-of-done.md` for one profile. The rows of the chosen profile **add to the general ones**; give them ids of their own (such as `DOD-API-1`) so a finding says which rule it is. Optional: a library without them leaves Buddy's own ready rule and its standards as the only bar.
+
+**Format.** A standards file like any other, with its front matter (`lifecycle: evergreen` when the library keeps them up to date) and the rules' table: an `Id`, the `Zone` (`must` for a rule a change meets unless the departure clause allows a departure), the `Rule`, how it is `Checked by` (a program first, then Buddy or the reviewer) and what it `Prevents`. Write each rule so that someone can say yes or no to it about one change. Say at the top whether a Standards Owner confirmed them.
+
+**When Buddy reads them.** In the project, after birth. While a change refines, Buddy weighs it against each rule of the Definition of Ready, as he weighs the standards, and names to the owner each one it does not meet, by its id, before he makes it ready. At the checkpoint the independent reviewer is given the Definition of Done by name and checks each rule; each one not met comes back in its `standards_broken` field (`<file>: DOD-4: why`) and is a finding the owner sees.
+
+**What he copies into the project.** The files themselves, with the standards, under `docs/standards/`. **An organisation adds or adjusts rules without changing Buddy**: add a row, change one or drop one in its library's files and publish a new version; a project moves to it as it moves to any evergreen standard. **Departing from a rule.** Buddy does not fix who may depart from a `must` rule: the library writes its **departure clause** in its standards (the default library does it in `standards/general/standards.md`), saying who may depart and what the departure then needs, such as a review afterwards by the Standards Owner or a report before the change passes to test. Each departure is an ADR that says why and names the rule (`buddy decide ... --departs "docs/standards/general/definition-of-ready.md: DOR-3"`); the board and the digest list the project's departures from `must` rules, each with its ADR. **A library with no clause**: the Product Owner may depart with a recorded ADR. Nothing stops the work.
+
+**What he refuses.** Nothing: the file is copied as it is, like any standards file. A rule nobody can check about one change is the library's to fix, not Buddy's.
+
+**Example.**
+
+<!-- file: standards/general/definition-of-ready.md -->
+```markdown
+---
+lifecycle: evergreen
+---
+# Definition of Ready
+
+| Id | Zone | Rule | Checked by | Prevents |
+| :-- | :-- | :-- | :-- | :-- |
+| DOR-1 | must | A criterion that speaks of money, dates or calculations carries an example with numbers. | Buddy, while the change refines | a total built on a reading nobody confirmed |
+```
+
+<!-- file: standards/general/definition-of-done.md -->
+```markdown
+---
+lifecycle: evergreen
+---
+# Definition of Done
+
+| Id | Zone | Rule | Checked by | Prevents |
+| :-- | :-- | :-- | :-- | :-- |
+| DOD-1 | must | The documentation the change made stale is up to date in the same change. | reviewer, at the checkpoint | documentation that describes an application that no longer exists |
+```
+
+<!-- file: standards/node-api/definition-of-done.md -->
+```markdown
+---
+lifecycle: evergreen
+---
+# Definition of Done: Node.js web API
+
+| Id | Zone | Rule | Checked by | Prevents |
+| :-- | :-- | :-- | :-- | :-- |
+| DOD-API-1 | must | Each endpoint the change adds has a test that calls it without a session and is refused. | reviewer, at the checkpoint | an endpoint anyone can call |
+```
+
 ## What a project receives
 
 | From the library | In the project |
@@ -450,6 +593,9 @@ List the changes delivered since the last release, each with its acceptance crit
 | `standards/general/`, `standards/<profile>/` | `docs/standards/general/`, `docs/standards/<profile>/`, open values filled, and `docs/standards/ORIGIN.md` |
 | `templates/<profile>/` | the project's root, renamed, with one host's pipeline |
 | the answers to `questions/` | lines in `docs/context.md` |
+| `standards/general/quality-goals.md`, `standards/<profile>/quality-goals.md` | the same files under `docs/standards/`, with the standards; those goals the owner confirms become lines of `docs/context.md` under "Quality goals" |
+| `standards/general/definition-of-ready.md`, `definition-of-done.md` and the profile's | the same files under `docs/standards/`, with the standards; Buddy weighs a change against the first before it is ready, the reviewer checks the second at each checkpoint |
+| `standards/<profile>/prerequisites.md` | read before birth (Buddy checks the machine and installs with the owner's yes), then the same file under `docs/standards/<profile>/` |
 | `steps/<step>/` | `docs/steps/<step>/` and the step's record |
 | `normative/index.md` | `docs/standards/normative.md` |
 | `prompts/<name>/` | `.agents/skills/<name>/` (and a thin wrapper in `.claude/skills/<name>/`) |
@@ -457,6 +603,17 @@ List the changes delivered since the last release, each with its acceptance crit
 | the library, its version and the profile | the first decision record in `docs/decisions/` |
 
 Buddy commits all of it as the project's first commit, naming each file.
+
+## Publishing a new version
+
+Change the files, commit and add a higher version tag (`v1.3.0`). Each project born from the library is told by its board and its digest, within a day, that a newer version exists and which of the files it follows changed, by their titles; its owner sees the difference with `buddy library update` and decides to move or stay, and either is recorded as his decision.
+
+What follows the library: every file that says `lifecycle: evergreen`; without that line, the general standards, the profile's steps, its saved prompts, the normative index and — in a project that has it — the template's `.semgrep/` folder (the program half of the standards). What never does: a file that says `lifecycle: birth` (the profile's stack rules, its prerequisites), the rest of the template, the themes and the questions (asked once, at birth; the answers are the project's). The project's answers stay in the open values of the new version. A file the project edited is shown and kept unless its owner takes yours. Accepted work is never reopened: a new rule applies to what is built from then on.
+
+When a new version adds `must` rules (rows of a rules table whose id no followed file had in the pinned version):
+- Buddy names them when showing the difference and when moving, and records their arrival in `docs/standards/ORIGIN.md` and in the move's decision record with the commit before the move, so they bind only code written from then on (older code not touched treats them as aspirational).
+- If any new `must` rule's `Checked by` names a `program` and the project has `.semgrep/`, Buddy writes `.semgrep-baseline` with the commit before the move (the scan passes it to Semgrep's `--baseline-commit`, so existing findings are known debt and only new ones fail; delete the file once older code is in line). A reworded `must` rule (the id the project has, with different text) is shown and recorded as arriving but never moves the baseline: moving it would make the code written since the first move known debt. For the personal-data scan, its allowlist is the baseline.
+- For each new `must` rule whose `Checked by` says `fixes what exists`, Buddy proposes a change to bring older code in line (printed for the owner to rank, never created without his yes).
 
 ## Trying your library
 

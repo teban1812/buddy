@@ -3,8 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Item, Snapshot, Waiting } from '../types'
 import { SCRIPT } from './find.js'
-import { TEXT, GROUPS, groupsOf, es, lang, shown, actOf } from './words.js'
-import type { Groups, Lang } from './words.js'
+import { TEXT, GROUPS, groupsOf, es, lang, shown, actOf, isLong, heldOf, byKind, foldOf, summaryOf, headOf } from './words.js'
+import type { Fold, Groups, Lang } from './words.js'
 
 // Claude Code's panel of the change `buddy-mod`: it reads Buddy's board (`buddy board --json`) and holds no logic of its own. Its buttons
 // never act: they put a request in the text box and the owner sends it, so an acceptance is still said in the conversation (R217, R244).
@@ -14,6 +14,8 @@ const PANE = 'buddy-panel'
 const TITLE = 'Buddy'
 const EVERY_MS = 30_000
 const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-6' })
+// Whether a long list of what waits is unfolded, and the lines the last reading had: it stays as the owner left it until a new line arrives (words.js foldOf).
+const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape: 'fold-1' })
 
 // Buddy's program is found by hooks/find.js (a small Node program: see there). `json` reads the board; `open` writes its full page and opens it.
 const FIND = ['node', '-e', SCRIPT, 'json']
@@ -22,6 +24,7 @@ const LANGUAGE = ['node', '-e', SCRIPT, 'language']
 
 type Board = {
   now: string
+  project?: string
   discovery?: 1 | 2 | 3 | null
   current?: { id: string; title: string; change?: string | null; step?: { n: number; total: number; text: string } | null }[]
   next?: { id: string; title: string; kind?: string; status: string; change?: { id: string; title: string } | null } | null
@@ -31,7 +34,7 @@ type Board = {
   slices?: { id: string; title: string; change?: string | null; rank?: number; steps?: { done: number; total: number } }[]
 }
 
-const empty = (error: Snapshot['error'], l: Lang): Snapshot => ({ at: '', lang: l, current: [], next: null, milestone: null, waiting: [], error })
+const empty = (error: Snapshot['error'], l: Lang): Snapshot => ({ at: '', lang: l, projectName: '', current: [], next: null, milestone: null, waiting: [], error })
 
 // What a piece belongs to: its change's title and its place among the change's pieces, in the board's order.
 function pieceOf(b: Board, id: string, change: string | null | undefined): Item['of'] {
@@ -51,13 +54,14 @@ function item(b: Board, id: string, title: string, change: string | null | undef
 // under it), else `waiting`. The panel adds nothing and drops nothing.
 const lines = (ws: Waiting[]): Waiting[] => ws.map(w => ({ kind: w.kind, text: w.text, ref: w.ref ?? null, under: lines(w.under ?? []) }))
 
-function fromBoard(b: Board, l: Lang): Snapshot {
+function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
   const ms = b.milestones ?? []
   const open = ms.find(m => m.status === 'building') ?? ms.find(m => m.status !== 'accepted') ?? null
   const n = b.next
   return {
     at: b.now,
     lang: l,
+    projectName: b.project || fallback,
     current: (b.current ?? []).map(c => item(b, c.id, c.title, c.change)),
     discovery: b.discovery ?? null,
     next: !n ? null : n.kind === 'milestone' ? { ...item(b, n.id, n.title, null, 'waits'), label: 'milestone' } : item(b, n.id, n.title, n.change?.id, n.status),
@@ -78,11 +82,8 @@ function ask(w: Waiting, l: Lang): string {
 // The board's lines in the order it gives them, a group's own lines right under it, each with how deep it sits.
 const flat = (ws: Waiting[], depth = 0): { w: Waiting; depth: number }[] => ws.flatMap(w => [{ w, depth }, ...flat(w.under ?? [], depth + 1)])
 
-// A bar of ten cells, drawn as text so every surface shows it the same.
-const bar = (done: number, total: number) => {
-  const full = total > 0 ? Math.round((10 * Math.max(0, done)) / total) : 0
-  return '●'.repeat(full) + '○'.repeat(10 - full)
-}
+// Completed cells of a 10-cell step bar, clamped to [0, n]. Uses the same uniform CELL glyph as the milestone bar so every cell has one size on Windows.
+const stepFull = (done: number, total: number, n = 10) => (total > 0 ? Math.min(n, Math.max(0, Math.round((n * done) / total))) : 0)
 // The open milestone's bar (R285): ten cells of one glyph, each group in the colour of its group on the board page (the theme's own green, orange, blue
 // and grey, so it follows a light or dark terminal), shared out by the counts with every group that has one keeping a cell. One glyph for every
 // cell keeps them one size on Windows, where ● and ○ come from different fonts; the counts written beside it carry the groups without colour (DSN-9).
@@ -108,6 +109,8 @@ function What({ it, $e, l }: { it: Item; $e: any; l: Lang }) {
   const { Box, Text } = $e
   const w = TEXT[l]
   const tasks = it.total > 0 ? w.tasks(it.done, it.total) : ''
+  const full = stepFull(it.done, it.total)
+  const rest = 10 - full
   return (
     <Box flexDirection="column">
       {it.of ? (
@@ -121,7 +124,13 @@ function What({ it, $e, l }: { it: Item; $e: any; l: Lang }) {
         {it.title}
         {it.status !== '' && <Text dimColor> ({w.status[it.status] ?? it.status})</Text>}
       </Text>
-      {tasks !== '' && <Text>{bar(it.done, it.total)} {tasks}</Text>}
+      {tasks !== '' && (
+        <Text>
+          {full > 0 && <Text key="s-done" color="success">{CELL.repeat(full)}</Text>}
+          {rest > 0 && <Text key="s-rest" dimColor>{CELL.repeat(rest)}</Text>}
+          {' '}{tasks}
+        </Text>
+      )}
     </Box>
   )
 }
@@ -132,6 +141,7 @@ const UPDATED: Record<Lang, string> = { en: 'Updated', es: 'Actualizado' }
 const askLabel = (it: Waiting, l: Lang) => cut(`${TEXT[l].act[actOf(it)]}: ${it.ref ?? shown(it.text, l)}`, 30)
 const clock = (iso: string, l: Lang) => (iso ? `${UPDATED[l]} ${new Date(iso).toLocaleTimeString(TEXT[l].time, { hour: '2-digit', minute: '2-digit' })}` : '')
 
+let fallbackProject = ''
 async function refresh($: EngineInterface): Promise<void> {
   let snap: Snapshot
   let l: Lang = 'en'
@@ -141,11 +151,12 @@ async function refresh($: EngineInterface): Promise<void> {
     if (r.exitCode === 3) snap = empty({ code: 'noBuddy' }, l)
     else if (r.exitCode === 4) snap = empty({ code: 'noProgram' }, l)
     else if (r.exitCode !== 0) snap = empty({ code: 'noAnswer', detail: (r.stderr || r.stdout).trim().slice(0, 200) }, l)
-    else snap = fromBoard(JSON.parse(r.stdout) as Board, l)
+    else snap = fromBoard(JSON.parse(r.stdout) as Board, l, fallbackProject)
   } catch (err) {
     snap = empty({ code: 'noAnswer', detail: String(err).slice(0, 200) }, l)
   }
   await update($, snapshot, () => snap)
+  if (!snap.error) await update($, fold, f => foldOf(f, snap.waiting))
 }
 
 async function openBoard($: EngineInterface): Promise<void> {
@@ -176,6 +187,7 @@ export const register: Register = on => {
   // nothing opens and nothing refreshes; /buddy-panel still opens it and says so.
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    fallbackProject = e.cwd ? e.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '' : ''
     await $.command.register({ name: 'buddy-panel', description: 'Show what Buddy is building and what waits for you in a panel' })
     void (async () => {
       await refresh($)
@@ -202,6 +214,20 @@ export const register: Register = on => {
     if (!s) return <Text dimColor>{TEXT.en.reading}</Text>
     const l = s.lang
     const w = TEXT[l]
+    const open = !!(await read($, fold) as Fold | null)?.open
+    // Keyed by the change (its ref), not its place: a surface keeps the focus ring on the key across a redraw, so a line that leaves or arrives must not move it to another change.
+    const button = (it: Waiting, n: string) => (
+      <Button key={`ask-${it.kind}-${it.ref ?? n}`} label={askLabel(it, l)} variant="primary" onPress={() => fill(ask(it, l))}>
+        {w.act[actOf(it)]}
+      </Button>
+    )
+    // Each line with its button, as the board gives them, a group's own lines right under it.
+    const rows = (ws: Waiting[], tag = '') => flat(ws).map(({ w: it, depth }, i) => (
+      <Box key={`w${tag}${i}`} flexDirection="column" paddingLeft={2 * depth}>
+        <Text>{cut(shown(it.text, l))}</Text>
+        {button(it, `n${tag}${i}`)}
+      </Box>
+    ))
     if (s.error) {
       return (
         <Box flexDirection="column" gap={1}>
@@ -213,18 +239,37 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
+        {s.projectName && <Text dimColor bold>{s.projectName}</Text>}
+        {s.milestone && (
+          <Box flexDirection="column">
+            <Text>
+              <Text bold>{w.milestone} </Text>{s.milestone.title}
+            </Text>
+            <Text>
+              {(c => GROUPS.filter(k => c[k] > 0).map(k => (
+                <Text key={`m-${k}`} color={COLOR[k]}>{CELL.repeat(c[k])}</Text>
+              )))(cells(s.milestone.groups))}{' '}
+              {w.progress(s.milestone.groups, s.milestone.total)}
+            </Text>
+          </Box>
+        )}
+
         <Box flexDirection="column">
           <Text bold>{w.waits}</Text>
           {s.waiting.length === 0 && <Text dimColor>{w.nothingWaits}</Text>}
-          {flat(s.waiting).map(({ w: it, depth }, i) => (
-            <Box key={`w${i}`} flexDirection="column" paddingLeft={2 * depth}>
-              <Text>{cut(shown(it.text, l))}</Text>
-              {/* Keyed by the change (its ref), not its place: a surface keeps the focus ring on the key across a redraw, so a line that leaves or arrives must not move it to another change. */}
-              <Button key={`ask-${it.kind}-${it.ref ?? `n${i}`}`} label={askLabel(it, l)} variant="primary" onPress={() => fill(ask(it, l))}>
-                {w.act[actOf(it)]}
-              </Button>
-            </Box>
-          ))}
+          {isLong(s.waiting) && <Text>{summaryOf(s.waiting, l)}</Text>}
+          {isLong(s.waiting) && !open && heldOf(s.waiting).map((it, i) => button(it, `h${i}`))}
+          {isLong(s.waiting) && (
+            <Button key="fold" onPress={() => update($, fold, f => ({ open: !f?.open, keys: foldOf(null, s.waiting).keys }))}>{open ? w.fold : w.unfold}</Button>
+          )}
+          {!isLong(s.waiting)
+            ? rows(s.waiting)
+            : open && byKind(s.waiting).map(g => (
+                <Box key={`k-${g.kind}`} flexDirection="column">
+                  <Text dimColor>{headOf(g, l)}</Text>
+                  {rows(g.lines, g.kind)}
+                </Box>
+              ))}
         </Box>
 
         <Box flexDirection="column">
@@ -241,20 +286,6 @@ export const register: Register = on => {
           <Text bold>{w.next}</Text>
           {s.next ? What({ it: s.next, $e: { Box, Text }, l }) : <Text dimColor>{w.queue}</Text>}
         </Box>
-
-        {s.milestone && (
-          <Box flexDirection="column">
-            <Text>
-              <Text bold>{w.milestone} </Text>{s.milestone.title}
-            </Text>
-            <Text>
-              {(c => GROUPS.filter(k => c[k] > 0).map(k => (
-                <Text key={`m-${k}`} color={COLOR[k]}>{CELL.repeat(c[k])}</Text>
-              )))(cells(s.milestone.groups))}{' '}
-              {w.progress(s.milestone.groups, s.milestone.total)}
-            </Text>
-          </Box>
-        )}
 
         <Box flexDirection="row" gap={1}>
           <Button key="refresh" onPress={() => refresh($)}>{w.refresh}</Button>

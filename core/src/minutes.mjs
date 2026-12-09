@@ -67,10 +67,12 @@ const clean = e => { const { _from, _to, ...rest } = e; void _from; void _to; re
 
 // Every change with its events and every milestone with its totals (all time). `since` (ISO) keeps the changes with an event that began or
 // ended after it, and the milestones of those changes (their totals stay all time). `only`: a change, a piece (its change) or a milestone.
-// `index`: the records as the index read them; without one it is read here.
+// `index`: the records as the index read them; without one it is read here. The changes of an archived milestone (R243) are left out unless
+// `archived` is true or `only` names one of them: the owner's minutes count only what is not archived.
 const record = repo => r => ({ file: path.join(repo, r.file), rel: r.file, data: r.data, change: r.change, milestone: r.milestone, folder: r.folder });
-export function ownerMinutes(repo, { since, only, index } = {}) {
-  const x = index ?? readIndex(repo); const all = x.changes.map(record(repo)); const batches = x.batches.map(b => ({ data: b })); const milestones = x.milestones.map(record(repo));
+export function ownerMinutes(repo, { since, only, index, archived = false } = {}) {
+  const x = index ?? readIndex(repo); const out = new Set(archived || only ? [] : x.milestones.filter(m => m.archived).map(m => m.id));
+  const all = x.changes.filter(r => !out.has(r.milestone)).map(record(repo)); const batches = x.batches.map(b => ({ data: b })); const milestones = x.milestones.map(record(repo));
   let changes = all.filter(r => !r.change).map(c => {
     const events = changeEvents(repo, x, c, all.filter(p => p.change === c.data.id), batches);
     return { id: c.data.id, title: c.data.title, milestone: c.milestone, ...totals(events), events };

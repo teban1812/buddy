@@ -90,7 +90,7 @@ test('a piece counts its own review rounds, not its siblings\' (R247)', () => {
   fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node -e "0"' } })); fs.mkdirSync(path.join(d, 'docs')); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
   const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', criteria: ['Works'], excludes: ['Sharing'] });
   const [a, b] = ['Save books', 'Remove a book'].map(t => startSlice({ repo: d, title: t, request: 'Do it', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id }).id);
-  for (const id of [a, b]) { moveSlice(d, id, 'ready'); moveSlice(d, id, 'building'); }
+  for (const id of [a, b]) { toReady(d, id); moveSlice(d, id, 'building'); }
   fs.writeFileSync(path.join(d, 'a.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");
   const flawed = () => ({ ...clean(), weakens_or_hides_checks: true, details: 'a mock replaces the behaviour' });
   const rounds = id => [1, 2, 3].map(i => { const r = run(d, id, { review: flawed, id: `${id}${i}` }); const out = [r.evidence.round, /with findings still open/.test(r.text)]; if (i < 3) moveSlice(d, id, 'rework'), moveSlice(d, id, 'building'); return out; });
@@ -233,13 +233,14 @@ test('the checkpoint that delivers the last open piece of a change delivers the 
   fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node -e "0"' } })); fs.mkdirSync(path.join(d, 'docs')); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
   const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', criteria: ['Works'], excludes: ['Sharing'] });
   const ids = ['Save books', 'Remove a book'].map(t => startSlice({ repo: d, title: t, request: 'Do it', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id }).id);
-  for (const id of ids) { moveSlice(d, id, 'ready'); moveSlice(d, id, 'building'); }
+  for (const id of ids) { toReady(d, id); moveSlice(d, id, 'building'); }
   fs.writeFileSync(path.join(d, 'a.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");
   const one = run(d, ids[0]); assert.equal(one.slice.status, 'delivered'); assert.equal(one.change, undefined); assert.equal(readSlice(d, ch.id).data.status, 'refining');
   const two = run(d, ids[1]); assert.deepEqual(two.change, { id: ch.id, status: 'delivered' }); assert.equal(readSlice(d, ch.id).data.status, 'delivered');
   assert.match(two.text, /CHANGE: Reading list \[reading-list\] is now delivered: every piece of it is delivered, accepted or abandoned/);
 });
 import { pieceSize, SIZE_ADVICE } from '../src/checkpoint.mjs';
+import { toReady } from './_ready.helper.mjs';
 // R83: the size of a piece is advised, never enforced.
 test('a piece that changed more than about 400 lines gets an advice to split it next time, in the text and the evidence, and is not blocked', () => {
   const { d, id } = setup(); fs.writeFileSync(path.join(d, 'big.js'), Array.from({ length: 450 }, (_, i) => `export const x${i} = ${i};`).join('\n') + '\n');

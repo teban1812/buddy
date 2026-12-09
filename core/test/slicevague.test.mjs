@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { VAGUE, vagueWords, vagueWarnings } from '../src/vague.mjs';
 import { startSlice, startMilestone, readSlice, moveSlice, goalAdd, goalSet } from '../src/slicestore.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 // Vague acceptance criteria are flagged, never refused (R94; change return-vague-criteria, AC1 and AC2).
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
@@ -37,7 +38,7 @@ test('start, criteria add and edit and the move to ready warn about vague criter
   assert.deepEqual(goalAdd(d, s.id, 'criteria', 'Sorted by title').vague, []);
   assert.deepEqual(goalSet(d, s.id, 'criteria', 'AC3', 'Sorted by title, then author').vague, []);
   assert.deepEqual(goalAdd(d, s.id, 'excludes', 'Anything fast').vague, []);                    // exclusions are not criteria
-  const r = moveSlice(d, s.id, 'ready'); assert.equal(readSlice(d, s.id).data.status, 'ready');
+  const r = toReady(d, s.id); assert.equal(readSlice(d, s.id).data.status, 'ready');
   assert.deepEqual(r.vague.map(v => v.id), ['AC2']);
   assert.equal(moveSlice(d, s.id, 'building').vague, undefined);                                 // only the move to ready checks
   const m = startMilestone({ repo: d, title: 'First release', name: 'mvp', request: 'g', criteria: ['Robusto y escalable'], now: clock() });
@@ -51,6 +52,7 @@ test('the CLI prints one warning line per vague criterion, exits 0, and --json c
   const add = run(d, 'criteria', 'add', 'archive', 'Shown in the archive'); assert.equal(add.status, 0); assert.doesNotMatch(add.stdout, /warning/);
   const ed = JSON.parse(run(d, 'criteria', 'edit', 'archive', 'AC3', 'Shown in the archive, TBD', '--json').stdout);
   assert.deepEqual(ed.vague.map(v => [v.id, v.words]), [['AC3', ['TBD']]]);
+  for (const ac of ['AC1', 'AC2', 'AC3']) run(d, 'slice', 'try', 'set', 'archive', ac, '--steps', 'Open the list', '--expect', 'It shows what the criterion says');   // written while it refines (write-the-way-to-try-first)
   const mv = run(d, 'move', 'archive', 'ready'); assert.equal(mv.status, 0, mv.stderr);
   assert.equal(mv.stdout.split('\n').filter(l => l.startsWith('warning: ')).length, 2);
   const ms = JSON.parse(run(d, 'milestone', 'start', 'First release', '--request', 'g', '--name', 'mvp', '--ac', 'Works well', '--json').stdout);
@@ -71,7 +73,7 @@ test('Buddy\'s instructions: a doubted criterion gets one example that meets it 
   assert.match(step1, /one example that meets it and one that does not, in the owner's business terms[^\n]*wait for them to confirm/);       // AC1
   assert.match(step1, /while the change refines/);                                                                                           // A3
   assert.match(step1, /inside the criterion's text \(`buddy criteria edit`\)[^\n]*Dev, the reviewer and the owner at acceptance/);           // AC2
-  assert.match(step1, /A criterion nobody doubted gets no example[^\n]*never ask for examples for every criterion/);                         // AC4
+  assert.match(step1, /A criterion nobody doubted gets no example, unless a Definition of Ready rule asks for one/);                         // AC4
 });
 test('Dev\'s instructions: the way to try a criterion that carries examples starts from them', () => {
   const md = fs.readFileSync(fileURLToPath(new URL('../agents/dev.md', import.meta.url)), 'utf8');

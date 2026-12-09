@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { checkpoint } from '../src/checkpoint.mjs';
 import { howtoSet, startSlice, moveSlice, stepAddTo, stepSetIn, readSlice } from '../src/slicestore.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 export const EXAMPLES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'design', 'examples');
 export const WORKSHOP = { skip: fs.existsSync(EXAMPLES) ? false : 'the design examples (docs/design/examples) are a workshop fixture, not in the public copy' };
@@ -19,7 +20,7 @@ export function setup({ steps = [{ text: 'Do it', done: true }], before } = {}) 
   fs.writeFileSync(path.join(d, 'README.md'), 'base\n'); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
   const s = startSlice({ repo: d, title: 'Do a thing', request: 'Do the thing the reader asked for', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] });
   steps.forEach(x => stepAddTo(d, s.id, x.text)); before?.(d, s.id);
-  moveSlice(d, s.id, 'ready'); moveSlice(d, s.id, 'building');
+  toReady(d, s.id); moveSlice(d, s.id, 'building');
   steps.forEach((x, i) => { if (x.done) stepSetIn(d, s.id, String(i + 1), true); });
   fs.writeFileSync(path.join(d, 'thing.js'), 'export const x = 1;\n'); fs.writeFileSync(path.join(d, 'thing.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");
   return { d, id: s.id };

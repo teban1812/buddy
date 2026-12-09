@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const COMMANDS = {
   init: 'prepare a project here: git, docs/buddy/backlog/, docs/context.md, the standards and base application of a library (--library, else the one set with buddy library, else Buddy\'s; --version, --profile, --no-profile, --no-template, --list-profiles), or --standards <folder> (never overwrites)',
-  library: 'the library new projects use, set once for you: --set <git url or folder> [--version <tag>], --show (which one wins and why), --unset',
+  library: 'the library new projects use, set once for you: --set <git url or folder> [--version <tag>], --show (which one wins and why), --unset; in a project, update: what a newer version changes in what it follows, then --apply --by owner or --stay --by owner; --local <folder>: its companion library\'s clone, whose work the reviewer sees',
   context: 'the business context and its risk-appetite gate (add, check, card, confirm, approve, accept-assumed, intake)',
   plain: 'mark the words in a text meant for the owner that they may not know (paths, commands, code names, technical terms, HTML tags); it warns, never blocks ("<text>", or - to read it from the standard input)',
   feedback: 'note what got in the way, one line to the field log of Buddy\'s factory ("<text>"; --factory <path> to set where it is)',

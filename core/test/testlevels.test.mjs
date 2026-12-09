@@ -11,6 +11,7 @@ import { runSuite } from '../src/suite.mjs';
 import { checkpoint } from '../src/checkpoint.mjs';
 import { startMilestone, startSlice, moveSlice, stepAddTo, stepSetIn, howtoSet } from '../src/slicestore.mjs';
 import { inputs as recordInputs } from '../src/index.mjs';
+import { toReady } from './_ready.helper.mjs';
 
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const G = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' });
@@ -75,12 +76,12 @@ test('two-level project: checkpoint and change acceptance rest on fast; mileston
   });
   const log = () => (fs.existsSync(path.join(d, '.git/runs')) ? fs.readFileSync(path.join(d, '.git/runs'), 'utf8').trim().split('\n').filter(Boolean) : []);
   const m = startMilestone({ repo: d, title: 'Release 1', name: 'r1', request: 'Ship it', criteria: ['Done'], excludes: ['Nothing else'] });
-  moveSlice(d, m.id, 'ready');
+  toReady(d, m.id);
   moveSlice(d, m.id, 'building');
 
   const c = startSlice({ repo: d, title: 'Add feature', request: 'Add it', criteria: ['It works'], excludes: ['Nothing else'], milestone: m.id });
   stepAddTo(d, c.id, 'Build it');
-  moveSlice(d, c.id, 'ready');
+  toReady(d, c.id);
   moveSlice(d, c.id, 'building');
   fs.writeFileSync(path.join(d, 'feat.js'), 'export const f = 1;\n');
   fs.writeFileSync(path.join(d, 'feat.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");
@@ -113,7 +114,7 @@ test('two-level project: checkpoint and change acceptance rest on fast; mileston
   // A later checkpoint on the same code reuses the full green from buddy suite without re-running validate
   const c2 = startSlice({ repo: d, title: 'Docs only', request: 'Add docs', criteria: ['Docs exist'], excludes: ['Nothing else'] });
   stepAddTo(d, c2.id, 'Write docs');
-  moveSlice(d, c2.id, 'ready');
+  toReady(d, c2.id);
   moveSlice(d, c2.id, 'building');
   stepSetIn(d, c2.id, '1', true);
   howtoSet(d, c2.id, 'AC1', { steps: 'Read docs', expect: 'Docs exist' });
@@ -126,11 +127,11 @@ test('two-level project: checkpoint and change acceptance rest on fast; mileston
 test('single-level project (no validate:full): checkpoint records full and milestone acceptance passes on it without re-running', () => {
   const d = mkRepo({ validate: 'node -e "0"' });
   const m = startMilestone({ repo: d, title: 'Release 1', name: 'r1', request: 'Ship it', criteria: ['Done'], excludes: ['Nothing else'] });
-  moveSlice(d, m.id, 'ready');
+  toReady(d, m.id);
   moveSlice(d, m.id, 'building');
   const c = startSlice({ repo: d, title: 'Add feature', request: 'Add it', criteria: ['It works'], excludes: ['Nothing else'], milestone: m.id });
   stepAddTo(d, c.id, 'Build it');
-  moveSlice(d, c.id, 'ready');
+  toReady(d, c.id);
   moveSlice(d, c.id, 'building');
   fs.writeFileSync(path.join(d, 'feat.js'), 'export const f = 1;\n');
   fs.writeFileSync(path.join(d, 'feat.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n");

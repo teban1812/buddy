@@ -28,9 +28,10 @@ const DONE = [...DELIVERED, 'abandoned'];       // what is left out of Next
 const rel = (repo, f) => path.relative(repo, f).split(path.sep).join('/');
 const EVIDENCE = EVIDENCE_FILE;
 // The version of what the index computes from the records: a file written by an earlier one is rebuilt even when no record changed.
-const RULES = 7;   // 2: Next may be a milestone waiting for the owner's go-ahead (R147); 3: that go-ahead is the milestone moved to building;
+const RULES = 8;   // 2: Next may be a milestone waiting for the owner's go-ahead (R147); 3: that go-ahead is the milestone moved to building;
                    // 4: the dependencies Buddy proposed and the owner has not confirmed are counted (R148); 5: every reader's data (R148);
                    // 6: Next may be the next piece of a change being built in pieces (R156); 7: only open requests' proposed dependencies count (R162)
+                   // 8: a milestone says whether it is archived, and in which batch (R243)
 
 // The files read: the .md under docs/buddy, docs/decisions and docs/questions.md (the records, in the order loadFiles gives), the evidence of
 // each change folder and of .buddy (checkpoints run without a change), and the decisions. Only a listing and a stat each: cheap.
@@ -113,10 +114,10 @@ export function buildIndex(repo, { now = () => new Date(), inp = inputs(repo), c
   const all = linkChanges(docs).map(({ data: s, steps: st, file, change, milestone, folder }) => {
     const i = st.findIndex(x => !x.done);
     return { id: s.id, title: s.title, kind: s.kind, status: s.status, rank: s.rank, change, milestone, file: rel(repo, file), updated: s.updated ?? s.created, branch: s.branch ?? null,
-      request: s.request ?? null, depends_on: s.depends_on || [], batches: s.batches || [], departures: (s.divergences || []).filter(v => v.status === 'declared').length,
+      request: s.request ?? null, depends_on: s.depends_on || [], batches: s.batches || [], departures: (s.divergences || []).filter(v => v.status === 'declared' && !(v.kind === 'improvement' && v.if_otherwise)).length,   // an improvement is reported, not decided
       assurance: s.accepted ? (s.accepted.assurance ?? 'recorded') : null, criteria: s.criteria || [], excludes: s.excludes || [], assumptions: s.assumptions || [],
       steps: { done: st.filter(x => x.done).length, total: st.length, next: i < 0 ? null : { n: i + 1, text: st[i].text } }, evidence: folder ? latest(file, s.id) : null,
-      folder: !!folder, data: s, step_list: st };
+      folder: !!folder, data: s, step_list: st, ...(s.kind === 'milestone' ? { archived: s.archived ?? null } : {}) };
   }).sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
   const milestones = all.filter(r => r.kind === 'milestone'); const changes = all.filter(r => r.kind !== 'milestone');
   // Each change's priority and what it waits for (R133). Its priority is the highest of the requests covered by it or by one of its slices;
@@ -192,7 +193,7 @@ export function saveIndex(repo, index) {
 // The index for a reader: the file when it is up to date, else rebuilt through the cache (R148).
 export const readIndex = repo => refreshIndex(repo).index;
 
-export const indexText = x => `index: ${x.milestones.length} milestone(s), ${x.changes.filter(r => !r.change).length} change(s), ${x.changes.filter(r => r.change).length} piece(s), ${(x.requests || []).length} request(s), ${x.batches.reduce((n, b) => n + b.questions.length, 0)} question(s), ${x.evidence.length} checkpoint(s), ${x.decisions.length} decision(s)${x.problems.length ? `; ${x.problems.length} record(s) did not read: ${x.problems.map(p => p.file).join(', ')}` : ''}`;
+export const indexText = x => `index: ${x.milestones.length} milestone(s)${x.milestones.some(m => m.archived) ? ` (${x.milestones.filter(m => m.archived).length} archived)` : ''}, ${x.changes.filter(r => !r.change).length} change(s), ${x.changes.filter(r => r.change).length} piece(s), ${(x.requests || []).length} request(s), ${x.batches.reduce((n, b) => n + b.questions.length, 0)} question(s), ${x.evidence.length} checkpoint(s), ${x.decisions.length} decision(s)${x.problems.length ? `; ${x.problems.length} record(s) did not read: ${x.problems.map(p => p.file).join(', ')}` : ''}`;
 
 // Finding by words (AC3): every word must be in the text, case and accents aside. One hit per thing: { kind, id, text, path }.
 const fold = s => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();

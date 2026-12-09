@@ -37,3 +37,17 @@ export function plainText(warnings) {
   if (!warnings.length) return 'No technical wording found.';
   return [`${warnings.length} word(s) the owner may not know; rephrase each in plain words, or keep it if it is the right one:`, ...warnings.map(w => `  - ${w.message}`)].join('\n');
 }
+
+// A line on how the owner tries a criterion (what he does, what he sees) must not name a test, a table, a command or a file path (write-try-lines-in-owners-terms):
+// the paths, commands and code names of the list above, plus a test he is told to run and a database table he is told to open. It warns; it never blocks.
+const TRY_PATTERNS = [
+  ['test', /\b(?:run|runs|running|rerun)\s+(?:the\s+|a\s+|all\s+|each\s+)?(?:[\w-]+\s+)?(?:tests?|test suite|suite)\b|\btests?\s+(?:named|called)\b/gi],
+  ['table', /\b(?:database|db|sql)\s+tables?\b|\btables?\s+(?:named|called)\b|\b[\w-]+\s+table\s+(?:in|of)\s+the\s+(?:database|db)\b/gi],
+];
+const TRY_KINDS = { test: 'a test', table: 'a table of the database' };
+export function tryLineWarnings(text) {
+  const s = String(text ?? ''); const found = plainWarnings(s).filter(w => ['path', 'command', 'code'].includes(w.kind)).map(w => ({ ...w, end: w.at + w.text.length }));
+  for (const [kind, re] of TRY_PATTERNS) for (const m of s.matchAll(re)) { const at = m.index, end = at + m[0].length; if (!found.some(f => at < f.end && end > f.at)) found.push({ kind, text: m[0], at, end }); }
+  return found.sort((a, b) => a.at - b.at).map(({ kind, text: t, at }) => ({ kind, text: t, at, message: `${TRY_KINDS[kind] ?? { path: 'a file path', command: 'a command', code: 'a code name' }[kind]}: ${t}` }));
+}
+export const TRY_ADVICE = 'write what the owner does on a screen or with Buddy (open, click, type) and what he sees; the developer\'s own proof goes in --evidence';

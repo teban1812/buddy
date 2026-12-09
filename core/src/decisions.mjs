@@ -2,7 +2,10 @@
 // with its Built state and where. An orphan is a decision with no destination: not built and in no change of the backlog, or a state
 // that does not say where (a backlog change that does not exist or was abandoned, a deferral without its reason, a supersession that
 // names no decision). Buddy's own suite fails on one (core/test/decisions.test.mjs). Reads only; nothing here writes a record.
+import fs from 'node:fs';
+import path from 'node:path';
 import { BUILT } from './index.mjs';
+import { named } from './ids.mjs';
 export { BUILT };
 
 const OPEN_CHANGE = r => !r.change && r.status !== 'abandoned';
@@ -31,3 +34,19 @@ export function decisionTotals(ds) {
 }
 export const decisionsLine = t => `Decisions: ${t.decided} decided, ${t.not_built_yet} not built yet, ${t.partly} partly built (buddy decisions --state "not built")`;
 export const decisionsText = ds => (ds.length ? ds.map(d => `${d.id}  ${d.built ?? '(no state)'}  ${d.title}${d.where ? `  · ${d.where}` : ''}`).join('\n') : 'no decisions');
+
+// The project's departures from `must` rules (R312): each accepted ADR that names a rule it departs from (`departs: ["<file>: <rule id>"]`) when the
+// rule's zone in that file is must. A rule that cannot be found there is listed too, saying so, never lost. For the Standards Owner to review afterwards: nothing waits on them.
+// One value of `--departs`: "<file>: <rule id>", the file inside the project (a Windows path is written with "/"). Returns { file, rule } or null when it is not that form.
+export function parseDeparts(v) {
+  const m = /^(.+?):\s+(\S+)$/.exec(String(v ?? '').trim().replace(/\\/g, '/')); if (!m) return null;
+  const file = m[1].trim(); return file.startsWith('/') || /^[A-Za-z]:/.test(file) || file.split('/').includes('..') ? null : { file, rule: m[2] };
+}
+export function departures(repo, records = []) {
+  const read = new Map(); const row = (file, id) => { if (!read.has(file)) { try { read.set(file, fs.readFileSync(path.join(repo, file), 'utf8')); } catch { read.set(file, ''); } }
+    return new RegExp(`^\\|\\s*${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\|\\s*([a-z]+)\\s*\\|\\s*([^|]*?)\\s*\\|`, 'm').exec(read.get(file)); }; const zone = (file, id) => row(file, id)?.[1] ?? null;
+  return records.filter(r => r.data.status === 'accepted').flatMap(r => (r.data.departs || []).map(d => { const p = parseDeparts(d); if (!p) return null; const { file, rule } = p; const z = zone(file, rule);
+    return z && z !== 'must' ? null : { rule, ...(row(file, rule)?.[2] ? { text: row(file, rule)[2] } : {}), file, id: r.data.id, title: r.data.title, adr: r.file, ...(z ? {} : { missing: true }) }; })).filter(Boolean);
+}
+export const departuresHead = ds => `For the Standards Owner: departures from must rules (${ds.length})`;
+export const departureText = x => `${x.rule} (${x.file}${x.missing ? ', rule not found' : ''}): ${named(x.title, x.id)}, ${x.adr}`;

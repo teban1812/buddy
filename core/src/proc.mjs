@@ -34,7 +34,7 @@ export function branchState(repo, branch) {
 // never retried another way. approvalNote is the line the commands print about it.
 export const APPROVAL = "chore: record the owner's ";   // the subject every such commit starts with: settle leaves them out
 export function commitApproval(repo, files, what) {
-  const top = git(['rev-parse', '--show-toplevel'], repo).trim(); const rel = [...new Set(files.filter(Boolean).map(f => path.relative(repo, path.resolve(repo, f))))];
+  const top = git(['rev-parse', '--show-toplevel'], repo).trim(); const rel = [...new Set(files.filter(Boolean).map(f => path.relative(repo, path.resolve(repo, f)).split(path.sep).join('/')))];
   if (!top) return { committed: false, why: 'this folder is not a git repository', files: rel };
   const changed = rel.filter(f => git(['status', '--porcelain', '--', f], repo).trim()); if (!changed.length) return { committed: false, nothing: true, files: rel };
   const run = args => spawnSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

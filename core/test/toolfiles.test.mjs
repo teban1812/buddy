@@ -71,7 +71,7 @@ test('built with Claude Code and continued with Antigravity (and back): the reco
   const { d } = born(['claude']), cc = machine(['claude']), ag = machine(['agy']);
   const run = (env, args) => { const r = buddy(args, d, env); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r; };
   run(cc, ['slice', 'start', 'Save books', '--request', 'Save a book to read later', '--ac', 'A saved book shows in the list', '--exclude', 'Nothing beyond the criteria above']);
-  run(cc, ['slice', 'step', 'add', 'save-books', 'Build the list']); run(cc, ['slice', 'step', 'add', 'save-books', 'Build the form']); for (const to of ['ready', 'building']) run(cc, ['slice', 'move', 'save-books', to]); run(cc, ['slice', 'step', 'done', 'save-books', '1']);
+  run(cc, ['slice', 'step', 'add', 'save-books', 'Build the list']); run(cc, ['slice', 'step', 'add', 'save-books', 'Build the form']); run(cc, ['slice', 'try', 'set', 'save-books', 'AC1', '--steps', 'Open the list', '--expect', 'It shows what the criterion says']); for (const to of ['ready', 'building']) run(cc, ['slice', 'move', 'save-books', to]); run(cc, ['slice', 'step', 'done', 'save-books', '1']);
   run(cc, ['decide', '--title', 'Keep a flag', '--requested-by', 'owner', '--context', 'c', '--options', 'a; b', '--outcome', 'a', '--reason', 'simple', '--decided-by', 'agent', '--rule', 'flags are enough|agent', '--built', 'not built', '--consulted', 'the architect']);
   run(cc, ['worker', 'register', '--slice', 'save-books', '--role', 'dev', '--id', 'w1', '--runtime', 'claude-code']);
   const before = tree(d), workers = fs.readFileSync(path.join(d, '.buddy/workers.jsonl'), 'utf8');

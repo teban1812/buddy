@@ -21,6 +21,7 @@ import { refreshBoardPage } from './board.mjs';
 import { MANIFEST, readManifest } from './prototype.mjs';
 import { suiteGreen, FAST_TESTS, FULL_TESTS, latestEvidence, latestEvidenceFile, withReclassified, reviewFileOf, openNotes, exceptionsText, blobsAsOwned, blobOfEvidence, unspecifiedOf, apartOf } from './evidence.mjs';
 import { vagueWarnings } from './vague.mjs';
+import { tryLineWarnings } from './plainwords.mjs';
 import { stepRecords, stepWaitingText } from './context.mjs';
 
 const schema = JSON.parse(fs.readFileSync(new URL('../schemas/slice.schema.json', import.meta.url), 'utf8'));
@@ -188,7 +189,24 @@ export function rewordMilestoneGoal(repo, id, text, { by, now = () => new Date()
   const r = rewrite(repo, id, ({ data, body }) => { data.request_history = [...(data.request_history || []), { text: data.request, until: stamp(now) }]; data.request = goal; return { data, body }; }, now);
   return { ...r, request: goal };
 }
-export const MILESTONE_BODY = 'Its changes are in the folder changes/ next to this file.';
+// The owner archives accepted milestones together, with a note of why (R243): each is marked in its own record (no folder moves, so every link
+// still points at it) with one batch number shared by all, the note and the date; progress counts only what is not archived. All or none is written.
+export function archiveMilestones(repo, ids, { note, by, now = () => new Date() } = {}) {
+  if (by !== 'owner') throw new Error('only the Product Owner archives milestones (--by owner)');
+  if (!ids?.length) throw new Error('name the milestones to archive');
+  const why = String(note ?? '').trim(); if (!why) throw new Error('say why they are archived (--note "<why>", for example "went to production on 2026-12-01")');
+  const all = records(repo).filter(isMilestone); const batch = Math.max(0, ...all.map(m => m.data.archived?.batch ?? 0)) + 1;
+  const ms = [...new Set(ids)].map(id => readSlice(repo, id));
+  for (const s of ms) {
+    if (!isMilestone(s)) throw new Error(`${sn(s)} is not a milestone: only milestones are archived`);
+    if (s.data.archived) throw new Error(`${sn(s)} is already archived (batch ${s.data.archived.batch}: ${s.data.archived.note})`);
+    if (s.data.status !== 'accepted') throw new Error(`${sn(s)} is ${s.data.status}: only an accepted milestone is archived, and it is not accepted yet`);
+  }
+  const at = stamp(now);
+  commitAll(repo, ms.map(s => ({ file: s.file, text: canonicalText({ ...s.data, updated: at, archived: { batch, note: why, at, by: 'owner' } }, s.body) })));
+  return { batch, note: why, at, milestones: ms.map(s => ({ id: s.data.id, title: s.data.title, file: s.file })) };
+}
+export const MILESTONE_BODY ='Its changes are in the folder changes/ next to this file.';
 
 // Moves a change, with everything in its folder, into a milestone or to the backlog (R118). The folder keeps its date and its name, and
 // references go by the name, so nothing else changes. Refused for a slice (it moves with its change), a milestone, and into a milestone that is accepted or abandoned.
@@ -404,13 +422,19 @@ function divergenceEdit(repo, id, change, now) {
   let result; const r = rewrite(repo, id, ({ data, body }) => { const list = (data.divergences || []).map(x => ({ ...x })); result = change(list, data); if (list.length) data.divergences = list; else delete data.divergences; return { data, body }; }, now);
   return { ...r, ...result };
 }
-export const divergenceAdd = (repo, id, { screen, prototype, built, why, kind = 'divergence' } = {}, { now = () => new Date() } = {}) => divergenceEdit(repo, id, (list, data) => {
+export const divergenceAdd = (repo, id, { screen, prototype, built, why, kind = 'divergence', ifOtherwise } = {}, { now = () => new Date() } = {}) => divergenceEdit(repo, id, (list, data) => {
   if (!(data.screens || []).length) throw new Error(`${sn({ data })} covers no prototype screen, so there is nothing to depart from (buddy slice screens add, while refining)`);
   if (!data.screens.includes(screen)) throw new Error(`${screen || '(no screen)'} is not a screen this change covers; it covers: ${data.screens.join(', ')}`);
   if (!['improvement', 'divergence'].includes(kind)) throw new Error('kind is improvement (a better way to the same flow) or divergence (it changes a flow, removes a function or contradicts a fixed text)');
-  const entry = { id: `V${Math.max(0, ...list.map(x => Number(x.id.slice(1)))) + 1}`, screen, kind, prototype: oneLine(prototype), built: oneLine(built), why: oneLine(why), status: 'declared' };
+  if (kind === 'improvement' && !String(ifOtherwise ?? '').trim()) throw new Error('an improvement is reported to the owner like an assumption: say what changes for him if he prefers the prototype\'s way (--if-otherwise "<text>")');
+  const entry = { id: `V${Math.max(0, ...list.map(x => Number(x.id.slice(1)))) + 1}`, screen, kind, prototype: oneLine(prototype), built: oneLine(built), why: oneLine(why), ...(kind === 'improvement' ? { if_otherwise: oneLine(ifOtherwise) } : {}), status: 'declared' };
   list.push(entry); return { ref: entry.id, entry };
 }, now);
+// An improvement is reported, not approved: it counts as accepted with the change unless the owner rejects it, or the independent reviewer doubts it (it
+// is then a departure that needs his approval, like a divergence). A record with no kind, or an improvement with no `if_otherwise`, is a divergence.
+export const isImprovement = v => v.kind === 'improvement' && !!String(v.if_otherwise ?? '').trim();
+export const doubtedOf = ev => new Map((Array.isArray(ev?.review?.doubtful_departures) ? ev.review.doubtful_departures : []).filter(d => d && d.id).map(d => [String(d.id), String(d.why || '')]));
+export const silentlyAccepted = (v, doubted) => v.status === 'declared' && isImprovement(v) && !doubted.has(v.id);
 // The Product Owner's verdict on a declared departure, on the accept card (R127): `accept` keeps the departure on the record, `reject` says
 // Dev must undo it (it stays rejected until Dev withdraws it). Only the owner, only once the slice is delivered; `ref` may be `all`, which
 // applies the verdict to every departure still undecided.
@@ -430,15 +454,19 @@ export function divergenceDecide(repo, id, ref, verdict, { by, channel = 'cli', 
   }, now);
   return { ...r, decided, status };
 }
-// How to try each acceptance criterion (the milestone review, R174): Dev writes it while it builds, in two parts, what to do and what to see. One per criterion; setting it again replaces it.
+// How to try each acceptance criterion (the milestone review, R174), in two parts, what to do and what to see. One per criterion; setting it again replaces it.
+// Buddy writes it while the change refines, before it is ready (write-the-way-to-try-first); Dev may add detail while it builds; Buddy fills a delivered change that lacks one.
+const HOWTO_BEFORE_FROM = '2026-11-26';   // the day 0.6.0 started: a change opened before it is made ready without them
 const oneSentence = (t, what) => { const v = String(t ?? '').trim(); if (!v) throw new Error(`${what} is missing`); if (/\n/.test(v)) throw new Error(`${what} is one paragraph, not several lines`); return v; };
-export function howtoSet(repo, id, criterion, { steps, expect, now = () => new Date() } = {}) {
+export function howtoSet(repo, id, criterion, { steps, expect, evidence, now = () => new Date() } = {}) {
   const s = readSlice(repo, id);
-  if (![...BUILDING, 'delivered'].includes(s.data.status)) throw new Error(`${sn(s)} is ${s.data.status}: how to try a criterion is written while the slice is being built or once it is delivered (building, rework or delivered)`);   // Buddy also writes it for a delivered change that has none, before the review
+  if (![...BEFORE_BUILDING, ...BUILDING, 'delivered'].includes(s.data.status)) throw new Error(`${sn(s)} is ${s.data.status}: how to try a criterion is written from refining until it is delivered (refining, ready, building, rework or delivered)`);
   const c = String(criterion ?? '').toUpperCase(); if (!(s.data.criteria || []).some(x => x.id === c)) throw new Error(`${criterion || '(no criterion)'} is not a criterion of ${sn(s)}; there ${(s.data.criteria || []).length ? `are: ${s.data.criteria.map(x => x.id).join(', ')}` : 'is none'}`);
   const st = oneSentence(steps, 'what to do (--steps)'), ex = oneSentence(expect, 'what to see (--expect)');
-  const r = rewrite(repo, id, ({ data, body }) => { data.howto = [...(data.howto || []).filter(h => h.criterion !== c), { criterion: c, steps: st, expect: ex, at: stamp(now) }].sort((a, b) => Number(a.criterion.slice(2)) - Number(b.criterion.slice(2))); return { data, body }; }, now);
-  return { ...r, criterion: c };
+  const ev = evidence === undefined ? undefined : oneSentence(evidence, 'the evidence (--evidence)');   // Dev's own proof (tests, tables, commands): never shown to the owner; setting the line again keeps it
+  const warnings = [...tryLineWarnings(st), ...tryLineWarnings(ex)];
+  const r = rewrite(repo, id, ({ data, body }) => { const keep = ev ?? (data.howto || []).find(h => h.criterion === c)?.evidence; data.howto = [...(data.howto || []).filter(h => h.criterion !== c), { criterion: c, steps: st, expect: ex, ...(keep ? { evidence: keep } : {}), at: stamp(now) }].sort((a, b) => Number(a.criterion.slice(2)) - Number(b.criterion.slice(2))); return { data, body }; }, now);
+  return { ...r, criterion: c, warnings };
 }
 export function howtoRemove(repo, id, criterion, { now = () => new Date() } = {}) {
   const s = readSlice(repo, id); const c = String(criterion ?? '').toUpperCase();
@@ -530,8 +558,12 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
   }
   if (to === 'accepted' && notDone.length) throw new Error(`${notDone.length} piece(s) of ${sn(s)} are not delivered yet: ${named(notDone)}. A change is accepted when every piece of it is delivered, accepted or abandoned`);
   const delivered = pieces.filter(x => x.data.status === 'delivered'); const whole = [s, ...delivered];   // what this acceptance covers
+  const silent = new Map();   // the improvements nobody decided, accepted by silence with the change
+  const bySilence = (x, at) => (x.data.divergences || []).map(v => (silent.get(x) || []).includes(v.id) ? { ...v, status: 'accepted', decided: { by: 'owner', at, channel: 'silence' } } : v);
   if (to === 'accepted') {   // every departure from the prototype is decided, and none is rejected (R127); of the change and of its delivered pieces
-    const dv = whole.flatMap(x => (x.data.divergences || []).map(v => ({ ...v, of: sn(x) }))); const und = dv.filter(v => v.status === 'declared'); const rej = dv.filter(v => v.status === 'rejected');
+    const dvCache = new Map(); const dvDir = path.join(path.dirname(s.file), 'evidence');
+    for (const x of whole) { const d = doubtedOf(latestEvidence(dvDir, x.data.id, dvCache)); silent.set(x, (x.data.divergences || []).filter(v => silentlyAccepted(v, d)).map(v => v.id)); }
+    const dv = whole.flatMap(x => (x.data.divergences || []).map(v => ({ ...v, of: sn(x), silent: silent.get(x).includes(v.id) }))); const und = dv.filter(v => v.status === 'declared' && !v.silent); const rej = dv.filter(v => v.status === 'rejected');
     const where = v => `${v.id} on ${v.screen}${pieces.length ? ` (${v.of})` : ''}`; const who = pieces.length ? '<piece>' : id;
     if (und.length) throw new Error(`${und.length} departure(s) from the prototype are not decided yet: ${und.map(where).join(', ')}. The accept card lists them: decide each with buddy slice divergence decide ${who} <V id> accept|reject --by owner`);
     if (rej.length) throw new Error(`${rej.length} departure(s) from the prototype were rejected: ${rej.map(where).join(', ')}. Send the ${pieces.length ? 'piece' : 'slice'} back to rework so Dev undoes them (buddy slice divergence remove), or accept them`);
@@ -567,6 +599,9 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
     const open = batchesOf(repo, s.data).flatMap(x => (x.data.questions || []).filter(q => q.blocking && q.status === 'open'));
     const why = [];
     for (const m of missingForReady(s.data)) why.push(HOW[m.field]);
+    // each criterion says how the owner will try it before the build (write-the-way-to-try-first): asked of the changes opened from 0.6.0 on, never of a milestone
+    const untried = isMilestone(s) || String(s.data.created || '') < HOWTO_BEFORE_FROM ? [] : (s.data.criteria || []).filter(c => !(s.data.howto || []).some(h => h.criterion === c.id));
+    if (untried.length) why.push(`no way to try ${untried.map(c => c.id).join(', ')} is written: write how the owner will try each one with buddy slice try set ${id} <criterion> --steps "<what to do>" --expect "<what to see>"`);
     if ((s.data.screens || []).length) {   // the prototype's screens a change covers must be confirmed by the owner (R107, R116)
       const known = knownScreens(repo); const pending = (s.data.screens || []).filter(n => !(known || []).some(k => k.name === n && k.origin === 'human'));
       if (pending.length) why.push(`${pending.length === 1 ? 'a screen it covers is' : 'screens it covers are'} not confirmed by you in the prototype's manifest: ${pending.join(', ')} (buddy prototype card, then buddy prototype confirm)`);
@@ -577,13 +612,13 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
   const head = to === 'building' && !s.data.base ? git(['rev-parse', '--verify', '--quiet', 'HEAD'], repo).trim() : '';
   if (to === 'accepted' && pieces.length) {   // one write for all: the pieces and the change are accepted together, or nothing is
     const accepted = { by: 'owner', at: stamp(now), channel, assurance: 'recorded' };
-    const writes = whole.map(x => ({ file: x.file, data: { ...x.data, status: 'accepted', accepted, updated: stamp(now) }, body: x.body }));
+    const writes = whole.map(x => ({ file: x.file, data: { ...x.data, ...(x.data.divergences ? { divergences: bySilence(x, accepted.at) } : {}), status: 'accepted', accepted, updated: stamp(now) }, body: x.body }));
     commitAll(repo, writes.map(w => ({ file: w.file, text: canonicalText(w.data, w.body) })));
     return { id, file: s.file, files: writes.map(w => w.file), data: writes[0].data, body: s.body, pieces: delivered.map(x => x.data.id) };
   }
   const moved = rewrite(repo, id, ({ data, body }) => {
     data.status = to; if (head) data.base = head;
-    if (to === 'accepted') data.accepted = { by: 'owner', at: stamp(now), channel, assurance: 'recorded' };   // level 0: recorded, not signed (R61)
+    if (to === 'accepted') { data.accepted = { by: 'owner', at: stamp(now), channel, assurance: 'recorded' }; if (data.divergences) data.divergences = bySilence(s, data.accepted.at); }   // level 0: recorded, not signed (R61)
     else delete data.accepted;
     return { data, body };
   }, now);
@@ -625,6 +660,20 @@ export const assumptionsOf = (repo, slice) => unconfirmedDefaults(batchesOf(repo
 // The same for the accept card, from the batches the index read (R148); `index` defaults to reading it.
 const assumptionsIn = (index, slice) => unconfirmedIn(index.batches.filter(b => (slice.batches || []).includes(b.id) || b.slice === slice.id).map(b => ({ file: b.file.split('/').join(path.sep), batch: b })));
 
+// The departures from the prototype on the accept card, an improvement apart from what needs the owner's decision (a divergence, or an improvement the
+// reviewer doubts: an exception). `list` holds each departure with `of` (its piece, when there are pieces) and `doubted` (the reviewer's reason, or undefined).
+function departureLines(list, { goBack }) {
+  const mine = v => `${v.id}${v.of ? ` of ${v.of}` : ''}`;
+  const show = v => [`  ${mine(v)}  on screen ${v.screen} [${v.status}]`, `        the prototype ${v.prototype}`, `        built: ${v.built}`, `        why: ${v.why}`];
+  const quiet = list.filter(v => isImprovement(v) && v.doubted === undefined), need = list.filter(v => !quiet.includes(v)); const o = [];
+  if (quiet.length) o.push(`Improvements on your prototype (${quiet.length}): a better way to the same flow, reported to you. If you say nothing and accept the change, they stay. Weigh each against the risk you accept in docs/context.md:`, ...quiet.flatMap(v => [...show(v), `        if you prefer the prototype's way: ${v.if_otherwise}`]), '');
+  if (need.length) o.push(`Where the build departs from your prototype and needs your decision (${need.filter(v => v.status === 'declared').length} to decide, ${need.filter(v => v.status === 'rejected').length} rejected):`, ...need.flatMap(v => {
+    const why = v.doubted !== undefined ? `EXCEPTION: declared as an improvement, but the independent reviewer does not accept it as one: ${v.doubted || 'no reason given'}` : v.kind === 'improvement' ? 'DIVERGENCE (declared as an improvement without saying what changes for you, so it needs your decision)' : 'DIVERGENCE: it changes a flow, removes a function or contradicts a fixed text';
+    return [show(v)[0] + `  ${why}`, ...show(v).slice(1), ...(v.if_otherwise ? [`        if you prefer the prototype's way: ${v.if_otherwise}`] : [])];
+  }), '', 'Say which to accept and which to reject; each of these waits for your word before you accept the change.', '');
+  if (list.length) o.push(`You may reject any of them: a rejected one goes back to Dev to undo, and ${goBack}.`, '');
+  return o;
+}
 // The accept card of a change in pieces (R83): the change's criteria and exclusions, the assumptions nobody confirmed across the change and
 // its pieces, each piece in one line, and only the exceptions: the pieces whose latest checkpoint gave reasons, and the departures from the
 // prototype still to decide or rejected. No summary of each piece.
@@ -639,8 +688,8 @@ function featureCard(repo, s, pieces, index) {
   const cache = new Map(); const dir = path.join(path.dirname(s.file), 'evidence');
   const exc = pieces.filter(x => x.data.status === 'delivered').map(x => ({ x, list: openNotes(latestEvidence(dir, x.data.id, cache, x.data.reclassified), x.data) })).filter(e => e.list.length);
   if (exc.length) o.push(`Exceptions the checks found (${exc.length} piece(s)):`, ...exc.map(e => `  ${e.x.data.title} [${e.x.data.id}]: ${exceptionsText(e.list)}`), '');
-  const dv = pieces.filter(x => x.data.status === 'delivered').flatMap(x => (x.data.divergences || []).filter(v => v.status !== 'accepted').map(v => ({ ...v, of: sn(x) })));
-  if (dv.length) o.push(`Where the build departs from your prototype (${dv.filter(v => v.status === 'declared').length} to decide, ${dv.filter(v => v.status === 'rejected').length} rejected):`, ...dv.flatMap(v => [`  ${v.id} of ${v.of}  ${v.kind === 'improvement' ? 'improvement' : 'DIVERGENCE'} on screen ${v.screen} [${v.status}]`, `        the prototype ${v.prototype}`, `        built: ${v.built}`, `        why: ${v.why}`]), '', 'Say which to accept and which to reject (a rejected one goes back to Dev; its piece goes to rework).', '');
+  const dv = pieces.filter(x => x.data.status === 'delivered').flatMap(x => { const d = doubtedOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)); return (x.data.divergences || []).filter(v => v.status !== 'accepted').map(v => ({ ...v, of: sn(x), doubted: d.get(v.id) })); });
+  if (dv.length) o.push(...departureLines(dv, { goBack: 'its piece goes to rework' }));
   if (!exc.length && !dv.length) o.push('The checks found no exception in its pieces.', '');
   apart(o, pieces.filter(x => x.data.status === 'delivered').flatMap(x => apartOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(a => `${a}   (${x.data.title} [${x.data.id}])`)));
   // the costly decisions nobody specified are among the exceptions above; the cheap ones wait here for the owner (R136)
@@ -658,9 +707,16 @@ export function acceptCard(repo, id, { index } = {}) {
   if (open.length) o.push(`Not ready to accept: ${open.length} step(s) are still open (${open.slice(0, 4).map(x => x.num).join(', ')}).`, '');
   if ((s.data.criteria || []).length) o.push('You asked for:', ...s.data.criteria.map(c => `  ${c.id}  ${c.text}`), '');
   if ((s.data.excludes || []).length) o.push('It does not include:', ...s.data.excludes.map(x => `  ${x.id}  ${x.text}`), '');
-  if (isMilestone(s)) { const ch = changesOf(repo, id); o.push(`Its changes (${ch.filter(x => x.data.status === 'accepted').length} of ${ch.length} accepted):`, ...ch.map(x => `  ${x.data.status.padEnd(9)} ${sn(x)}`), ''); }
-  const dv = s.data.divergences || [];
-  if (dv.length) o.push(`Where the build departs from your prototype (${dv.filter(v => v.status === 'declared').length} to decide, ${dv.length} in all):`, ...dv.flatMap(v => [`  ${v.id}  ${v.kind === 'improvement' ? 'improvement' : 'DIVERGENCE'} on screen ${v.screen} [${v.status}]`, `        the prototype ${v.prototype}`, `        built: ${v.built}`, `        why: ${v.why}`]), '', 'Say which to accept and which to reject (a rejected one goes back to Dev; the slice goes to rework).', '');
+  if (isMilestone(s)) {
+    const ch = changesOf(repo, id); o.push(`Its changes (${ch.filter(x => x.data.status === 'accepted').length} of ${ch.length} accepted):`, ...ch.map(x => `  ${x.data.status.padEnd(9)} ${sn(x)}`), '');
+    const sf = path.join(repo, 'docs', 'review', s.data.id, 'uat-sign-off.md');
+    const body = fs.existsSync(sf) ? fs.readFileSync(sf, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim() : '';
+    if (body) o.push(`Client testing (UAT) and sign-off (docs/review/${s.data.id}/uat-sign-off.md):`, ...body.split(/\r?\n/).map(l => (l ? `  ${l}` : '')), '');
+    else o.push(`Client testing (UAT): missing — no client test sign-off recorded in docs/review/${s.data.id}/ (you may still accept the milestone).`, '');
+  }
+  const ev0 = latestEvidence(path.join(path.dirname(s.file), 'evidence'), id, undefined, s.data.reclassified); const d0 = doubtedOf(ev0);
+  const dv = (s.data.divergences || []).map(v => ({ ...v, doubted: d0.get(v.id) }));
+  if (dv.length) o.push(...departureLines(dv, { goBack: 'the slice goes to rework' }));
   const ev = latestEvidence(path.join(path.dirname(s.file), 'evidence'), id, undefined, s.data.reclassified);
   const un = unspecifiedOf(ev); const costly = un.filter(d => d.costly);
   if (costly.length) o.push(`Costly decisions nobody specified, exceptions for you to decide (${costly.length}):`, ...costly.map(d => `  ${d.n}. ${d.text}`), '', 'Say for each whether it stays (it becomes an assumption you confirmed) or changes (the slice then goes to rework).', '');

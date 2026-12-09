@@ -19,70 +19,113 @@ import { empty, fromBoard } from './view.js';
 // them, the panel says so (`noRoot`) and offers to ask the agent to connect it. A folder inside a project counts as that project: the nearest folder holding
 // docs/buddy going up, as the finder looks for it (R287), so a project inside another is itself.
 const URI = 'ui://buddy/panel.html';
+const MAX_PROJECTS = 20;
 let server;
-let remembered = null, loaded = false;
+let remembered = null;
+let known = [];
 const top = d => {
   if (typeof d !== 'string' || !path.isAbsolute(d)) return null;
   for (let x = path.resolve(d); ; x = path.dirname(x)) { if (fs.existsSync(path.join(x, 'docs', 'buddy'))) return x; if (path.dirname(x) === x) return null; }
 };
 const file = () => (process.env.PLUGIN_DATA ? path.join(process.env.PLUGIN_DATA, 'project.json') : '');
-function recall() {
-  if (!loaded) {
-    loaded = true;
-    try { const d = top(JSON.parse(fs.readFileSync(file(), 'utf8')).project); if (d) remembered = d; } catch { /* nothing remembered */ }
+const mergeKnown = (...lists) => {
+  const seen = new Set(), out = [];
+  for (const list of lists) for (const p of list) {
+    const r = top(p);
+    if (r && !seen.has(r) && out.length < MAX_PROJECTS) { seen.add(r); out.push(r); }
   }
-  return remembered;
+  return out;
+};
+const track = d => { const r = top(d); if (r) known = mergeKnown([r], known); };
+function readState() {
+  let raw = null;
+  const f = file();
+  if (f) { try { raw = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { raw = null; } }
+  const diskProj = top(raw?.project);
+  if (diskProj) remembered = diskProj;
+  const diskList = Array.isArray(raw?.projects) ? raw.projects : [];
+  known = mergeKnown(diskProj ? [diskProj] : [], diskList, known);
+  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
+  return { project: diskProj ?? (remembered ? top(remembered) : null), projects: known, updatedAt };
 }
 function remember(d) {
-  remembered = d; loaded = true;
-  try { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify({ project: d })); } catch { /* memory only */ }
+  remembered = d;
+  known = mergeKnown([d], known);
+  const f = file();
+  if (!f) return;
+  let prev = null;
+  try { prev = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { prev = null; }
+  const merged = mergeKnown([d], prev?.project ? [prev.project] : [], Array.isArray(prev?.projects) ? prev.projects : [], known);
+  const keepRich = merged.length > 1 || Array.isArray(prev?.projects) || typeof prev?.updatedAt === 'number';
+  const payload = keepRich
+    ? { project: d, projects: merged, ...(typeof prev?.updatedAt === 'number' ? { updatedAt: prev.updatedAt } : {}) }
+    : { project: d };
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(payload)); } catch { /* memory only */ }
 }
-async function where(given) {
-  if (given !== undefined) { const d = top(given); if (!d) return { refused: given }; remember(d); return { dir: d }; }
+async function where(given, followAfter) {
+  const state = readState();
+  if (given !== undefined) {
+    const d = top(given);
+    if (!d) return { refused: given, state };
+    if (typeof followAfter === 'number' && state.updatedAt > followAfter && state.project) return { dir: state.project, state };
+    if (followAfter === undefined) remember(d); else track(d);
+    return { dir: d, state: readState() };
+  }
   let roots = [];
   if (server.server.getClientCapabilities()?.roots) {
     try { roots = (await server.server.listRoots()).roots.map(r => fileURLToPath(r.uri)); } catch { roots = []; }
   }
   const root = roots.map(top).find(Boolean);
-  if (root) return { dir: root };
-  if (process.env.BUDDY_PROJECT) return { dir: process.env.BUDDY_PROJECT };
-  const known = recall();
-  return { dir: known ?? process.cwd(), noRoot: !known && roots.length === 0 };
+  if (root) { track(root); return { dir: root, state: readState() }; }
+  if (process.env.BUDDY_PROJECT) { track(process.env.BUDDY_PROJECT); return { dir: process.env.BUDDY_PROJECT, state: readState() }; }
+  if (state.project) return { dir: state.project, state };
+  return { dir: process.cwd(), noRoot: roots.length === 0, state };
 }
 // `antigravity` tells the finder to prefer the Buddy installed in Antigravity, the one its conversation uses (R284).
 const run = (mode, cwd) => spawnSync(process.execPath, ['-e', SCRIPT, mode, 'antigravity'], { cwd, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
 
-async function snapshot(given) {
-  const { dir, noRoot } = await where(given);
+async function snapshot(given, followAfter) {
+  const { dir, noRoot, state } = await where(given, followAfter);
+  const list = mergeKnown(top(dir) ? [top(dir)] : [], state.projects).map(p => ({ path: p, name: path.basename(p) }));
+  const meta = { projects: list, stateUpdatedAt: state.updatedAt };
   const g = run('language', dir);
   const l = lang((g.stdout ?? '').trim());
   const r = run('json', dir);
-  if (r.status === 3) return empty({ code: noRoot ? 'noRoot' : 'noBuddy' }, l);
-  if (r.status === 4) return empty({ code: 'noProgram' }, l);
-  if (r.status !== 0) return empty({ code: 'noAnswer', detail: String(r.stderr || r.stdout || r.error || '').trim().slice(0, 200) }, l);
-  try { return fromBoard(JSON.parse(r.stdout), l); } catch (e) { return empty({ code: 'noAnswer', detail: String(e).slice(0, 200) }, l); }
+  if (r.status === 3) return { ...empty({ code: noRoot ? 'noRoot' : 'noBuddy' }, l), ...meta };
+  if (r.status === 4) return { ...empty({ code: 'noProgram' }, l), ...meta };
+  if (r.status !== 0) return { ...empty({ code: 'noAnswer', detail: String(r.stderr || r.stdout || r.error || '').trim().slice(0, 200) }, l), ...meta };
+  try {
+    const root = top(dir) ?? dir;
+    const snap = fromBoard(JSON.parse(r.stdout), l);
+    return { ...snap, project: root, projectName: snap.projectName || path.basename(root), ...meta };
+  } catch (e) { return { ...empty({ code: 'noAnswer', detail: String(e).slice(0, 200) }, l), ...meta }; }
 }
 
 function createServer() {
-  server = new McpServer({ name: 'buddy-panel', version: '0.1.0' });
+  server = new McpServer({ name: 'buddy-panel', version: '0.3.0' });
   registerAppResource(server, 'Buddy panel', URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({ contents: [{ uri: URI, mimeType: RESOURCE_MIME_TYPE, text: __PAGE__ }] }));
   registerAppTool(server, 'buddy_board', {
     title: 'Buddy',
     description: 'Shows what waits for the owner, what Buddy is building now, what comes next and the milestone in progress, in a panel beside the conversation. Pass `project`: the absolute folder of the project the user has open.',
-    inputSchema: { project: z.string().optional().describe('The absolute folder of the project the user has open in Antigravity (the one holding docs/buddy). Always pass it.') },
+    inputSchema: {
+      project: z.string().optional().describe('The absolute folder of the project the user has open in Antigravity (the one holding docs/buddy). Always pass it.'),
+      followAfter: z.number().optional().describe('Timestamp of the last hook update seen; when a newer project was activated after this time, follow it automatically.'),
+    },
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: URI }, 'com.google.antigravity/ui': { entrypoints: [{ type: 'aux_pane', title: 'Buddy' }] } },
-  }, async ({ project }) => {
+  }, async ({ project, followAfter } = {}) => {
     if (project !== undefined && !top(project)) return { isError: true, content: [{ type: 'text', text: `${project} is not a Buddy project (an absolute folder holding docs/buddy, or one inside it): pass the folder of the project the user has open.` }] };
-    return { content: [{ type: 'text', text: 'The Buddy panel is open beside the conversation.' }], structuredContent: await snapshot(project) };
+    return { content: [{ type: 'text', text: 'The Buddy panel is open beside the conversation.' }], structuredContent: await snapshot(project, followAfter) };
   });
   registerAppTool(server, 'buddy_open_board', {
     title: 'Open the full board',
     description: "Writes the board's full page to .buddy/board.html and opens it in the browser.",
-    inputSchema: {},
+    inputSchema: { project: z.string().optional().describe('The absolute folder of the project to open the full board for.') },
     _meta: { ui: { resourceUri: URI, visibility: ['app'] } },
-  }, async () => {
-    const r = run('open', (await where()).dir);
+  }, async ({ project } = {}) => {
+    const dir = project !== undefined ? top(project) : (await where()).dir;
+    if (!dir) return { isError: true, content: [{ type: 'text', text: `${project} is not a Buddy project.` }], structuredContent: { code: 3 } };
+    const r = run('open', dir);
     return { content: [{ type: 'text', text: r.status === 0 ? 'opened' : 'not opened' }], structuredContent: { code: r.status ?? 1 } };
   });
   return server;

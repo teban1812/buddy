@@ -164,7 +164,7 @@ test('the routine rules: Buddy\'s program at this installation\'s path, the proj
 test('a project is born with the routine permissions in .claude/settings.json, committed with the rest; a second run changes nothing', () => {
   const d = project('shop'); const r = run(['init', '--no-library'], d, { env: WHO }); assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(settingsOf(d).permissions.allow, routineRules());
-  assert.match(r.stdout, /created +\.claude\/settings\.json \(Buddy's program, the project's checks .* run without asking; a push, a deletion, an installation or anything outside the project still asks\)/);
+  assert.match(r.stdout, /created +\.claude\/settings\.json \(Buddy's program, the project's checks .* run without asking; a push, a deletion, an installation or anything outside the project still asks\. Buddy is the main agent of every session here \("agent": "buddy:buddy"\)\)/);
   assert.ok(log(d).split('\n').includes('.claude/settings.json'));
   const before = fs.readFileSync(path.join(d, '.claude/settings.json'), 'utf8');
   const again = run(['init', '--no-library'], d, { env: WHO }); assert.match(again.stdout, /^Nothing to do/); assert.match(again.stdout, /kept +\.claude\/settings\.json/);
@@ -191,6 +191,26 @@ test('init --permissions gives an existing project the routine permissions and d
   const again = run(['init', '--permissions', '--repo', d], tmp()); assert.equal(again.status, 0, again.stderr); assert.match(again.stdout, /^Nothing to do: .*already has the routine permissions/);
   const mixed = run(['init', '--permissions', '--no-library'], d); assert.equal(mixed.status, 2); assert.match(mixed.stderr, /--permissions goes only with --repo/);
   assert.equal(writePermissions(d).change, 'kept');
+});
+/// declare-buddy-agent-in-project (R343): the project's own settings name Buddy its main agent; an agent the owner chose is kept and named.
+test('AC1: a project born with buddy init has "agent": "buddy:buddy" beside the routine permissions', () => {
+  const d = project('shop'); const r = run(['init', '--no-library'], d, { env: WHO }); assert.equal(r.status, 0, r.stderr);
+  assert.equal(settingsOf(d).agent, 'buddy:buddy'); assert.deepEqual(settingsOf(d).permissions.allow, routineRules());
+  assert.equal(writePermissions(d).agent, 'there');
+});
+test('AC1: an existing project with the routine permissions and no agent gets Buddy as its agent from init --permissions, its other keys kept', () => {
+  const d = project('old'); put(d, { '.claude/settings.json': JSON.stringify({ model: 'x', permissions: { allow: routineRules() } }) });
+  const r = run(['init', '--permissions'], d); assert.equal(r.status, 0, r.stderr);
+  const s = settingsOf(d); assert.equal(s.agent, 'buddy:buddy'); assert.equal(s.model, 'x'); assert.deepEqual(s.permissions.allow, routineRules());
+  assert.match(r.stdout, /merged +\.claude\/settings\.json \(Buddy is the main agent of every session here \("agent": "buddy:buddy"\); the routine permissions and the entries already there were kept\)/);
+});
+test('AC1: an agent the owner already set is kept, and init --permissions names it and says Buddy was not made the main agent there', () => {
+  const d = project('other'); put(d, { '.claude/settings.json': JSON.stringify({ agent: 'other' }) });
+  const r = run(['init', '--permissions'], d); assert.equal(r.status, 0, r.stderr);
+  assert.equal(settingsOf(d).agent, 'other'); assert.deepEqual(settingsOf(d).permissions.allow, routineRules());
+  assert.match(r.stdout, /[Tt]he agent "other" already set there was kept, so Buddy was not made the main agent here/);
+  const again = run(['init', '--permissions'], d); assert.match(again.stdout, /^Nothing to do: /); assert.match(again.stdout, /the agent "other" already set there was kept/);
+  assert.equal(settingsOf(d).agent, 'other');
 });
 
 // --- contract 2: a library's themes (carry-library-themes) ---
@@ -309,4 +329,40 @@ test('AC2: init --profile <name> in a project born without a profile brings temp
   assert.equal(second.status, 0, second.stderr);
   assert.match(second.stdout, /^Nothing to do/);
   assert.ok(!fs.existsSync(path.join(d, 'docs/standards/y')));
+});
+
+// --- renamed_profiles in library.json (rename-cloudflare-template-own-sign-in, D-2026-12-01-b068) ---
+const renamedLibrary = (renamed = { 'old-web': 'x' }) => {
+  const { lib } = fakeLibrary({ scripts: null, pipelines: false });
+  put(lib, { 'library.json': JSON.stringify({ name: 'Acme', contract: 2, default_profile: 'x', profiles: { x: 'one line' }, renamed_profiles: renamed }) });
+  g(lib, 'add -A'); g(lib, 'commit -q -m renamed'); return lib;
+};
+
+test('AC3: asking for a renamed profile refuses without alias and names the new profile, both in --questions and in init', () => {
+  const lib = renamedLibrary();
+  const list = run(['init', '--list-profiles', '--library', lib], tmp());
+  assert.equal(list.status, 0, list.stderr);
+  assert.doesNotMatch(list.stdout, /\bold-web\b/);
+  assert.match(list.stdout, /\bx\b/);
+
+  const q = run(['init', '--questions', '--profile', 'old-web', '--library', lib], tmp());
+  assert.equal(q.status, 1);
+  assert.match(q.stderr, /profile "old-web".*was renamed to "x".*--profile x/);
+
+  const d = project('shop');
+  const r = run(['init', '--profile', 'old-web', '--library', lib], d);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /profile "old-web".*was renamed to "x".*--profile x/);
+  assert.deepEqual(fs.readdirSync(d), [], 'nothing is written when a renamed profile is refused');
+
+  const ok = run(['init', '--profile', 'x', '--library', lib, '--no-template'], d);
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test('AC3: a malformed renamed_profiles in library.json is refused in plain words', () => {
+  for (const bad of ['x', ['old-web'], null, { 'old-web': '' }, { 'old-web': 123 }, { '  ': 'x' }]) {
+    const r = run(['init', '--list-profiles', '--library', renamedLibrary(bad)], tmp());
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /"renamed_profiles".*object mapping each old profile name to its new name/);
+  }
 });

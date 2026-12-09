@@ -3,10 +3,11 @@
 <style>
 :root{color-scheme:light dark;--fg:var(--color-text-primary,light-dark(#1f2328,#e6edf3));--dim:var(--color-text-secondary,light-dark(#6a737d,#8b949e));--line:var(--color-border-primary,light-dark(#8c959f,#6e7681));--accent:var(--color-text-info,light-dark(#0969da,#4493f8))}
 body{font:14px/1.45 system-ui,sans-serif;color:var(--fg);background:transparent;margin:0;padding:12px}
-section{margin-bottom:16px}h2{font-size:13px;margin:0 0 6px}.dim{color:var(--dim)}.w{margin:6px 0}.bar{font-family:ui-monospace,monospace;letter-spacing:1px}
+section{margin-bottom:16px}h2{font-size:13px;margin:0 0 6px}.proj{font-size:12px;font-weight:600;color:var(--dim);margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}.proj-select{font:inherit;color:var(--dim);background:transparent;border:1px solid transparent;border-radius:4px;padding:1px 4px;margin:-2px 0 -2px -4px;max-width:100%;cursor:pointer}.proj-select:hover,.proj-select:focus-visible{border-color:var(--line);color:var(--fg)}.dim{color:var(--dim)}.w{margin:6px 0}h3{font-size:12px;font-weight:600;color:var(--dim);margin:10px 0 2px}
 button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:6px;padding:2px 10px;cursor:pointer}button.p{border-color:var(--accent);color:var(--accent);margin-top:3px}
 footer{display:flex;gap:8px;align-items:center}
 /* the open milestone's bar: the board page's colours (core/src/board.mjs), light and dark */
 .mbar{display:flex;height:10px;max-width:320px;border-radius:5px;overflow:hidden;margin:2px 0 4px;background:light-dark(#eeeeec,#2a2a2e)}.mbar span{display:block}
+.step-row{display:flex;align-items:center;gap:8px;margin-top:3px}.sbar{display:flex;width:96px;height:8px;border-radius:4px;overflow:hidden;background:light-dark(#eeeeec,#2a2a2e);flex-shrink:0}.sbar span{display:block;height:100%}
 .s-done{background:light-dark(#23744a,#5cc98a)}.s-owner{background:light-dark(#9a5100,#ffa940)}.s-agent{background:light-dark(#2461c4,#6ea2ff)}.s-define{background:light-dark(#85858d,#9a9aa2)}
 </style></head><body><div id="root"><p class="dim">…</p></div><div id="status" role="status" aria-live="polite" class="dim"></div><!--script--></body></html>

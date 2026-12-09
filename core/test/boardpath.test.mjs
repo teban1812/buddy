@@ -7,6 +7,7 @@ import { startSlice, startMilestone, moveSlice, howtoSet, screensAdd } from '../
 import { addRequest, setRequest, setPriority } from '../src/requests.mjs';
 import { decideV0 } from '../src/decide.mjs';
 import { loadBoard, boardHtml, refreshBoardPage } from '../src/board.mjs';
+import { withWays } from './_ready.helper.mjs';
 
 // live-board, fourth piece: the path to the release, my own test, and the pieces bar that counts abandoned and blocked apart; fifth piece (R248): the path only with two or more milestones ahead, no snapshot, no decisions, my own test only in the group waiting for me.
 const NOW = '2026-10-31T18:00:00Z';
@@ -34,13 +35,13 @@ test('the path (two or more milestones ahead) numbers today and each milestone n
     slices: [row('a', 'Done thing', 'accepted', { milestone: 'm1' }), row('b', 'Try me', 'delivered', { milestone: 'm1' }), row('c', 'Abandoned thing', 'abandoned', { milestone: 'm1' }), row('d', 'Later', 'refining', { milestone: 'm2' })] });
   const html = en(boardHtml(b)); const path_ = /<section class="box"><h2>Path to the release<\/h2>(.*?)<\/section>/.exec(html)[1];
   const steps = path_.split('<li class="').slice(1).filter(s => s.includes('class="no"'));
-  assert.deepEqual(steps.map(s => /class="no">(\d+)</.exec(s)[1]), ['1', '2', '3', '4']); assert.match(steps[0], /Today[\s\S]*You act[\s\S]*2 things wait for you, in the box above/);
+  assert.deepEqual(steps.map(s => /class="no">(\d+)</.exec(s)[1]), ['1', '2', '3', '4']); assert.match(steps[0], /Today[\s\S]*You act[\s\S]*1 change is waiting for you, in the box above/);
   assert.doesNotMatch(steps[0], /Which format|Try me/);   // what waits is in its own box, not repeated in the path
-  assert.match(steps[1], /^owner[\s\S]*First release[\s\S]*Try and accept 1 change[\s\S]*Accept the milestone[\s\S]*Try me/); assert.doesNotMatch(steps[1], /Done thing|Abandoned thing/);
+  assert.match(steps[1], /^owner[\s\S]*First release[\s\S]*Try and accept 1 change[\s\S]*Accept the milestone/); assert.doesNotMatch(steps[1], /Done thing|Abandoned thing|Try me/);   // what waits is in its card, not told again as built
   assert.match(steps[2], /^owner[\s\S]*Second release[\s\S]*Give the go-ahead to start it[\s\S]*Later/);
   assert.match(steps[3], /^[^o][\s\S]*Third release[\s\S]*No changes defined yet/); assert.doesNotMatch(steps[3], /You act/); assert.doesNotMatch(path_, /Zero/);
-  assert.match(boardHtml(b), /Hoy[\s\S]*2 cosas esperan por ti, en el recuadro de arriba[\s\S]*Da el visto bueno para empezarlo/); assert.match(boardHtml(b), /Camino hasta la entrega/);
-  assert.match(en(boardHtml(base({ waiting: [{ kind: 'answer', text: 'answer: Q', ref: 'q', since: null }], milestones: [ms('m', 'M', 'building', 0, 0), ms('n', 'N', 'refining', 0, 0)] }))), /Today[\s\S]*1 thing waits for you, in the box above/);   // the singular reads right
+  assert.match(boardHtml(b), /Hoy[\s\S]*1 cambio espera por ti, en el recuadro de arriba[\s\S]*Da el visto bueno para empezarlo/); assert.match(boardHtml(b), /Camino hasta la entrega/);
+  assert.match(en(boardHtml(base({ waiting: [{ kind: 'answer', text: 'answer: Q', ref: 'q', since: null }], milestones: [ms('m', 'M', 'building', 0, 0), ms('n', 'N', 'refining', 0, 0)] }))), /Today[\s\S]*Something is waiting for you, in the box above/);   // the singular reads right
   assert.match(en(boardHtml(base({ waiting: [], milestones: [ms('m', 'M', 'building', 0, 0), ms('n', 'N', 'refining', 0, 0)] }))), /Today[\s\S]*Nothing from you for now/);
   assert.doesNotMatch(en(boardHtml(base())), /Path to the release/);   // no milestone, no path
   assert.doesNotMatch(en(boardHtml(base({ milestones: [ms('m', 'M', 'building', 0, 0)] }))), /Path to the release/);   // one milestone ahead: nothing to add (R248)
@@ -61,14 +62,14 @@ test('my own test is only in the group waiting for me: what I try for each chang
   const b = base({ milestones: [ms('m', 'First', 'building', 1, 3)], slices: [row('a', 'Save books', 'delivered', { milestone: 'm', howto: how }), row('b', 'Export', 'building', { milestone: 'm' }), row('c', 'Sort', 'accepted', { milestone: 'm', howto: how }), row('z', 'Gone', 'abandoned', { milestone: 'm' }),
     row('y', 'Define me', 'refining', { milestone: 'm' }), row('p', 'Piece', 'delivered', { change: 'b', milestone: 'm', howto: [{ criterion: 'AC1', steps: 'Press Export', expect: 'A file' }] })] });
   const raw = boardHtml(b); const html = en(raw);
-  const own = [...html.matchAll(/<div class="own">(.*?)<\/ul><\/div>/g)].map(x => x[1]);
-  assert.equal(own.length, 1);   // only the group waiting for me (Export's only piece is delivered, so it is mine too); none in agent, to define or done
-  assert.match(own[0], /Save books[\s\S]*How to try it \(1\)[\s\S]*Open the list &lt;script&gt;x&lt;\/script&gt; <i>See: See 3 books/); assert.match(own[0], /Export[\s\S]*Press Export/);
-  assert.ok(!own[0].includes('Sort') && !own[0].includes('Gone') && !own[0].includes('Define me'));
-  assert.doesNotMatch(html, /Done: you accepted it|Not tried yet|tried and accepted/); assert.match(es(raw), /Tu prueba/); assert.match(es(raw), /Cómo probarlo \(1\)/);
+  const card = t => (html.match(new RegExp(`<li class="item[^"]*"><b>${t}</b>.*?(?=<li class="item|</ul>)`)) || [''])[0];
+  assert.equal((html.match(/How to try it \(/g) || []).length, 2);   // only the changes waiting for me carry theirs, inside their card (Export's only piece is delivered, so it is mine too)
+  assert.match(card('Save books'), /How to try it \(1\)[\s\S]*Open the list &lt;script&gt;x&lt;\/script&gt; <i>See: See 3 books/); assert.match(html, /<b>Export<\/b>[\s\S]*?How to try it \(1\)[\s\S]*?Press Export/);
+  for (const t of ['Sort', 'Gone', 'Define me']) assert.doesNotMatch(card(t), /How to try it/);
+  assert.doesNotMatch(html, /Done: you accepted it|Not tried yet|tried and accepted|Your test/); assert.match(es(raw), /Cómo probarlo \(1\)/);
   assert.doesNotMatch(raw, /<script>x/);
   const none = en(boardHtml(base({ milestones: [ms('m', 'First', 'building', 0, 1)], slices: [row('b', 'Export', 'building', { milestone: 'm' })] })));
-  assert.doesNotMatch(none, /class="own"/);   // nothing waits for me: no block of mine
+  assert.doesNotMatch(none, /How to try it/);   // nothing waits for me: no way to try is shown
 });
 
 test('on a real project the page is rewritten in well under a second, with the new parts built from the records', () => {
@@ -78,13 +79,13 @@ test('on a real project the page is rewritten in well under a second, with the n
   const a = startSlice({ repo: d, title: 'Export the list', name: 'export-csv', request: 'r', milestone: 'mvp', ...goal, now });
   for (const t of ['A', 'B', 'C']) addRequest(d, t, 'prd', { now });
   setRequest(d, 'RQ1', { to: 'export-csv' }, { now }); setPriority(d, 'RQ1', 'must', {}, { now }); setPriority(d, 'RQ2', 'could', {}, { now });
-  for (const to of ['ready', 'building']) moveSlice(d, 'mvp', to, { now });
-  for (const to of ['ready', 'building', 'delivered']) moveSlice(d, a.id, to, { now });
+  withWays(d, 'mvp'); for (const to of ['ready', 'building']) moveSlice(d, 'mvp', to, { now });
+  withWays(d, a.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, a.id, to, { now });
   howtoSet(d, a.id, 'AC1', { steps: 'Open it', expect: 'See it', now });
   fs.mkdirSync(path.join(d, '.buddy'), { recursive: true }); fs.writeFileSync(path.join(d, '.buddy', 'board.html'), 'x');
   const t0 = process.hrtime.bigint(); assert.equal(refreshBoardPage(d), true); const ms_ = Number(process.hrtime.bigint() - t0) / 1e6;
   assert.ok(ms_ < 1000, `rewriting took ${ms_} ms`);
   const t = text(fs.readFileSync(path.join(d, '.buddy', 'board.html'), 'utf8'));
   assert.doesNotMatch(t, /Path to the release|In numbers/);   // one milestone ahead: no path (R248)
-  assert.match(t, /Waiting for you \(2\)[\s\S]*try and accept: Export the list/); assert.match(t, /Your test[\s\S]*Open it See: See it/);
+  assert.match(t, /Waiting for you \(1\)[\s\S]*First release: 1 change to try and accept/); assert.match(t, /Export the list[\s\S]*How to try it \(1\)[\s\S]*Open it See: See it/);   // the count, then the change once with its way to try
 });

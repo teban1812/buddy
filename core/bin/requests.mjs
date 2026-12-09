@@ -20,7 +20,7 @@
 import { listSlices, listMilestones } from '../src/slicestore.mjs';
 import { refreshIndex } from '../src/index.mjs';
 import { recordApproval } from '../src/proc.mjs';
-import { REQUESTS, addRequest, setRequest, removeRequest, listRequests, destinationText, requestTotals, requestTotalsText, setPriority, confirmPriorities, priorityWhyText, priorityOrigin, dependRequest, undependRequest, confirmRequest, confirmDependencies, confirmedDependenciesText, requestOrder, itemText, priorityText, dependsText } from '../src/requests.mjs';
+import { REQUESTS, addRequest, setRequest, removeRequest, listRequests, destinationText, requestTotals, requestTotalsText, setPriority, confirmPriorities, priorityWhyText, priorityOrigin, dependRequest, undependRequest, confirmRequest, confirmDependencies, confirmedDependenciesText, requestOrder, requestJson, itemText, priorityText, dependsText } from '../src/requests.mjs';
 
 const argv = process.argv.slice(2); const pos = []; const o = { on: [] }; const bool = new Set(['json', 'open', 'assumed', 'proposed', 'priorities', 'dependencies']);
 for (let i = 0; i < argv.length; i++) {
@@ -67,9 +67,9 @@ try {
     out({ order: r.order.map(x => x.id), warnings: r.warnings, cycles: r.cycles }, !r.order.length ? '(nothing to build: no request that is not excluded or deferred)'
       : [...r.order.map((x, i) => `${i + 1}. ${line(x)}`), ...(r.warnings.length ? ['', `Warnings (${r.warnings.length})`, ...r.warnings.map(w => `  - ${w}`)] : [])].join('\n'));
   } else if (cmd === 'list') {
-    const all = listRequests(repo); const items = (o.open ? all.items.filter(x => !x.destination) : all.items).map(x => (x.priority ? { ...x, priority_origin: priorityOrigin(x) } : x));
+    const all = listRequests(repo); const items = o.open ? all.items.filter(x => !x.destination) : all.items;
     const t = requestTotals(all.items, new Map([...listMilestones(repo), ...listSlices(repo)].map(s => [s.data.id, s.data.status])));
-    out(items, !all.exists ? '(no map of what was asked yet: buddy requests add "<text>" --source "<where>")'
+    out(items.map(requestJson), !all.exists ? '(no map of what was asked yet: buddy requests add "<text>" --source "<where>")'
       : [...items.map(line), ...(t ? [...(items.length ? [''] : []), requestTotalsText(t)] : [])].join('\n'));
   } else { console.error('usage: requests.mjs add "<text>" --source "<where>" | set <RQ id> --to|--excluded|--deferred|--waiting <...> | priority <RQ id> must|should|could|none [--from-prd "<citation>" | --proposed --why "<reason>" | --why "<reason>"] | why <RQ id> | depend <RQ id> --on <RQ id>... [--assumed] | undepend <RQ id> --on <RQ id>... | confirm <RQ id> | confirm --priorities | confirm --dependencies | order [--json] | list [--open] [--json] | remove <RQ id>'); process.exit(2); }
 } catch (e) { console.error(`refused: ${e.message}`); process.exit(1); }

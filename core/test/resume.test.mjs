@@ -18,7 +18,7 @@ function cut() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-')); G(d, 'init', '-q', '-b', 'feat/list'); fs.mkdirSync(path.join(d, 'docs')); fs.writeFileSync(path.join(d, 'a.txt'), '1\n'); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
   const clock = () => new Date(Date.UTC(2026, 9, 31, 9, 0, 0)); const s = startSlice({ repo: d, title: 'Reading list', request: 'The reader keeps a list', criteria: ['Shows saved books'], excludes: ['Nothing beyond the criteria above'], branch: 'feat/list', now: clock });
   stepAddTo(d, s.id, 'Storage', { now: clock }); stepAddTo(d, s.id, 'Screen', { now: clock });
-  for (const to of ['ready', 'building']) moveSlice(d, s.id, to, { now: clock });
+  withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to, { now: clock });
   stepSetIn(d, s.id, '1', true, { now: clock });          // the questions below come up mid-build
   const b = createBatch({ slice: s.id, questions: [
     { situation: 'Order of the list?', options: [{ label: 'Newest first', cost: 'none' }, { label: 'Oldest first', cost: 'none' }] },
@@ -49,7 +49,7 @@ test('with every step done the brief points at the checkpoint; blocked says to w
 });
 test('a slice with no steps asks for the plan first', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-')); fs.mkdirSync(path.join(d, 'docs')); G(d, 'init', '-q'); const s = startSlice({ repo: d, title: 'T', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'] });
-  for (const to of ['ready', 'building']) moveSlice(d, s.id, to); assert.match(briefText(resumeBrief(d, s.id, NOW)), /No steps written yet/);
+  withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to); assert.match(briefText(resumeBrief(d, s.id, NOW)), /No steps written yet/);
 });
 test('in flight: building, rework and blocked slices only', () => {
   const { d, id } = cut(); const t = startSlice({ repo: d, title: 'Other', request: 'r' });
@@ -74,11 +74,12 @@ test('--handover writes the brief to .buddy/handover/ and prints its path (R134)
   assert.equal(fs.readFileSync(file, 'utf8'), briefText(resumeBrief(d, id, NOW)));
 });
 import { assumeAdd, assumeSet } from '../src/slicestore.mjs';
+import { withWays } from './_ready.helper.mjs';
 test('the brief carries the assumptions the owner confirmed before building, and only those (R136)', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-')); G(d, 'init', '-q', '-b', 'main'); fs.mkdirSync(path.join(d, 'docs')); fs.writeFileSync(path.join(d, 'a.txt'), '1\n'); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
   const s = startSlice({ repo: d, title: 'Reading list', request: 'A list', criteria: ['Shows saved books'], excludes: ['Nothing beyond the criteria above'] });
   assumeAdd(d, s.id, 'A book belongs to one reader', 'sharing needs a new data model'); assumeAdd(d, s.id, 'English only', 'translations are a new change'); assumeSet(d, s.id, 'A1', 'confirmed', { by: 'owner' });
-  for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
+  withWays(d, s.id); for (const to of ['ready', 'building']) moveSlice(d, s.id, to);
   const b = resumeBrief(d, s.id, NOW); assert.deepEqual(b.assumptions, [{ id: 'A1', text: 'A book belongs to one reader' }]);
   assert.match(briefText(b), /Assumptions the Product Owner confirmed before building \(build on them; do not ask again\):\n  A1  A book belongs to one reader/); assert.doesNotMatch(briefText(b), /English only/);
 });

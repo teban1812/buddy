@@ -74,6 +74,11 @@ for (const language of ['en', 'es'] as const) {
     on('prompt.fill', (_: unknown, e: { text: string }) => { filled = e.text; return { isFilled: true } })
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     await $.command.run({ command: 'buddy-panel', args: '' })
+    // count-milestone-changes-in-panel-fold: the group's two changes and the one under it count one each, so five things wait and the list folds; it is
+    // unfolded once (it stays so across mounts) to see every line.
+    const first = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await first.press({ key: 'fold' })
+    await first.unmount()
 
     for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
       const ui = await $.ui.mount({ ...PANE, surface })
@@ -109,16 +114,16 @@ test('the milestone bar is one glyph per cell, coloured by group in the page\'s 
   await $.command.run({ command: 'buddy-panel', args: '' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const cells = (await ui.findAll({ type: 'Text', text: /^█+$/ })).map(t => [t.props.color, t.text.length])
+    const cells = (await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('m-')).map(t => [t.props.color, t.text.length])
     expect(cells).toEqual([['success', 5], ['warning', 2], ['suggestion', 2], ['inactive', 1]])
-    expect((await ui.find({ type: 'Text', text: /^█{10} 7 done · 3 your turn · 2 in progress · 2 to define, of 14$/ }))?.text).toBeDefined()   // one line, one glyph; a change's tasks keep their own bar (X1)   // one line, one glyph; a change's tasks keep their own bar (X1)
+    expect((await ui.find({ type: 'Text', text: /^█{10} 7 done · 3 your turn · 2 in progress · 2 to define, of 14$/ }))?.text).toBeDefined()
     await ui.unmount()
   }
   board = { ...BOARD, milestones: [{ id: 'v0-5-0', title: 'Version 0.5.0', status: 'building', changes: { accepted: 7, total: 14 } }] }
   await $.command.run({ command: 'buddy-panel', args: '' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /^█{10} 7 done · 7 to define, of 14$/ }))?.text).toBeDefined()
-  expect((await ui.findAll({ type: 'Text', text: /^█+$/ })).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
+  expect((await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('m-')).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
   await ui.unmount()
 })
 
@@ -231,6 +236,7 @@ test('each Ask button is keyed by its change, not its place, and the time says "
   engine(on, () => done(0, JSON.stringify({ ...BOARD, view: lines })), 'es')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'fold' })   // four things wait: the list is folded until it is opened
   for (const key of ['ask-answer-q9', 'ask-accept-drop-a-voided-step', 'ask-accept-live-board', 'ask-answer-q1']) expect(await ui.find({ type: 'Button', key })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'ask-0' })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /^Actualizado \d/ }))?.text).toBeDefined()
@@ -243,7 +249,8 @@ test('each Ask button has a short label that names its change', async ($, on) =>
   engine(on, () => done(0, JSON.stringify(BOARD)))
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
-  const asks = (await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('ask-'))
+  await ui.press({ key: 'fold' })   // the group's changes count one each: five things wait, folded until opened
+  const asks =(await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('ask-'))
   expect(asks.length).toBeGreaterThan(0)
   for (const b of asks) expect(String(b.props.label).length).toBeLessThanOrEqual(30)
   expect(asks.find(b => b.key === 'ask-accept-live-board')?.props.label).toBe('Try and accept: live-board')
@@ -266,6 +273,7 @@ for (const language of ['en', 'es'] as const) {
     engine(on, () => done(0, JSON.stringify({ ...BOARD, view: KINDS })), language)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.press({ key: 'fold' })   // seven things wait: the list is folded until it is opened
     const labels = (await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('ask-')).map(b => String(b.props.label))
     expect(labels.length).toBe(KINDS.length)
     for (const act of ACTS[language]) expect(labels.some(x => x.startsWith(`${act}`))).toBe(true)
@@ -274,3 +282,152 @@ for (const language of ['en', 'es'] as const) {
     await ui.unmount()
   })
 }
+
+test('the panel shows the project name at the top when the board provides it', async ($, on) => {
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, project: 'my-project' })))
+  await $.session.start({ cwd: '/tmp/my-project', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^my-project$/ }))?.text).toBe('my-project')
+  await ui.unmount()
+})
+
+test('the step bar uses the uniform █ glyph and sections render as Project -> Milestone -> Waiting for you -> Now -> Next', async ($, on) => {
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, project: 'my-project' })))
+  await $.session.start({ cwd: '/tmp/my-project', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const stepCells = (await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('s-')).map(t => [t.key, t.props.color, t.props.dimColor, t.text.length])
+  expect(stepCells).toEqual([['s-done', 'success', undefined, 3], ['s-rest', undefined, true, 7]])
+  expect((await ui.find({ type: 'Text', text: /^█{10} 1 of 4 tasks done$/ }))?.text).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /[●○]/ })).toBeUndefined()
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const idx = (re: RegExp) => texts.findIndex(t => re.test(t))
+  expect(idx(/^my-project$/)).toBeGreaterThanOrEqual(0)
+  expect(idx(/^my-project$/)).toBeLessThan(idx(/^Milestone Version 0\.5\.0$/))
+  expect(idx(/^Milestone Version 0\.5\.0$/)).toBeLessThan(idx(/^Waiting for you$/))
+  expect(idx(/^Waiting for you$/)).toBeLessThan(idx(/^Now$/))
+  expect(idx(/^Now$/)).toBeLessThan(idx(/^Next$/))
+  await ui.unmount()
+})
+
+// fold-waiting-list-in-panel: more than three things waiting fold behind one line that says how many and of which kind; one click unfolds them, grouped
+// by kind with their buttons; three or fewer show as before; the list stays as the owner left it until something new waits.
+const LONG = [
+  { kind: 'accept', text: 'try and accept: Save books [save-books]', ref: 'save-books', since: null },
+  { kind: 'answer', text: 'answer: Which database? [q1]', ref: 'q1', since: null },
+  { kind: 'accept', text: 'try and accept: Export CSV [export-csv]', ref: 'export-csv', since: null },
+  { kind: 'step', text: 's1.md, the record of the step s1, waits for your approval: read it whole and approve it with buddy context approve s1.md --by owner', ref: 's1.md', since: null },
+  { kind: 'accept', text: 'accept the milestone: Version 2 [v2]', ref: 'v2', since: null },
+]
+const FOLDED = {
+  en: { line: '5 wait for you: 3 to accept, 1 question, 1 approval', open: 'Show all', close: 'Hide', heads: ['To accept (3)', 'Question (1)', 'Approval (1)'] },
+  es: { line: '5 esperan por ti: 3 por aceptar, 1 pregunta, 1 aprobación', open: 'Ver todo', close: 'Ocultar', heads: ['Por aceptar (3)', 'Pregunta (1)', 'Aprobación (1)'] },
+} as const
+const asks = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key?.startsWith('ask-')).map((b: any) => b.key)
+for (const language of ['en', 'es'] as const) {
+  const f = FOLDED[language]
+  test(`more than three things waiting fold behind one line of how many and which kind, and one click unfolds them grouped by kind, in ${language}`, async ($, on) => {
+    engine(on, () => done(0, JSON.stringify({ ...BOARD, view: LONG })), language)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      expect((await ui.find({ type: 'Text', text: new RegExp(`^${f.line}$`) }))?.text).toBeDefined()
+      expect(await asks(ui)).toEqual([])
+      expect(await ui.find({ type: 'Text', text: /Save books/ })).toBeUndefined()
+      expect((await ui.find({ type: 'Button', key: 'fold' }))?.text).toBe(f.open)
+      await ui.press({ key: 'fold' })
+      expect(await asks(ui)).toEqual(['ask-accept-save-books', 'ask-accept-export-csv', 'ask-accept-v2', 'ask-answer-q1', 'ask-step-s1.md'])
+      const texts = (await ui.findAll({ type: 'Text' })).map((t: any) => t.text)
+      const at = (x: string) => texts.findIndex((t: string) => t.includes(x))
+      for (const h of f.heads) expect(at(h)).toBeGreaterThanOrEqual(0)
+      const order = [f.heads[0], 'Save books', 'Export CSV', 'Version 2', f.heads[1], 'Which database', f.heads[2], 's1.md'].map(at)
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+      expect((await ui.find({ type: 'Button', key: 'fold' }))?.text).toBe(f.close)
+      await ui.press({ key: 'fold' })
+      expect(await asks(ui)).toEqual([])
+      await ui.unmount()
+    }
+  })
+}
+
+test("three things or fewer show as before: no folded line, every button in the board's order",async ($, on) => {
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, view: LONG.slice(0, 3) })))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'fold' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /wait for you:|\(\d+\)$/ })).toBeUndefined()
+  expect(await asks(ui)).toEqual(['ask-accept-save-books', 'ask-answer-q1', 'ask-accept-export-csv'])
+  await ui.unmount()
+})
+
+test('the list stays unfolded across refreshes until something new waits, which folds it again', async ($, on) => {
+  const clock = mock.clock(on)
+  let view = LONG
+  on('command.register', () => ({ value: { command: 'buddy-panel' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('process.run', (_: unknown, e: { argv: string[] }) => (e.argv.at(-1) === 'language' ? done(0, '') : done(0, JSON.stringify({ ...BOARD, view }))))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'fold' })
+  expect((await asks(ui)).length).toBe(5)
+  await ui.unmount()
+  view = LONG.slice(1)   // one leaves: nothing new
+  await clock.advance(30_000)
+  ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await asks(ui)).length).toBe(4)
+  await ui.unmount()
+  view = [...LONG.slice(1), { kind: 'answer', text: 'answer: Which host? [q2]', ref: 'q2', since: null }]   // something new waits
+  await clock.advance(30_000)
+  ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await asks(ui)).toEqual([])
+  expect((await ui.find({ type: 'Text', text: /^5 wait for you: 2 to accept, 2 questions, 1 approval$/ }))?.text).toBeDefined()
+  await ui.unmount()
+})
+
+// count-milestone-changes-in-panel-fold (AC1, AC2): each change of a milestone's group counts as one thing, the group's number and each line under it, so
+// a real project's one group of 19 changes folds; folded, the milestone's Review button stays under the summary line and each change's button waits for the unfold.
+const group = (n: number, under: string[] = []) => ({
+  kind: 'accept', ref: 'primera-entrega', since: null,
+  text: `Primera entrega [primera-entrega]: ${n} changes wait for your acceptance (see each and answer: buddy milestone review primera-entrega)`,
+  under: under.map(r => ({ kind: 'accept', text: `try and accept: ${r} [${r}] (1 departure from the prototype to decide)`, ref: r, since: null })),
+})
+for (const language of ['en', 'es'] as const) {
+  test(`one milestone group of 19 changes folds, with only its Review the milestone button under the summary, in ${language}`, async ($, on) => {
+    engine(on, () => done(0, JSON.stringify({ ...BOARD, view: [group(19)] })), language)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      expect((await ui.find({ type: 'Text', text: language === 'en' ? /^19 wait for you: 19 to accept$/ : /^19 esperan por ti: 19 por aceptar$/ }))?.text).toBeDefined()
+      expect(await asks(ui)).toEqual(['ask-accept-primera-entrega'])
+      expect((await ui.find({ type: 'Button', key: 'ask-accept-primera-entrega' }))?.text).toBe(language === 'en' ? 'Review the milestone' : 'Revisar el hito')
+      expect(await ui.find({ type: 'Text', text: /Primera entrega/ })).toBeUndefined()
+      await ui.unmount()
+    }
+  })
+}
+
+test('a group\'s lines under it count one each; folded, only the Review the milestone button shows, unfolded every change has its button', async ($, on) => {
+  let filled = ''
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, view: [group(19, ['a1', 'a2']), LONG[1]] })))
+  on('prompt.fill', (_: unknown, e: { text: string }) => { filled = e.text; return { isFilled: true } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^22 wait for you: 21 to accept, 1 question$/ }))?.text).toBeDefined()
+  expect(await asks(ui)).toEqual(['ask-accept-primera-entrega'])
+  await ui.press({ key: 'ask-accept-primera-entrega' })
+  expect(filled).toBe('I want to review the changes of the milestone [primera-entrega]')
+  await ui.press({ key: 'fold' })
+  expect(await asks(ui)).toEqual(['ask-accept-primera-entrega', 'ask-accept-a1', 'ask-accept-a2', 'ask-answer-q1'])
+  expect((await ui.find({ type: 'Text', text: /^To accept \(21\)$/ }))?.text).toBeDefined()
+  await ui.unmount()
+})
+
+test('a group of two changes and one more thing is three: the panel shows them as before', async ($, on) => {
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, view: [group(2), LONG[1]] })))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'fold' })).toBeUndefined()
+  expect(await asks(ui)).toEqual(['ask-accept-primera-entrega', 'ask-answer-q1'])
+  await ui.unmount()
+})

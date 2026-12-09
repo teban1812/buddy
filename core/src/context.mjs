@@ -14,6 +14,28 @@ export function riskLines(statements, data) {
   return statements.filter(s => name ? s.section.toLowerCase() === name : RISK_SECTION.test(s.section));
 }
 
+// The quality goals UAT measures (read-prd-with-quality-list, R297): the lines of the section the header names (quality_section, for a context
+// in another language, as risk_section) or 'Quality goals'.
+export const QUALITY_SECTION = 'Quality goals';
+export function qualityLines(statements, data) {
+  const name = String(data?.quality_section ?? QUALITY_SECTION).trim().toLowerCase();
+  return statements.filter(s => s.section.toLowerCase() === name);
+}
+
+// The standard (English) name of each section of the context. The header may name any of them in the project's own language with
+// `<key>_section: <heading>` (risk_section, quality_section, users_section, purpose_section...); a context whose header names none
+// is read by these headings. Everything that looks a section up by its standard name goes through sectionHeading.
+export const SECTION_NAMES = { purpose: 'Purpose and outcomes', users: 'Users', constraints: 'Constraints', setting: 'Setting', success: 'What success looks like',
+  non_goals: 'What we are not doing', risk: 'Risk appetite', who_decides: 'Who decides what', unknowns: 'Unknowns', quality: 'Quality goals' };
+const sameName = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+// The heading this context uses for the section whose standard name is `standard`: what its header names (`head` is the header's text
+// or its parsed data), or the standard name itself. A name that is no section's standard name comes back as it was.
+export function sectionHeading(head, standard) {
+  const key = Object.keys(SECTION_NAMES).find(k => sameName(SECTION_NAMES[k], standard)); if (!key) return standard;
+  const named = typeof head === 'string' ? new RegExp(`^${key}_section:[ \\t]*(.+?)[ \\t]*$`, 'm').exec(head)?.[1].replace(/^["']|["']$/g, '') : head?.[`${key}_section`];
+  return String(named ?? '').trim() || standard;
+}
+
 // Returns [{ section, text, origin, date, line }]; origin is null for an untagged bullet.
 export function contextStatements(body) {
   const out = []; let section = '';
@@ -156,8 +178,10 @@ export function addStatement(text, { section, statement, assumed = false, date =
   const words = String(statement ?? '').replace(/\s+/g, ' ').trim();
   if (!words) throw new Error('the statement is empty: say it with --text "<the words>"');
   if (ORIGIN_TAG.test(words)) throw new Error('the statement already ends with an origin tag; give only the words');
-  const names = contextSections(body);
-  const name = names.find(n => norm(n) === norm(section ?? ''));
+  const names = contextSections(body), asked = sectionHeading(head, section ?? '');   // the section by the heading the header names for it, or as it was asked
+  const name = names.find(n => norm(n) === norm(asked)) ?? names.find(n => norm(n) === norm(section ?? ''));
+  const quality = sectionHeading(head, QUALITY_SECTION);
+  if (!name && norm(quality) === norm(asked)) return addStatement(head + body.replace(/\n*$/, `\n\n## ${quality}\n`), { section, statement, assumed, date });   // the quality goals' section is created with its first goal
   if (!name) throw new Error(`no section "${section ?? ''}" in the context; the sections are: ${names.join(', ') || '(none)'}`);
   const lines = body.split('\n');
   const idx = lines.findIndex(l => (/^#{2,3}\s+(.*)$/.exec(l)?.[1].trim()) === name);
@@ -198,8 +222,9 @@ export function draftContext(spec, { title = 'Business context', existing = null
   let lines = body.split('\n');
   for (const [, name] of SECTIONS) {
     const items = newItems[name]; if (!items.length) continue;
-    const idx = lines.findIndex(l => new RegExp(`^##\\s+${name.replace(/[()]/g, '\\$&')}\\s*$`, 'i').test(l));
-    if (idx < 0) { while (lines.length && lines[lines.length - 1] === '') lines.pop(); lines.push('', `## ${name}`, ...items, ''); continue; }
+    const heading = sectionHeading(head, name);   // the heading the context's header names for it, in its language
+    const idx = lines.findIndex(l => new RegExp(`^##\\s+${heading.replace(/[()]/g, '\\$&')}\\s*$`, 'i').test(l));
+    if (idx < 0) { while (lines.length && lines[lines.length - 1] === '') lines.pop(); lines.push('', `## ${heading}`, ...items, ''); continue; }
     let end = idx + 1; while (end < lines.length && !/^#{1,3}\s/.test(lines[end])) end++;
     let ins = end; while (ins > idx + 1 && lines[ins - 1].trim() === '') ins--;
     lines.splice(ins, 0, ...items);
@@ -218,4 +243,12 @@ export function intakePrompt({ notes, facts = '', existing = '' }) {
 
 export function parseIntake(reply) {
   const m = /\{[\s\S]*\}/.exec(reply); if (!m) throw new Error('no JSON object in the intake reply'); return JSON.parse(m[0]);
+}
+
+// The language the project's documentation is kept in (the context's line about it, in any language): the first language the first line that speaks of the documentation names; English when there is none.
+export function docLanguage(repo) {
+  let text = ''; try { text = fs.readFileSync(path.join(repo, 'docs', 'context.md'), 'utf8'); } catch { return 'en'; }
+  for (const l of text.split('\n')) { if (!/documentaci[oó]n|documentation/i.test(l)) continue;
+    const m = /(español|spanish|castellano|inglés|ingles|english)/i.exec(l); if (m) return /^(es|sp|ca)/i.test(m[1]) ? 'es' : 'en'; }
+  return 'en';
 }

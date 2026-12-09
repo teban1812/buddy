@@ -10,6 +10,7 @@ import { draftOf, writeReading } from './_reading.helper.mjs';
 import { draftManifest, confirmManifest, MANIFEST } from '../src/prototype.mjs';
 import { resumeBrief, briefText } from '../src/resume.mjs';
 import { verify } from '../src/verify.mjs';
+import { toReady, withWays } from './_ready.helper.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const HTML = `<section id="list"><h1>Reading list</h1><a href="#add">Add one</a></section><section id="add"><h2>Add a book</h2><a href="#list">Back</a></section><section id="stats"><h1>Stats</h1><a href="#list">Back</a></section>`;
@@ -18,17 +19,17 @@ function setup({ to = 'building' } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-')); fs.mkdirSync(path.join(d, 'docs/inputs/prototype'), { recursive: true }); fs.writeFileSync(path.join(d, 'docs/inputs/prototype/index.html'), HTML);
   writeReading(d, HTML); fs.writeFileSync(path.join(d, MANIFEST), confirmManifest(draftManifest(draftOf(HTML), { date: '2026-11-01' }), { all: true, date: '2026-11-01' }).text);
   const s = startSlice({ repo: d, title: 'List and add books', request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'] }); screensAdd(d, s.id, ['list', 'add']); stepAddTo(d, s.id, 'Build');
-  for (const st of ['ready', 'building', 'delivered', 'rework'].slice(0, ['ready', 'building', 'delivered', 'rework'].indexOf(to) + 1)) moveSlice(d, s.id, st);
+  withWays(d, s.id); for (const st of ['ready', 'building', 'delivered', 'rework'].slice(0, ['ready', 'building', 'delivered', 'rework'].indexOf(to) + 1)) moveSlice(d, s.id, st);
   return { d, id: s.id };
 }
-const V = { screen: 'list', prototype: 'has no way to sort', built: 'sorts the list by title', why: 'a long list is hard to scan', kind: 'improvement' };
+const V = { screen: 'list', prototype: 'has no way to sort', built: 'sorts the list by title', why: 'a long list is hard to scan', kind: 'improvement', ifOtherwise: 'the list stays in the order it was added' };
 const canon = d => verify([path.join(d, 'docs')], { canonical: true }).problems;
 
 test('Dev declares a departure: ids follow, the default kind is the cautious one, and the record stays canonical', () => {
   const { d, id } = setup(); const a = divergenceAdd(d, id, V); assert.equal(a.ref, 'V1');
   const b = divergenceAdd(d, id, { screen: 'add', prototype: 'saves with one button', built: 'asks to confirm first', why: 'a wrong tap lost a book' }); assert.equal(b.ref, 'V2');
   const dv = readSlice(d, id).data.divergences; assert.deepEqual(dv.map(x => [x.id, x.screen, x.kind, x.status]), [['V1', 'list', 'improvement', 'declared'], ['V2', 'add', 'divergence', 'declared']]);
-  assert.deepEqual(dv[0], { id: 'V1', screen: 'list', kind: 'improvement', prototype: 'has no way to sort', built: 'sorts the list by title', why: 'a long list is hard to scan', status: 'declared' });
+  assert.deepEqual(dv[0], { id: 'V1', screen: 'list', kind: 'improvement', prototype: 'has no way to sort', built: 'sorts the list by title', why: 'a long list is hard to scan', if_otherwise: 'the list stays in the order it was added', status: 'declared' });
   assert.deepEqual(canon(d), []);
 });
 test('refusals leave nothing behind: not building, no screens, a screen not covered, a bad kind, empty or multi-line text', () => {
@@ -39,7 +40,7 @@ test('refusals leave nothing behind: not building, no screens, a screen not cove
   assert.throws(() => divergenceAdd(d, id, { ...V, why: '' }), /one line, not empty/); assert.throws(() => divergenceAdd(d, id, { ...V, built: 'two\nlines' }), /one line, not empty/);
   assert.equal(readSlice(d, id).data.divergences, undefined);
   const none = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-')); fs.mkdirSync(path.join(none, 'docs'), { recursive: true });
-  const s2 = startSlice({ repo: none, title: 'No screens here', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'] }); stepAddTo(none, s2.id, 's'); moveSlice(none, s2.id, 'ready'); moveSlice(none, s2.id, 'building');
+  const s2 = startSlice({ repo: none, title: 'No screens here', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'] }); stepAddTo(none, s2.id, 's'); toReady(none, s2.id); moveSlice(none, s2.id, 'building');
   assert.throws(() => divergenceAdd(none, s2.id, V), /covers no prototype screen, so there is nothing to depart from/);
 });
 test('Dev withdraws a departure it has undone; an unknown one says which exist; the last one removed leaves no empty list', () => {
@@ -61,7 +62,7 @@ test('a resumed Dev sees the departures it already declared', () => {
 });
 test('the CLI: divergence add and remove, with what is missing named', () => {
   const { d, id } = setup(); const run = (...a) => spawnSync(process.execPath, [BIN, 'slice', 'divergence', ...a, '--repo', d], { encoding: 'utf8' });
-  const r = run('add', id, '--screen', 'list', '--prototype', 'has no sort', '--built', 'sorts by title', '--why', 'long lists', '--kind', 'improvement'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, new RegExp(`declared V1 \\(improvement\\) on list of ${id}`));
+  const r = run('add', id, '--screen', 'list', '--prototype', 'has no sort', '--built', 'sorts by title', '--why', 'long lists', '--kind', 'improvement', '--if-otherwise', 'the list stays as it was'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, new RegExp(`declared V1 \\(improvement\\) on list of ${id}`));
   const miss = run('add', id, '--screen', 'list'); assert.equal(miss.status, 2); assert.match(miss.stderr, /missing --prototype/);
   assert.match(run('remove', id, 'V1').stdout, /withdrew V1/); const bad = run('remove', id, 'V1'); assert.equal(bad.status, 1); assert.match(bad.stderr, /refused: no departure V1; there is none/); assert.equal(run('wat', id).status, 2);
 });

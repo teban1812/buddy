@@ -17,10 +17,10 @@ function fixture() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-')); execSync('git init -q', { cwd: d }); let min = 0;
   const now = () => new Date(Date.UTC(2026, 9, 31, 8, min++, 30));
   const m = startMilestone({ repo: d, title: 'First release', request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], now });
-  for (const to of ['ready', 'building']) moveSlice(d, m.id, to, { now });                            // the owner's go-ahead (R147)
+  withWays(d, m.id); for (const to of ['ready', 'building']) moveSlice(d, m.id, to, { now });                            // the owner's go-ahead (R147)
   const ch = startSlice({ repo: d, title: 'Reading list', request: 'Keep the books I want to read', criteria: ['The list shows every book I saved'], milestone: m.id, now });
   const a = startSlice({ repo: d, title: 'Save books', request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id, now });
-  stepAddTo(d, a.id, 'Storage', { now }); stepAddTo(d, a.id, 'Screen', { now }); for (const to of ['ready', 'building']) moveSlice(d, a.id, to, { now }); stepSetIn(d, a.id, '1', true, { now });
+  stepAddTo(d, a.id, 'Storage', { now }); stepAddTo(d, a.id, 'Screen', { now }); withWays(d, a.id); for (const to of ['ready', 'building']) moveSlice(d, a.id, to, { now }); stepSetIn(d, a.id, '1', true, { now });
   const dir = path.join(path.dirname(readSlice(d, ch.id).file), 'evidence'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'evidence-2026-10-31T090000Z-run.json'), JSON.stringify({ when: '2026-10-31T09:00:00Z', slice: a.id, reasons: ['validate failed'], checks: { validate: 'failed' }, code_hash: 'abc' }));
   fs.writeFileSync(path.join(dir, 'evidence-2026-10-31T100000Z-run.json'), JSON.stringify({ when: '2026-10-31T10:00:00Z', slice: a.id, reasons: [], checks: { validate: 'passed' } }));
@@ -145,6 +145,7 @@ test('the checkpoint\'s summary beside its evidence is what the index reads; old
 
 // shorten-evidence-file-names (R212): a new file has a short name with no run or piece in it; the ones written before keep theirs, and every reader takes both.
 import { evidenceName, latestEvidence, latestEvidenceFile } from '../src/evidence.mjs';
+import { withWays } from './_ready.helper.mjs';
 test('every reader of evidence finds a file under its short name for its piece, beside the ones written before under their old names', () => {
   const { d, ch, a } = fixture(); const dir = path.join(path.dirname(readSlice(d, ch.id).file), 'evidence'); const when = '2026-10-31T11:00:00.000Z';
   const name = evidenceName(when, a.id, 'r3'); assert.match(name, /^evidence-2026-10-31T110000Z-[0-9a-f]{8}\.json$/);

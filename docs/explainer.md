@@ -1,12 +1,18 @@
-# Buddy, explained for a Product Owner
+# Buddy, explained
 
 *The Product Owner's companion. You bring the judgement; Buddy handles the rest.*
 
 Buddy is a plugin for [Claude Code](https://claude.com/claude-code) and [Antigravity](https://antigravity.google) that helps you build and maintain software that delivers real value to your business, without waste. He asks you first about what only you know, lets automated checks and an independent reviewer verify the work, and brings you only the decisions that are yours to make.
 
-He never loses track of what you ask for: every request ends up built, explicitly excluded or openly deferred. You spend your time only on what needs you, without wondering whether the work is moving or whether it is the right work.
+He never loses track of what you ask for: every request ends up built, explicitly excluded or openly deferred. Everything he knows lives in plain markdown and git — never locked inside the plugin.
 
-This page is for someone who is not (only) a developer. To install him, go to the [README](../README.md); for the details of every step, the [developer's guide](guide/README.md).
+This page explains how Buddy works across the **three acts of iterative development** and how he compares to Scrum. To install him, go to the [README](../README.md); for the step-by-step developer guide, see [`docs/guide/`](guide/README.md); to build a library for your organisation, see the [library guide](../core/LIBRARY-GUIDE.md).
+
+## Who Buddy is for
+
+- **Independent developers (solo devs acting as their own PO):** start from an empty folder or join an **existing repository** without rewriting your code. Buddy stops agents from overbuilding or skipping tests, keeps small fixes lightweight in **vibe mode**, and works identically in Claude Code and Antigravity.
+- **Product Owners:** talk in business words, never code jargon. Go from an idea to a tested prototype in [discovery](guide/discovery.md), track every request, review honest evidence, and run [client UAT and sign-off](guide/review-and-uat.md) — Buddy never accepts or signs for you.
+- **Organisations with normative and compliance requirements:** put your standards, **normative document index** (clauses linked at their version), **security checklists**, **pre-test security steps**, **Definitions of Ready and Done**, **quality goals**, synthetic data rules and personal-data scans in a private git **library**. Push **evergreen library updates** with baselines so new `must` rules bind new code without breaking legacy code, with full git/markdown auditability and zero vendor lock-in.
 
 ## What a question from Buddy looks like
 
@@ -39,17 +45,27 @@ AI agents build fast. The hard part is getting them to build the right thing. Be
 
 ## Built to adapt: the library
 
-Buddy does not impose a way of building. The stack, the security standard, the questions, the checklists and how much ceremony is needed all come from a **library**, a git repository of each organisation, or of each team within it. Whatever an organisation puts in its library weighs only on its own process, never on Buddy or anyone else.
+Buddy does not impose a way of building. The stack, the security standard, the normative clauses, the Definitions of Ready and Done, the quality goals, the questions, the checklists and how much ceremony is needed all come from a **library**, a git repository of each organisation, or of each team within it. Whatever an organisation puts in its library weighs only on its own process, never on Buddy or anyone else.
 
 ```mermaid
 flowchart TB
   B["<b>Buddy</b><br/>fixed rules, the same for all:<br/>no request gets lost · the evidence is honest ·<br/>never accepts or signs off for you ·<br/>the goal is locked once ready ·<br/>asks about the costly, flags the cheap"]
-  B --> D["<b>Default library</b><br/>.NET and React, general standards,<br/>for any project"]
-  B --> O["<b>An organisation's library</b><br/>its security standard, its checklists,<br/>its base application"]
+  B --> D["<b>Default library</b><br/>.NET + React, Cloudflare Pages + D1,<br/>general standards, themes &amp; design rules"]
+  B --> O["<b>An organisation's library</b><br/>its security standard, normative index,<br/>checklists, DoR/DoD &amp; base application"]
   B --> G["<b>A group's library</b><br/>quick prototypes, little ceremony,<br/>other profiles"]
 ```
 
-Each one fills the same slots: questions, steps, standards, checklists. The same Buddy serves a business unit working under a strict standard and another that prototypes quickly. To write one, see the [library guide](../core/LIBRARY-GUIDE.md).
+Each one fills the same slots: questions, steps, standards, normative indexes, Definitions of Ready and Done, quality goals, saved prompts and themes. When the library publishes a new version, Buddy announces what changed and `buddy library update` applies it with baselines so new `must` rules bind only new code. To write one, see the [library guide](../core/LIBRARY-GUIDE.md).
+
+## Three acts, at two levels
+
+Buddy accompanies the **three acts of iterative software delivery** — and enters each act at both the **project level** (once at birth and across releases) and the **iteration level** (each milestone and change):
+
+| Act | Project level | Iteration level (milestone & change) |
+| :-- | :-- | :-- |
+| **Act 1 · Discovery & Specification** | Start from an idea ([discovery](guide/discovery.md): research, interviews, brief, flows, wireframes, audited & tested prototype), hand over a PRD or prototype, or **explore an existing repository** without overwriting existing code. Confirm business context, risk appetite and **quality goals** (`docs/context.md`). | Refine each change with testable criteria, positive and negative **key examples**, data sources and a concrete **way to try** written before anything is built. Weigh against the **Definition of Ready**, ask one round of costly questions, announce assumptions and lock the goal once ready. |
+| **Act 2 · Development** | Adopt a **library** (standards, base application, prerequisites, checklists, normative clauses) and pull **evergreen library updates** later with baselines (`.semgrep-baseline`, personal-data allowlist) so new `must` rules bind new code while untouched legacy code stays aspirational. | **Dev** builds slice by slice inside your standards, writes a test for each key example, ticks steps and commits. The **checkpoint** runs tests, diff scan for cheating, acceptance guard, secret and personal-data scans, and a **read-only independent reviewer** checking the **Definition of Done**. Small fixes stay light in **vibe mode** (`buddy settle`). |
+| **Act 3 · Verification & Testing** | Run the full suite (`buddy suite`), review any documented standard departures (ADRs), release on your own terms (Buddy never merges or deploys), and **archive accepted milestones** once in production so effort metrics measure what comes next apart. | Run the [milestone review](guide/review-and-uat.md): compare built screens beside the prototype and fix defects before you see them, walk the owner's demonstration, run the **pre-test QA and security check** (including library pre-test steps), generate a **UAT test plan and printable read-only client guides**, gather results, retest fixes and record **client sign-off**. |
 
 ## If you come from Scrum
 
@@ -57,22 +73,24 @@ Buddy calls you by your role, Product Owner, and keeps the shape of the Scrum cy
 
 | Scrum | In Buddy |
 | :-- | :-- |
-| Product Owner | **You.** You decide what gets built, answer the costly questions and accept the work. |
+| Product Owner | **You.** You decide what gets built, answer the costly questions, triage findings and accept the work. |
 | Scrum Master | **Buddy, partly:** he facilitates, protects the process and never decides for you. |
-| Development team | **Dev**, who builds, and an independent reviewer who did not write the code. |
+| Development team | **Dev**, who builds, and a **read-only independent reviewer** who did not write the code. |
+| Product discovery | **Discovery (Act 1):** research with sources, interviews, a confirmed brief, flows, wireframes, a usability audit and a prototype tested with real users — feeding straight into the backlog. |
 | Product backlog | **The map of requests:** each one with its destination, MoSCoW priority and dependencies. |
-| Backlog item | **A change,** with acceptance criteria and what it leaves out. |
+| Backlog item | **A change,** with acceptance criteria, key examples, exclusions and a concrete way to try each criterion written before building. |
+| Definition of Ready | **Library Definition of Ready:** Buddy weighs each change against your library's rules before making it ready (any business departure is recorded as an ADR). |
 | Increment | **A milestone:** something valuable that works on its own. It closes when its changes are accepted, not on a date. |
-| Sprint planning | **The milestone card:** what Buddy will build, his open questions and his assumptions. Work starts only after you have seen it and given the go-ahead. |
-| Definition of Done | The change's criteria met, a green checkpoint, and the full suite passing on the current code. |
-| Sprint review | **The milestone review:** a complete script for trying every criterion, and your acceptance of each change. |
+| Sprint planning | **The milestone card:** what Buddy will build, his open questions, data sources and assumptions. Work starts only after you have seen it and given the go-ahead. |
+| Definition of Done | Criteria met, a test for each key example, a green checkpoint (automated checks + independent reviewer checking the library's **Definition of Done**), and the full suite passing on the current code. |
+| Sprint review | **The milestone review (Act 3):** built screens checked beside the prototype, owner demonstration script with confirmed quality goals, **pre-test QA and security check**, and **client UAT** (plan, printable guides, results, retest and client sign-off on the accept card). |
 | Retrospective | `buddy feedback`: whatever slowed you down on a real project reaches Buddy's maintainers. |
-| Metrics | `buddy minutes`: how many times each change asked you something and how long work waited for you. |
-| Daily | Not needed: `board` and `digest` show where everything stands whenever you check. |
+| Metrics | `buddy minutes` and the live board: how many times you were asked, how long work waited for you and the work mix — with archived production milestones measured apart. |
+| Daily | Not needed: the live board, side panel and `digest` show where everything stands whenever you check. |
 
 ## How the work is split
 
-Four sizes of work, and only two of them need you. A PRD becomes one or more milestones. Each milestone has its changes, which are built in pieces and steps. You discuss and accept milestones and changes; pieces and steps are left to Buddy and Dev unless something goes off track.
+Four sizes of work, and only two of them need you. A PRD or discovery brief becomes one or more milestones. Each milestone has its changes, which are built in pieces and steps. You discuss and accept milestones and changes; pieces and steps are left to Buddy and Dev unless something goes off track.
 
 ```mermaid
 flowchart TB
@@ -88,29 +106,31 @@ flowchart TB
 
 Everything inside runs without needing you as long as it stays clean.
 
-## The whole journey
+## The whole journey, in three acts
 
-From an empty folder to an accepted milestone. Each phase says what you tell Buddy and what he does.
+From an empty folder — or an existing repository — to an accepted, signed-off milestone.
 
-1. **Install Buddy** in the project folder, once per project (see the [README](../README.md#a-first-start)). Your project loses nothing if you later remove or update him: what he knows lives in its markdown files and in git, not in the plugin.
-2. **Say hello** and what you want: *"I want to build an inventory of the company's applications."* The session already is Buddy; he replies in your language.
-3. **The project starts out healthy.** He shows the library's profiles and where the repository will live, and creates the project with its template, standards and CI. If the folder already has a project, he does not copy anything over your code: he only adds his own files.
-4. **Hand over what you have**, now or at any time: a PRD in `docs/inputs/`, an HTML prototype in `docs/inputs/prototype/`. He reads them, never changes them. If they change halfway, he brings in what changed without inflating the change already underway.
-5. **Only an idea?** He offers to [discover the product](guide/discovery.md) with you: research with a source for every finding, interviews, a brief you confirm line by line, the flows, wireframes and a prototype tested with real people.
-6. **Confirm the business.** He drafts the business context from your PRD: who it is for, what would be expensive to get wrong, what would be cheap. Every line stays *assumed* until you confirm it; the risk lines are confirmed before anything is built.
-7. **Confirm the prototype, line by line.** It is the clearest way to say what you want. Buddy summarises each screen and flow, a program checks that his evidence really is in the prototype, a usability audit runs, and you confirm. It becomes your experience contract.
-8. **Review the map of requests.** Every PRD requirement and every screen becomes a request with a destination: covered by a change, excluded, deferred or waiting on an answer. Nothing is forgotten, and what has no destination shows up on the board.
-9. **Decide the milestone and answer the costly questions.** He proposes two or three ways to split the work into deliveries of value, each with what the business gets and what it costs. Then he opens the changes of the first milestone, with criteria (vague ones come back as a testable proposal) and exclusions, and asks **one round of questions**, only about what is expensive to change later: the data model, money, security, public contracts, running costs. He also lists what he will assume (five at most) so you can correct it early.
-10. **Buddy builds; you can walk away.** He hands each change to Dev, who builds it to the standards and the prototype screens it covers. Before doing anything on his own he tells you what, why, and that typing "stop" halts him. Every reply ends with one line saying what he needs from you: 🔴 blocked, 🟡 your input, 🟢 nothing.
-11. **The checkpoint checks every piece** (below). Anything clean needs nothing from you.
-12. **Review the milestone and accept, change by change.** Accepting never holds up the work: delivered changes wait for you while Buddy moves on. At the end you get a review script: what was promised and delivered, the order to try things in, and for each change how to try it and what the checks found. You accept a change, send it back with what you saw, or log what you noticed as a new request.
-13. **Integrate.** The branch reaches main through a pull request, and deployment is your call too. Buddy never merges on his own.
+### Act 1 · Discovery & Specification
 
-Along the way, whenever you like:
+1. **Install Buddy and start healthy** (see the [README](../README.md#a-first-start)). Tell him what you want in your language. For a new project, he checks your machine's prerequisites, shows the library's profiles and creates the project with its template, standards and CI. **Joining an existing repository?** He explores your stack, tests and CI first without overwriting anything, records when the rules arrived, and applies new `must` rules only to new code.
+2. **Bring what you have — or discover from an idea.** Hand over a PRD or HTML prototype in `docs/inputs/` (he reads them and never changes them, and flags implicit formulas, unfrozen historical values or TBDs). With only an idea, he offers [discovery](guide/discovery.md): research with sources, interviews, a line-by-line brief, flows, wireframes in a chosen theme, a usability audit and a prototype tested with real users.
+3. **Confirm context, quality goals and prototype.** Confirm who the software serves, what is costly vs cheap to get wrong (risk appetite) and up to five measurable **quality goals** (`docs/context.md`). If you have a prototype, Buddy summarizes every screen and flow, a program verifies the evidence against the HTML, a usability audit runs, and you confirm it line by line as your experience contract.
+4. **Plan the milestone and lock the goal.** Every requirement becomes a request in the map with a destination. Buddy opens the milestone's changes with testable criteria, positive/negative key examples where needed, data sources and a **way to try** each criterion; weighs each change against the **Definition of Ready**; asks **one round of costly questions** and announces his assumptions. Once you give the go-ahead, the goal is fixed.
 
-- **See how it is going.** *"How are we doing?"* gives you the board: what waits for you, what is being built now, what comes next. It is also a page that refreshes itself in your browser, in Spanish or English, on a phone or a wide screen, light or dark. The optional panel beside the conversation shows the same in short, with a button for each thing waiting for you.
-- **Fix small things without ceremony.** Not everything is a change. For a typo, a dependency bump or a screen tweak, just ask: Buddy codes it with you in the same conversation (*vibe mode*), the standards still apply, and `buddy settle` runs the tests afterwards. If it turns out to change something specified, he says so and proposes a change.
-- **Tell him what slowed you down.** He logs it as one line for Buddy's maintainers.
+### Act 2 · Development
+
+5. **Dev builds; you can walk away.** Buddy hands each slice to Dev, who builds inside your standards, writes a test for each key example, ticks steps and commits. Every reply ends with one line showing whether Buddy needs you: 🔴 blocked, 🟡 your input, 🟢 nothing.
+6. **The checkpoint checks every slice** (below). Clean slices need nothing from you; delivered changes wait for you while Buddy moves on to the next one.
+7. **Keep small things small and libraries evergreen.** Typos, dependency bumps and quick tweaks happen directly in **vibe mode** (`buddy settle` verifies them afterwards). When your organisation's library publishes a new version, Buddy announces what changed and `buddy library update` applies it with baselines.
+
+### Act 3 · Verification & Testing
+
+8. **Milestone review and owner demonstration.** Buddy runs the full suite (`buddy suite`), opens each built screen beside its prototype to catch and fix evident defects before you see them, and gives you the full demonstration script (including your quality goals). You try each change and accept it, send it back to rework, or log a new request.
+9. **Pre-test QA and security check.** After your demonstration — or whenever you prepare a handoff to a test environment before a milestone closes — Buddy runs `qa-audit` and the security check (project scan, security checklist record, code review and any library pre-test steps), triages findings with you into rework, new requests or accepted known issues, and gives a plain readiness report. Buddy never deploys or blocks passage to test.
+10. **Client UAT, retest and sign-off.** When a client will test, Buddy drafts `uat-plan.md` grouped by the work the user does (never slice IDs) and, once confirmed, writes one printable, read-only HTML guide per tester in their own language with realistic invented data. You bring back results in conversation, triage failures into rework (retested and recorded) or known issues, and record the client's approval by name and date (never asking for a signature). The milestone's accept card shows that sign-off record — or notes plainly that client testing is missing without blocking acceptance. See [Review, QA and client UAT](guide/review-and-uat.md).
+11. **Integrate and archive.** Merging and deployment are always your call. Once a release is in production, archive its accepted milestones (`buddy milestone archive`) so your board and metrics track the next release separately.
+
+Along the way, ask *"How are we doing?"* for the live self-refreshing browser board or use the optional side panel in Claude Code or Antigravity App.
 
 ## The checkpoint: no one grades their own work
 
@@ -119,7 +139,7 @@ Each piece is judged on its own commits. The reviewer gets exactly what Dev got,
 ```mermaid
 flowchart LR
   Dev --> A["Automated checks<br/>tests · diff scan · acceptance guard"]
-  A -- green --> R["Independent reviewer<br/>read-only, another model"]
+  A -- green --> R["Independent reviewer<br/>read-only, another session"]
   A -- red --> Dev
   R -- satisfied --> X["Delivered<br/>only exceptions reach you"]
   R -- findings --> Dev
@@ -130,11 +150,11 @@ flowchart LR
 | **Project tests** | The same command CI runs. It is stopped if it hangs. |
 | **Diff scan** | Deleted or skipped tests, weakened assertions, silenced checks, protected files touched. |
 | **Acceptance guard** | No commit of the piece changed the state or the acceptance of a record. |
-| **Independent reviewer** | A read-only agent that gets the criteria, the exclusions, the standards, the context and the screens. It examines every existing test the change edited and marks each decision nobody specified as costly or not; only you can downgrade a costly one. |
+| **Independent reviewer** | A read-only agent that gets the criteria, key examples, exclusions, standards, Definition of Done, context and screens. It checks every edited existing test, reports any key example without a test, and marks each unspecified decision as costly or not; only you can downgrade a costly one. |
 | **Prototype deviations** | What Dev reported as different from the screens; you rule on each one when you accept. |
-| **Full suite** | Before you accept, the whole suite passes on the current code. One run covers every acceptance for two days. |
+| **Full suite** | Before closing a milestone, the whole suite passes on the current code. One run covers acceptance for two days. |
 
-Each line of evidence says *passed*, *failed*, *not run* or *not applicable*, and anything that did not run is never shown as passed. After three unresolved rounds on one piece, you decide. Before every commit, a plugin hook checks the message and scans for secrets.
+Each line of evidence says *passed*, *failed*, *not run* or *not applicable*, and anything that did not run is never shown as passed. After three unresolved rounds on one piece, you decide. Before every commit, a plugin hook checks the message and scans for secrets (and default templates scan for personal data before commit and in CI).
 
 ## What sets Buddy apart
 
@@ -149,11 +169,11 @@ Each line of evidence says *passed*, *failed*, *not run* or *not applicable*, an
 
 ## What he is made of
 
-A plugin, a library and your project. Whatever lives in the plugin updates with it; whatever arrives when the project is created becomes the project's own.
+A plugin, a library and your project. Whatever lives in the plugin updates with it; whatever arrives when the project is created becomes the project's own (and evergreen library files can be updated later with `buddy library update`).
 
-- **The plugin** (updates): Buddy, the one conversation you have; Dev, the subagent that builds each piece; the program that keeps the records and never allows an invalid state; the checkpoint; the commit hook; vibe mode; discovery and the milestone review; and the optional panels (one for Claude Code, one for Antigravity App).
-- **The library** (copied at creation): general standards, profile standards (.NET 10, React 19), templates (`empty` and `dotnet-react`, with CI, Semgrep and gitleaks), design rules and themes. A company can have its own, with the same structure.
-- **Your project:** `docs/context.md` (the business, confirmed by you), `docs/inputs/` (PRD, prototype), `docs/standards/`, and `docs/buddy/` (the map of requests, one folder per milestone, the backlog), plus a `CLAUDE.md` and an `AGENTS.md` that point to Buddy, for Claude Code and Antigravity.
+- **The plugin** (updates): Buddy, the one conversation you have; Dev, the subagent that builds each piece; the program that keeps the records and never allows an invalid state; the checkpoint; the commit hook; vibe mode; discovery, explore and the milestone review (QA/security + UAT); and the optional panels (one for Claude Code, one for Antigravity App).
+- **The library** (copied at creation, with evergreen updates): general and profile standards, normative document index, Definitions of Ready and Done, default quality goals, machine prerequisites, templates (`empty`, `dotnet-react`, `cloudflare-own-sign-in` and `cloudflare-better-auth`, with CI, Semgrep, gitleaks, seeded synthetic data and personal-data scanning), design rules, themes and saved prompts. A company can have its own private library with the same structure.
+- **Your project:** `docs/context.md` (business, risk appetite, quality goals), `docs/inputs/` (PRD, prototype), `docs/discovery/`, `docs/standards/`, `docs/buddy/` (map of requests, milestones, backlog), `docs/review/` (known issues, UAT plan, printable tester guides, results, sign-off), `docs/decisions/` (MADR 4 ADRs), plus `CLAUDE.md` and `AGENTS.md`.
 
 ## Tested on a real project
 
@@ -165,15 +185,8 @@ Version 0.3.0 was tested by running a real business project through Buddy: an in
 
 ## Where Buddy stands today
 
-The current version is **0.5.0**, tested on real projects, on Windows, macOS and Linux. Buddy is small on purpose: he does not add steps or commands for their own sake, and an automated test stops him from growing past his size budget. Every release is in the [changelog](../CHANGELOG.md). In short:
-
-- **0.5.0:** discovery from before the PRD exists (research, interviews, brief, flows, wireframes, tested prototype); colour themes and design rules; a usability audit of every prototype; a live board and a panel beside the conversation; **Antigravity support** (CLI, App and IDE), with Dev and the reviewer working in the tool you talk to him in; milestone reviews that compare built screens with the prototype and fix defects before you see them.
-- **0.4.0:** library questions and profile-specific steps before the first change; normative documents linked at their version; saved prompts for an organisation's controls; decision records (MADR 4); on-demand quality and usability audits.
-- **0.3.0:** the prototype as a contract; MoSCoW priorities and dependencies; assumptions announced before building; honest evidence; the board; a card for each milestone and a review at its end.
-- **0.2.0:** project creation from a library; milestones and changes with criteria and exclusions; the read-only reviewer; the commit hook and vibe mode.
-
-**Later:** Buddy will also carry the testing done by people (the test plan, acceptance tests with business users and one view of what was tested before a release), so that he accompanies the three big stages: specification, development and testing.
+The current version is **0.6.0**, tested on real projects, on Windows, macOS and Linux — now accompanying all **three acts**: Discovery & Specification, Development, and Verification & Testing. Buddy stays small on purpose: an automated test stops him from growing past his size budget. For the full release history and what each version brings, see [CHANGELOG.md](../CHANGELOG.md), the single source of release notes.
 
 ## Start today
 
-Install Buddy in the project folder, tell him what you want to build and hand over whatever you have: a PRD, a prototype or just an idea. In minutes you have a healthy project and the questions that matter; after that, the work moves while you do something else. [See how to install him.](../README.md#a-first-start)
+Install Buddy in your project folder (new or existing), tell him what you want to build and hand over whatever you have: a PRD, a prototype, an existing codebase or just an idea. In minutes you have a healthy project and the questions that matter; after that, the work moves while you do something else. [See how to install him.](../README.md#a-first-start)

@@ -56,14 +56,14 @@ test('a second slice on the same code reuses the first one\'s green validate, na
   const { summaryFileOf, evidenceSummary } = await import('../src/evidence.mjs');   // the summary beside it, written in the same step (R148)
   assert.deepEqual(JSON.parse(fs.readFileSync(summaryFileOf(first.evidenceFile), 'utf8')), evidenceSummary(JSON.parse(fs.readFileSync(first.evidenceFile, 'utf8'))));
   const two = startSlice({ repo: d, title: 'Do another thing', request: 'r', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] }); stepAddTo(d, two.id, 'Do it');
-  for (const to of ['ready', 'building']) moveSlice(d, two.id, to); stepSetIn(d, two.id, '1', true);
+  withWays(d, two.id); for (const to of ['ready', 'building']) moveSlice(d, two.id, to); stepSetIn(d, two.id, '1', true);
   const second = run(d, two.id, { review: rv, id: 'two' }); const from = path.relative(d, first.evidenceFile).split(path.sep).join('/');
   assert.equal(runs(d), 1, 'validate did not run again'); assert.equal(asked, 2, 'its own reviewer was asked');
   assert.deepEqual(second.evidence.validate_reused, { from, when: first.evidence.when, slice: id, environment: currentEnvironment() }); assert.equal(second.evidence.review_reused, undefined);
   assert.equal(second.evidence.tests, 'full'); assert.equal(second.evidence.checks.validate, 'passed'); assert.ok(second.evidence.scan, 'its own scan ran');
   assert.ok(second.text.includes(`validate: reused from ${from} (${first.evidence.when}, a check of ${id}): the code and tests are the same`), second.text);
   const three = startSlice({ repo: d, title: 'Change the code', request: 'r', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] });
-  for (const to of ['ready', 'building']) moveSlice(d, three.id, to); fs.writeFileSync(path.join(d, 'thing.js'), 'export const x = 3;\n');   // the code changed: it runs
+  withWays(d, three.id); for (const to of ['ready', 'building']) moveSlice(d, three.id, to); fs.writeFileSync(path.join(d, 'thing.js'), 'export const x = 3;\n');   // the code changed: it runs
   const third = run(d, three.id, { review: rv, id: 'three' }); assert.equal(runs(d), 2); assert.equal(third.evidence.validate_reused, undefined);
 });
 test('a narrower run does not cover a full need; a full run without a change does; a red one never (AC2)', () => {
@@ -72,7 +72,7 @@ test('a narrower run does not cover a full need; a full run without a change doe
   put('a', { validate_exit: 0, tests: 'scoped:thing' }); put('bb', { validate_exit: 1, tests: 'full' });
   const first = run(d, id, { id: 'first' }); assert.equal(runs(d), 1, 'a scoped or a red run is not reused'); assert.equal(first.evidence.validate_reused, undefined);
   const two = startSlice({ repo: d, title: 'Do another thing', request: 'r', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] });
-  for (const to of ['ready', 'building']) moveSlice(d, two.id, to);
+  withWays(d, two.id); for (const to of ['ready', 'building']) moveSlice(d, two.id, to);
   fs.rmSync(path.join(path.dirname(first.evidenceFile)), { recursive: true }); put('ccc', { validate_exit: 0, validate_tail: 'ok' });   // a run without a change, before R148: full
   const second = run(d, two.id, { id: 'two' }); assert.equal(runs(d), 1); assert.deepEqual(second.evidence.validate_reused, { from: '.buddy/evidence-ccc.json', when: whens.ccc, slice: null, environment: currentEnvironment() });
 });
@@ -99,7 +99,7 @@ test('the evidence writes each file\'s blob as blob:<id>, and acceptance reads i
 });
 test('a change elsewhere in the repository after the checkpoint does not block acceptance; a change to one of the slice\'s own files does', () => {
   const { d, id } = setup(); run(d, id); commitAll(d, `feat: the thing\n\nSlice: ${id}`);
-  const b = startSlice({ repo: d, title: 'Later thing', request: 'Built after', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] }); moveSlice(d, b.id, 'ready'); moveSlice(d, b.id, 'building');
+  const b = startSlice({ repo: d, title: 'Later thing', request: 'Built after', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] }); toReady(d, b.id); moveSlice(d, b.id, 'building');
   fs.writeFileSync(path.join(d, 'later.js'), 'export const l = 1;\n'); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', version: '2.0.0', scripts: { validate: 'node -e "0"' } }));
   commitAll(d, `feat: later\n\nSlice: ${b.id}`);                                                                     // the next change of the milestone, built before the owner came back
   assert.throws(() => moveSlice(d, id, 'accepted', { by: 'owner' }), /the whole test suite has not passed on the code as it is now \(it has not run on this code\): run it once with buddy suite/);   // the code elsewhere changed: the suite must be green on it (R173)
@@ -112,7 +112,7 @@ test('a change elsewhere in the repository after the checkpoint does not block a
 // R144: acceptance reads the slice's files as of its own last commits, so the next change's work on the same files never blocks it.
 test('another slice\'s commit or uncommitted edit to the same file does not block acceptance; the slice\'s own later commit does', () => {
   const { d, id } = setup(); run(d, id); commitAll(d, `feat: the thing\n\nSlice: ${id}`);
-  const b = startSlice({ repo: d, title: 'Next thing', request: 'Built while the owner is away', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] }); moveSlice(d, b.id, 'ready'); moveSlice(d, b.id, 'building');
+  const b = startSlice({ repo: d, title: 'Next thing', request: 'Built while the owner is away', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] }); toReady(d, b.id); moveSlice(d, b.id, 'building');
   fs.writeFileSync(path.join(d, 'thing.js'), 'export const x = 2;\n'); commitAll(d, `feat: next\n\nSlice: ${b.id}`);                 // the next change commits on the same file
   fs.writeFileSync(path.join(d, 'thing.test.js'), "import assert from 'node:assert';\nassert.equal(3, 3);\n");                     // and goes on, uncommitted, on both
   fs.writeFileSync(path.join(d, 'thing.js'), 'export const x = 4;\n');
@@ -136,7 +136,7 @@ test('a change in pieces covers the union of its pieces\' files: accepted when t
     fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node -e "0"' } })); fs.mkdirSync(path.join(d, 'docs')); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
     const ch = startSlice({ repo: d, title: 'Reading list', request: 'r', criteria: ['Works'], excludes: ['Sharing'] });
     const ids = ['Save books', 'Remove a book'].map(t => startSlice({ repo: d, title: t, request: 'Do it', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], inChange: ch.id }).id);
-    for (const [i, id] of ids.entries()) { moveSlice(d, id, 'ready'); moveSlice(d, id, 'building'); fs.writeFileSync(path.join(d, `p${i}.test.js`), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); run(d, id, { id: `p${i}` }); commitAll(d, `feat: piece ${i}\n\nSlice: ${id}`); }
+    for (const [i, id] of ids.entries()) { toReady(d, id); moveSlice(d, id, 'building'); fs.writeFileSync(path.join(d, `p${i}.test.js`), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); run(d, id, { id: `p${i}` }); commitAll(d, `feat: piece ${i}\n\nSlice: ${id}`); }
     return { d, ch, ids };
   };
   const ok = mk(); assert.equal(readSlice(ok.d, ok.ch.id).data.status, 'delivered'); fs.writeFileSync(path.join(ok.d, 'unrelated.js'), 'export const u = 1;\n');
@@ -178,6 +178,7 @@ test('an approved checkpoint never shows a check as failed; a failed check never
 
 import { acceptCard, assumeAdd, assumeSet, reclassifyDecision } from '../src/slicestore.mjs';
 import { pieceExceptions, latestEvidence, withReclassified, unspecifiedOf } from '../src/evidence.mjs';
+import { toReady, withWays } from './_ready.helper.mjs';
 const said = list => () => ({ ...clean(), unspecified_decisions: list });
 test('a costly decision nobody specified is a reason in the owner\'s terms; a cheap one is not, and waits on the accept card (R114, R136)', () => {
   const { d, id } = setup();

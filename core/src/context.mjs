@@ -246,6 +246,13 @@ export function parseIntake(reply) {
 }
 
 // The language the project's documentation is kept in (the context's line about it, in any language): the first language the first line that speaks of the documentation names; English when there is none.
+// How many delivered changes may wait to be tried before Buddy stops starting his own (try-while-buddy-builds, A2): 5, or the number on the line of the
+// business context that says it (`buddy context add --section Constraints --text "At most 3 delivered changes wait to be tried"`), one setting per project.
+export function untriedLimit(repo) {
+  let text = ''; try { text = fs.readFileSync(path.join(repo, 'docs', 'context.md'), 'utf8'); } catch { return 5; }
+  for (const l of text.split('\n')) { const m = /(to be tried|por probar|sin probar)/i.test(l) && /\b(\d+)\b/.exec(l); if (m && Number(m[1]) > 0) return Number(m[1]); }
+  return 5;
+}
 export function docLanguage(repo) {
   let text = ''; try { text = fs.readFileSync(path.join(repo, 'docs', 'context.md'), 'utf8'); } catch { return 'en'; }
   for (const l of text.split('\n')) { if (!/documentaci[oó]n|documentation/i.test(l)) continue;

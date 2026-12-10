@@ -120,18 +120,19 @@ test('plurals read right in both languages: 1 and 2 of what is counted (m1)', ()
   const one = base({ milestones: [ms('m', 'M', 'building', 0, 1)], slices: [row('a', 'A', 'delivered', { milestone: 'm' })], waiting: [] });
   const two = base({ milestones: [ms('m', 'M', 'building', 0, 2)], slices: [row('a', 'A', 'delivered', { milestone: 'm' }), row('b', 'B', 'delivered', { milestone: 'm' })] });
   assert.match(en(boardHtml(one)), /try and accept 1 change\./); assert.match(es(boardHtml(one)), /prueba y acepta 1 cambio\./); assert.match(en(boardHtml(two)), /try and accept 2 changes\./); assert.match(es(boardHtml(two)), /prueba y acepta 2 cambios\./);
-  const loose = n => en(boardHtml(base({ milestones: [ms('m', 'M', 'building', 0, 0)], slices: Array.from({ length: n }, (_, i) => row('l' + i, 'L' + i, 'refining')) })));
-  assert.match(loose(1), /<b>1<\/b> change</); assert.match(loose(2), /<b>2<\/b> changes</); assert.match(loose(0), /<b>0<\/b> changes</); assert.doesNotMatch(text(boardHtml(two)), /\(s\)|\(es\)|vez\(veces\)|cambio\(s\)/);
+  assert.doesNotMatch(text(boardHtml(two)), /\(s\)|\(es\)|vez\(veces\)|cambio\(s\)/);
   const asked = { minutes: { changes: [], milestones: [{ id: 'm', asked: 1, waited_minutes: 5 }] }, stages: {}, work_mix: { days: 14, total: 0, share: {} }, routes: {}, looked: null };
   assert.match(en(boardHtml(one, asked)), /asked 1 time;/); assert.match(es(boardHtml(one, asked)), /preguntó 1 vez;/);
   assert.match(es(boardHtml(base({ waiting: [{ kind: 'accept', text: 'try and accept: A [a] (1 departure from the prototype to decide; the reviews left 1 note)', ref: 'a', since: null }] }))), /1 desviación del prototipo por decidir; las revisiones dejaron 1 nota/);
   assert.match(es(boardHtml(base({ waiting: [{ kind: 'accept', text: 'try and accept: A [a] (2 departures from the prototype to decide; the reviews left 3 notes)', ref: 'a', since: null }] }))), /2 desviaciones del prototipo por decidir; las revisiones dejaron 3 notas/);
 });
 
-test('the table of milestones has column headers, and each bar has its text (m4)', () => {
-  const raw = boardHtml(base({ milestones: [ms('m', 'First', 'building', 1, 2)], slices: [row('a', 'A', 'accepted', { milestone: 'm' })] })); const html = en(raw);
-  assert.match(html, /<thead><tr><th scope="col">Milestone<\/th><th scope="col">State<\/th><th scope="col">Progress<\/th><th scope="col">Accepted<\/th><\/tr><\/thead>/); assert.match(es(raw), /<th scope="col">Hito<\/th><th scope="col">Estado<\/th><th scope="col">Avance<\/th><th scope="col">Aceptados<\/th>/);
-  assert.match(html, /<span class="seg"><i style="width:50%"><\/i><span class="vh">1 of 2 accepted<\/span><\/span>/);
+test('the table of milestones has column headers, one per stage, and its cells are counts, never a percentage (m4, show-three-stages-from-records AC1)', () => {
+  const raw = boardHtml(base({ milestones: [{ ...ms('m', 'First', 'building', 1, 2), stages: { spec: 1, dev: 0, built: 0, done: 1, total: 2 } }], backlog_stages: { spec: 0, dev: 1, built: 0, done: 0, total: 1 }, slices: [row('a', 'A', 'accepted', { milestone: 'm' })] })); const html = en(raw);
+  assert.match(html, /<thead><tr><th scope="col">Milestone<\/th><th scope="col">State<\/th><th scope="col">In specification<\/th><th scope="col">In development<\/th><th scope="col">Built, not accepted<\/th><th scope="col">In verification or done<\/th><\/tr><\/thead>/);
+  assert.match(es(raw), /<th scope="col">Hito<\/th><th scope="col">Estado<\/th><th scope="col">En especificación<\/th><th scope="col">En desarrollo<\/th><th scope="col">Construidos sin aceptar<\/th><th scope="col">En verificación o hechos<\/th>/);
+  assert.match(html, /<td class="name">First<\/td><td>Being built<\/td><td class="n">1 of 2<\/td><td class="n">0 of 2<\/td><td class="n">0 of 2<\/td><td class="n">1 of 2<\/td><\/tr>\n<tr><td class="name">Changes of no milestone<\/td><td>—<\/td><td class="n">0 of 1<\/td><td class="n">1 of 1<\/td>/);
+  assert.match(es(raw), /<td class="n">1 de 2<\/td>/); assert.doesNotMatch(text(raw), /\d+ ?%/);
 });
 
 test('every text of the page meets 4.5:1 and every part of a bar 3:1, in light and in dark (S2, S3, N3)', () => {
@@ -148,12 +149,12 @@ test('every text of the page meets 4.5:1 and every part of a bar 3:1, in light a
 
 test('an accepted change with no branch to merge says only how it was accepted, never "Nothing yet" (m7)', () => {
   const b = base({ milestones: [ms('m', 'M', 'building', 1, 2)], slices: [row('a', 'A', 'accepted', { milestone: 'm', assurance: 'recorded', merge: { state: 'none', trunk: 'main' } }), row('b', 'B', 'accepted', { milestone: 'm', assurance: 'recorded', merge: { state: 'pending', trunk: 'main' } })] });
-  const html = en(boardHtml(b)); assert.match(html, /accepted, recorded only<\/span>/); assert.match(html, /accepted, recorded only · waiting to merge into main/); assert.doesNotMatch(html, /Nothing yet\.<\/span><\/div>/);
+  const html = en(boardHtml(b)); assert.match(html, /accepted by you<\/span>/); assert.match(html, /accepted by you · waiting to merge into main/); assert.doesNotMatch(html, /Nothing yet\.<\/span><\/div>/);
 });
 
-test('on a narrow screen a milestone\'s name breaks only between words and the bar column gives way to the count', () => {
+test('on a narrow screen a milestone\'s name breaks only between words and the state column gives way to the counts', () => {
   const s = css(boardHtml(base()));
-  assert.match(s, /\.mt \.name\{[^}]*overflow-wrap:normal\}/); assert.match(s, /@media \(max-width:420px\)\{\.mt \.bc,\.mt th:nth-child\(3\)\{display:none\}\}/);
+  assert.match(s, /\.mt \.name\{[^}]*overflow-wrap:normal\}/); assert.match(s, /@media \(max-width:420px\)\{\.mt td:nth-child\(2\),\.mt th:nth-child\(2\)\{display:none\}\}/);
 });
 
 test('the line to merge a branch reads its plural right in both languages', () => {

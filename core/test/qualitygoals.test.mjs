@@ -15,14 +15,19 @@ import { run, tmp, put, g } from './_init.helper.mjs';
 // written in their own section of the business context and measured in UAT.
 const CORE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => fs.readFileSync(path.join(CORE, f), 'utf8');
+// The quality list and the quality goals are written once, in Buddy's reference agents/references/quality.md, which intake, discover, new-project and the
+// milestone review read through `buddy help quality`; their sentences moved there with their text (lighten-what-the-model-reads). A skill is read with the reference it names.
+const QUALITY = 'agents/references/quality.md';
+// The skills reach it through the program (`buddy help quality`), so no file outside the project has to be opened.
+const withQuality = f => { const s = read(f); assert.ok(s.includes('`buddy help quality`'), `${f} names buddy help quality`); return `${s}\n${read(QUALITY)}`; };
 const base = { name: 'Acme', contract: 2, profiles: { web: 'A web app', api: 'An API' } };
 
 test('AC1: the intake and discover skills bring each implicit formula, each value that changes over time and is not frozen, and each mark to be confirmed as a question or an assumption', () => {
   for (const f of ['skills/intake/SKILL.md', 'skills/discover/SKILL.md']) {
-    const s = read(f);
+    const s = withQuality(f);
     for (const w of ['formula', 'changes over time', 'frozen', 'price in force on the day of', 'to be confirmed', 'TBD', 'a question or an assumption']) assert.ok(s.includes(w), `${f} says nothing of "${w}"`);
   }
-  assert.match(read('skills/intake/SKILL.md'), /Before planning anything[\s\S]*formula[\s\S]*Then bring back to the owner/, 'the PRD\'s quality list comes in the first batch, before planning');
+  assert.match(read('skills/intake/SKILL.md'), /Before planning anything[\s\S]*the quality list[\s\S]*first batch[\s\S]*Then bring back to the owner/, 'the PRD\'s quality list comes in the first batch, before planning');
 });
 
 // The goals in the rules' format (R306): a table per set, an id, the goal, its target and how it is measured, a proposal and not a rule.
@@ -60,8 +65,8 @@ test('AC2: a quality goal goes into its own section of the business context, cre
   const c = addStatement(es, { section: 'Objetivos de calidad', statement: 'Personas a la vez: hasta 50', assumed: true });
   assert.match(c.text, /## Objetivos de calidad\n- Personas a la vez: hasta 50 `assumed`/);
   assert.equal(qualityLines(contextStatements(c.text.split('---\n').slice(2).join('---\n')), { quality_section: 'Objetivos de calidad' }).length, 1);
-  assert.ok(read('skills/intake/SKILL.md').includes('five at most') && read('skills/discover/SKILL.md').includes('five at most'));
-  for (const f of ['skills/intake/SKILL.md', 'skills/discover/SKILL.md']) assert.ok(read(f).includes('--section "Quality goals"'), f);
+  assert.ok(withQuality('skills/intake/SKILL.md').includes('five at most') && withQuality('skills/discover/SKILL.md').includes('five at most'));
+  for (const f of ['skills/intake/SKILL.md', 'skills/discover/SKILL.md']) assert.ok(withQuality(f).includes('--section "Quality goals"'), f);
 });
 
 const G = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' });
@@ -79,14 +84,14 @@ test('AC3: the milestone review lists the confirmed quality goals as what is mea
   const t = delivered(ctx);
   assert.match(t, /What is measured before and during UAT, the quality goals of the business context:\n  - People using it at the same time: up to 50\n  - Pages answer in under 2 seconds \(not confirmed by you yet: confirm or correct it before UAT\)\n/);
   assert.doesNotMatch(delivered(CTX), /quality goals/, 'a project with no quality goals gets no such part');
-  const s = read('skills/milestone-review/SKILL.md'); assert.ok(s.includes('quality goals') && s.includes('test plan with the client') && s.includes('UAT'));
+  const s = withQuality('skills/milestone-review/SKILL.md'); assert.ok(s.includes('quality goals') && s.includes('test plan with the client') && s.includes('UAT'));
 });
 
 test('AC5: each quality goal the owner confirms is a line of its own section that cites the id of the library goal it comes from, general or of the profile', () => {
   for (const f of ['skills/intake/SKILL.md', 'skills/discover/SKILL.md']) {
-    const t = read(f); assert.ok(t.includes('docs/standards/general/quality-goals.md'), `${f} reads the general table`); assert.ok(t.includes('(<its id, such as QG-1>)'), `${f} cites the goal's id`);
+    const t = withQuality(f); assert.ok(t.includes('docs/standards/general/quality-goals.md'), `${f} reads the general table`); assert.ok(t.includes('(<its id, such as QG-1>)'), `${f} cites the goal's id`);
   }
-  assert.match(read('skills/intake/SKILL.md'), /plus the chosen profile's `docs\/standards\/<profile>\/quality-goals\.md`, whose goals add to the general ones/);
+  assert.match(read(QUALITY), /plus the chosen profile's `docs\/standards\/<profile>\/quality-goals\.md`, whose goals add to the general ones/);
   assert.ok(read('skills/new-project/SKILL.md').includes('quality-goals.md'));
   const a = addStatement(CTX, { section: 'Quality goals', statement: 'How long its data is kept: 5 years (QG-1)', assumed: true }).text;
   const b = addStatement(a, { section: 'Quality goals', statement: 'People using it at the same time: up to 50 (QG-CF-1)', date: '2026-02-02' }).text;

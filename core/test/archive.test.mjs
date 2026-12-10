@@ -78,7 +78,7 @@ test('the board, its page, the panels, the index and the minutes count only what
   assert.match(t, /ARCHIVED {2}batch 2 · 2026-12-02 · second release · 1 milestone, 1 change: Version 2 \[v2\]/);
   // the page: the overall bar counts v3 only; each batch folded, with its note, date, milestones, their changes and what it cost
   const h = en(boardHtml(b, { minutes: { milestones: [{ id: 'v1', asked: 3, waited_minutes: 90 }, { id: 'v3', asked: 1, waited_minutes: 5 }] } }));
-  assert.match(h, /<b>0%<\/b> <span class="meta">accepted: 0 of 2 changes in the milestones/);
+  assert.match(h, /<td class="name">Version 3<\/td><td>[^\n]*?<\/td><td class="n">1 of 2<\/td><td class="n">1 of 2<\/td>/);   // the table of stages counts v3's changes only
   assert.doesNotMatch(h, /<td class="name">Version 1<\/td>/);
   assert.match(h, /<details class="fold arch"><summary><b>Archived: went to production<\/b> <span class="meta"><time datetime="2026-12-01T12:00:00Z">2026-12-01<\/time> · 1 milestone · 2 changes · you were asked 3 times; it waited for you 1 h 30 min<\/span><\/summary>/);
   assert.match(h, /<details class="fold arch"><summary><b>Archived: second release<\/b>.*?1 change<\/span>/);

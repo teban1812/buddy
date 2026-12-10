@@ -137,7 +137,7 @@ A library without `library.json` still works: its profiles are the folders under
 
 **Where they live.** `standards/general/` holds the rules every profile receives; the name `general` is fixed. `standards/<profile>/` holds one profile's own rules. Either may be missing; a profile without its own standards needs a template.
 
-**Format.** Markdown files, in any subfolders. Buddy's agents read the whole text. A rule works best in a rules table (`| Id | Zone | Rule | Checked by | Prevents |`) that states its zone (`must` is fixed unless the library's departure clause lets someone depart from it, see "Departing from a rule" under the Definitions; `prefer` is the default, `free` is the builder's choice), how it is checked (a program first, then the reviewer) and the problem it prevents. Two phrases in `Checked by` matter when a new `must` rule arrives in a later version of the library: `program` (such as `program: Semgrep (.semgrep/)`) tells Buddy to write a baseline of existing findings so only new code fails the scan, and `fixes what exists` tells Buddy to propose a change to bring older code in line, for the owner to rank. The `lifecycle` line of the front matter says who owns the file after birth: `evergreen`, the library (the project follows its newer versions when its owner decides to move); `birth`, the project. A file without one follows its folder: `standards/general/` is evergreen, `standards/<profile>/` is born with the project.
+**Format.** Markdown files, in any subfolders. Buddy's agents read the whole text. A rule works best in a rules table (`| Id | Zone | Rule | Checked by | Prevents |`) that states its zone (`must` is fixed unless the library's departure clause lets someone depart from it, see "Departing from a rule" under the Definitions; `prefer` is the default, `free` is the builder's choice), how it is checked (a program first, then the reviewer) and the problem it prevents. An optional `Applies when` column, after `Rule`, says when a rule applies, from a list Buddy fixes (a library cannot add its own): `always` (the same as no column), `paths: <glob>, <glob>` (the change touches a file that matches, such as `paths: functions/**`), `kind: feat, fix` (the change's kind), `screens` (it covers a prototype's screens or touches a page, a component or a stylesheet) and `migrations` (it touches a migration or an `.sql` file); several, separated by `;`, apply when any holds, and a word Buddy does not know is warned of and applies always. Buddy hands Dev the `must` rules that apply to what a change touches, picks them again at the check from the files it really touched, and the independent reviewer answers for each one it checks: met, not met, or does not apply and why. `Checked by` routes each rule: a rule that names only a `program` is not asked of the reviewer, one that names the `reviewer` (or nobody) is, and one that names only the `owner` is listed for the Product Owner on the summary he accepts. Two phrases in `Checked by` matter when a new `must` rule arrives in a later version of the library: `program` (such as `program: Semgrep (.semgrep/)`) tells Buddy to write a baseline of existing findings so only new code fails the scan, and `fixes what exists` tells Buddy to propose a change to bring older code in line, for the owner to rank. The `lifecycle` line of the front matter says who owns the file after birth: `evergreen`, the library (the project follows its newer versions when its owner decides to move); `birth`, the project. A file without one follows its folder: `standards/general/` is evergreen, `standards/<profile>/` is born with the project.
 
 **Writing a rule that holds.** What the audits of real projects showed (a real project's QA and usability audits, and the review of an organisation's library and the default library's rules that followed, 2026-11-30):
 - **A rule states the outcome the person gets, not the technique.** "After a change of page, focus moves to `main`" broke links to a section of the page. "Focus lands on what the address names" does not.
@@ -540,9 +540,9 @@ lifecycle: birth
 
 **Where they live.** Among the standards: `standards/general/definition-of-ready.md` and `standards/general/definition-of-done.md` for every project, and `standards/<profile>/definition-of-ready.md` or `standards/<profile>/definition-of-done.md` for one profile. The rows of the chosen profile **add to the general ones**; give them ids of their own (such as `DOD-API-1`) so a finding says which rule it is. Optional: a library without them leaves Buddy's own ready rule and its standards as the only bar.
 
-**Format.** A standards file like any other, with its front matter (`lifecycle: evergreen` when the library keeps them up to date) and the rules' table: an `Id`, the `Zone` (`must` for a rule a change meets unless the departure clause allows a departure), the `Rule`, how it is `Checked by` (a program first, then Buddy or the reviewer) and what it `Prevents`. Write each rule so that someone can say yes or no to it about one change. Say at the top whether a Standards Owner confirmed them.
+**Format.** A standards file like any other, with its front matter (`lifecycle: evergreen` when the library keeps them up to date) and the rules' table: an `Id`, the `Zone` (`must` for a **mandatory** item, met unless the departure clause allows a departure; `prefer` for one that only warns), the `Rule`, its `Scope` (`change` or `milestone`; none is `change`), when it `Applies` (the list of the standards above: `always`, `paths: …`, `kind: …`, `screens`, `migrations`), who has it `Checked by` (`program`, `reviewer` or `owner`, with how: never the builder; in the Definition of Ready also `Buddy`, for an item Buddy can check himself, such as an example with numbers in a criterion, which then never waits for the owner) and what it `Prevents`. Write each item so that someone can say yes or no to it about one change, and keep each list short: Buddy warns when a definition has more than 7 items for one scope. Say at the top whether a Standards Owner confirmed them. An older table without `Scope` and `Applies when` still works: each item is for a change and applies always. An item of the Definition of Done for a `milestone` may say, in an optional `Evidence` column after `Checked by`, what already-existing evidence fills it, from a list Buddy fixes: `suite` (the whole test suite green on the code as it is now, `buddy suite`; met in a project with no suite), `qa` (the QA reports of the milestone's changes) or `uat` (the client's decision in his sign-off, `docs/review/<milestone>/uat-sign-off.md`: met only by its line `Client decision: approved`); an item without one, or with a word Buddy does not read (he warns of it), is filled by the Product Owner's word.
 
-**When Buddy reads them.** In the project, after birth. While a change refines, Buddy weighs it against each rule of the Definition of Ready, as he weighs the standards, and names to the owner each one it does not meet, by its id, before he makes it ready. At the checkpoint the independent reviewer is given the Definition of Done by name and checks each rule; each one not met comes back in its `standards_broken` field (`<file>: DOD-4: why`) and is a finding the owner sees.
+**When Buddy reads them.** In the project, after birth. While a change refines, Buddy weighs it against each item of the Definition of Ready that applies, as he weighs the standards. When it is made ready, an item a `program` checks is Buddy's own ready rule; each other one that applies is named until it is met or the Product Owner departs from it: an item whose `Checked by` says Buddy (and not the owner) Buddy checks and records himself, with what he checked (`buddy move <change> ready --met DOR-3 --checked "<what he checked>"`), and the others wait until the Product Owner confirms them (`buddy move <change> ready --met DOR-3 --by owner`), both kept in the change's record; a mandatory one refuses the move, the rest only warn. Items of a `milestone` scope are weighed when the milestone is made ready. The items of the Definition of Done for a `milestone` that apply become the milestone's **verification**, named in its record when it is planned and shown on its card and the board: each is filled from its evidence (or the owner's word, `buddy milestone verify <milestone> <item> --found "<text>" --where "<text>" --by owner`) with who, when, the result and where; one with no evidence is open, a milestone with one open does not show as done, and a mandatory one still open stops its acceptance unless the owner departs from it. At the hand-over and at the checkpoint the items of the Definition of Done that apply to the change are picked with the `must` rules of the standards: the independent reviewer answers for each one it checks (met, not met, or does not apply and why), a mandatory one not met is a finding the owner sees (the reviewer's `standards_broken`: `<file>: DOD-4: why`), and those only the owner checks are listed on his summary to accept.
 
 **What he copies into the project.** The files themselves, with the standards, under `docs/standards/`. **An organisation adds or adjusts rules without changing Buddy**: add a row, change one or drop one in its library's files and publish a new version; a project moves to it as it moves to any evergreen standard. **Departing from a rule.** Buddy does not fix who may depart from a `must` rule: the library writes its **departure clause** in its standards (the default library does it in `standards/general/standards.md`), saying who may depart and what the departure then needs, such as a review afterwards by the Standards Owner or a report before the change passes to test. Each departure is an ADR that says why and names the rule (`buddy decide ... --departs "docs/standards/general/definition-of-ready.md: DOR-3"`); the board and the digest list the project's departures from `must` rules, each with its ADR. **A library with no clause**: the Product Owner may depart with a recorded ADR. Nothing stops the work.
 
@@ -557,9 +557,9 @@ lifecycle: evergreen
 ---
 # Definition of Ready
 
-| Id | Zone | Rule | Checked by | Prevents |
-| :-- | :-- | :-- | :-- | :-- |
-| DOR-1 | must | A criterion that speaks of money, dates or calculations carries an example with numbers. | Buddy, while the change refines | a total built on a reading nobody confirmed |
+| Id | Zone | Rule | Scope | Applies when | Checked by | Prevents |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| DOR-1 | must | A criterion that speaks of money, dates or calculations carries an example with numbers. | change | always | Buddy, while the change refines | a total built on a reading nobody confirmed |
 ```
 
 <!-- file: standards/general/definition-of-done.md -->
@@ -569,9 +569,9 @@ lifecycle: evergreen
 ---
 # Definition of Done
 
-| Id | Zone | Rule | Checked by | Prevents |
-| :-- | :-- | :-- | :-- | :-- |
-| DOD-1 | must | The documentation the change made stale is up to date in the same change. | reviewer, at the checkpoint | documentation that describes an application that no longer exists |
+| Id | Zone | Rule | Scope | Applies when | Checked by | Prevents |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| DOD-1 | must | The documentation the change made stale is up to date in the same change. | change | always | reviewer, at the checkpoint | documentation that describes an application that no longer exists |
 ```
 
 <!-- file: standards/node-api/definition-of-done.md -->
@@ -581,9 +581,9 @@ lifecycle: evergreen
 ---
 # Definition of Done: Node.js web API
 
-| Id | Zone | Rule | Checked by | Prevents |
-| :-- | :-- | :-- | :-- | :-- |
-| DOD-API-1 | must | Each endpoint the change adds has a test that calls it without a session and is refused. | reviewer, at the checkpoint | an endpoint anyone can call |
+| Id | Zone | Rule | Scope | Applies when | Checked by | Prevents |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| DOD-API-1 | must | Each endpoint the change adds has a test that calls it without a session and is refused. | change | paths: src/routes/** | reviewer, at the checkpoint | an endpoint anyone can call |
 ```
 
 ## What a project receives
@@ -594,7 +594,7 @@ lifecycle: evergreen
 | `templates/<profile>/` | the project's root, renamed, with one host's pipeline |
 | the answers to `questions/` | lines in `docs/context.md` |
 | `standards/general/quality-goals.md`, `standards/<profile>/quality-goals.md` | the same files under `docs/standards/`, with the standards; those goals the owner confirms become lines of `docs/context.md` under "Quality goals" |
-| `standards/general/definition-of-ready.md`, `definition-of-done.md` and the profile's | the same files under `docs/standards/`, with the standards; Buddy weighs a change against the first before it is ready, the reviewer checks the second at each checkpoint |
+| `standards/general/definition-of-ready.md`, `definition-of-done.md` and the profile's | the same files under `docs/standards/`, with the standards; Buddy weighs a change against the first before it is ready, and the items of the second that apply are handed to Dev and answered for at each checkpoint |
 | `standards/<profile>/prerequisites.md` | read before birth (Buddy checks the machine and installs with the owner's yes), then the same file under `docs/standards/<profile>/` |
 | `steps/<step>/` | `docs/steps/<step>/` and the step's record |
 | `normative/index.md` | `docs/standards/normative.md` |

@@ -71,7 +71,9 @@ test('AC1, AC2: Buddy\'s instructions say the library line, read the inputs, ask
   const sec = birth.slice(birth.indexOf('# A new project'));   // its steps, after the front matter
   const at = ['`Library:` line', 'Read whatever the owner handed over', 'general questions', 'Recommend a profile in one line with its reason', '--questions --profile', '--answers <file>'].map(s => sec.indexOf(s));
   assert.ok(at.every(i => i >= 0), JSON.stringify(at)); assert.deepEqual([...at].sort((a, b) => a - b), at);
-  assert.match(sec, /`--library`[^\n]*`buddy library --set`/);
+  // using another library moved with its text into new-project's references/libraries.md, which step 1 names (lighten-what-the-model-reads)
+  assert.match(sec, /references\/libraries\.md/);
+  assert.match(fs.readFileSync(fileURLToPath(new URL('../skills/new-project/references/libraries.md', import.meta.url)), 'utf8'), /`--library`[^\n]*`buddy library --set`/);
 });
 // --- contract 2: a profile's steps, run after the requirements are read (run-profile-steps) ---
 const STEP = '---\nid: prv-1\nprofiles: [x, y]\nrecord: docs/security/prv-1.md\ntriggers:\n  - text: a new authentication flow\n    clause: SDS 3.1\n  - text: newly handled personal data\n    clause: SDS 3.1\n'
@@ -175,14 +177,16 @@ test('AC1, AC4: a project is born with docs/decisions/: the ADRs its template br
 });
 test('AC1, AC2: Buddy\'s instructions draft the step after reading the requirements, never ask what is decided, and check each change against its triggers', () => {
   const md = fs.readFileSync(fileURLToPath(new URL('../agents/buddy.md', import.meta.url)), 'utf8');
-  const sec = fs.readFileSync(fileURLToPath(new URL('../skills/new-project/SKILL.md', import.meta.url)), 'utf8');   // the birth lives in the new-project skill
+  // how a record is drafted and the triggers of a change moved with their text into agents/references/step-records.md, which new-project and buddy.md name (lighten-what-the-model-reads)
+  const records = fs.readFileSync(fileURLToPath(new URL('../agents/references/step-records.md', import.meta.url)), 'utf8');
+  const sec = fs.readFileSync(fileURLToPath(new URL('../skills/new-project/SKILL.md', import.meta.url)), 'utf8') + '\n' + records;   // the birth lives in the new-project skill
   for (const s of ['docs/steps/', '`decided`', 'never ask', 'buddy context confirm', '--questions --profile']) assert.ok(sec.includes(s), s);
   const change = md.slice(md.indexOf('## A change'), md.indexOf('### The end of a milestone'));
-  assert.match(change, /trigger/); assert.match(change, /in one line/);
+  assert.match(change, /triggers[^\n]*`buddy help step-records`/); assert.match(records, /tell the owner in one line/);
   // approve-step-record (R193): every line shown, the decided ones with their file, before the approval; never confirmed or approved on his own; an update needs it again
   assert.match(sec, /show him every line of it in his terms, the `decided` ones too, each with the file that decides it/); assert.match(sec, /`buddy context approve <record> --by owner`/);
   assert.match(sec, /`buddy context confirm <record> --line <n> --by owner`/); assert.match(sec, /Never run `confirm` or `approve` with `--by owner` on your own: only after the owner said so in the conversation/);
-  assert.match(change, /makes his earlier approval stale: show him the whole record again, the `decided` lines with the file that decides them/); assert.match(change, /Never confirm or approve with `--by owner` on your own/);
+  assert.match(records, /makes his earlier approval stale: show him the whole record again, the `decided` lines with the file that decides them/); assert.match(records, /Never confirm or approve with `--by owner` on your own/);
   const guide = fs.readFileSync(fileURLToPath(new URL('../LIBRARY-GUIDE.md', import.meta.url)), 'utf8');
   assert.match(guide, /A record kept in the project's repository is approved by the Product Owner, and only by him, before development/);
   // draft-step-record-after-the-plan (R202): not at birth; once the first milestone's plan says what will be built, presented with its card

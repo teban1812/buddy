@@ -40,7 +40,7 @@ export function parseSteps(body) {
 }
 
 // Canonical form (R5, Q37): the file equals what the program would write. Key order is fixed; the body is kept as it is.
-export const KEY_ORDER = ['schema', 'id', 'title', 'kind', 'status', 'rank', 'depends_on', 'branch', 'base', 'created', 'updated', 'accepted', 'archived', 'request', 'request_history', 'batches', 'decisions', 'findings', 'criteria', 'excludes', 'assumptions', 'screens', 'divergences', 'howto', 'unverified', 'reclassified', 'outcome'];
+export const KEY_ORDER = ['schema', 'id', 'title', 'kind', 'status', 'rank', 'depends_on', 'corrects', 'branch', 'base', 'created', 'updated', 'accepted', 'archived', 'request', 'request_history', 'batches', 'decisions', 'findings', 'criteria', 'excludes', 'assumptions', 'screens', 'divergences', 'howto', 'unverified', 'verification', 'reclassified', 'outcome'];
 export const orderKeys = data => Object.fromEntries([...KEY_ORDER.filter(k => k in data), ...Object.keys(data).filter(k => !KEY_ORDER.includes(k))].map(k => [k, data[k]]));
 export const canonicalText = (data, body) => dumpDocument(orderKeys(data), body.endsWith('\n') ? body : body + '\n');
 export const isCanonical = (text, data, body) => text.replace(/\r\n/g, '\n') === canonicalText(data, body.replace(/\r\n/g, '\n'));
@@ -110,8 +110,9 @@ export const ASSUMPTION_STATES = ['proposed', 'confirmed', 'corrected'];
 export const confirmedAssumptions = data => (data?.assumptions || []).filter(a => a.status === 'confirmed').map(a => ({ id: a.id, text: a.text }));
 
 // Legal moves between states (docs/design/08 section 2). A move is refused when it is not listed here or when the result would not verify.
+// building to refining is the owner's alone, for a change whose criterion is wrong (moveSlice checks it).
 export const NEXT = {
-  refining: ['ready', 'abandoned'], ready: ['building', 'refining', 'abandoned'], building: ['blocked', 'delivered', 'abandoned'],
+  refining: ['ready', 'abandoned'], ready: ['building', 'refining', 'abandoned'], building: ['blocked', 'delivered', 'refining', 'abandoned'],
   blocked: ['building', 'abandoned'], delivered: ['accepted', 'rework', 'abandoned'], rework: ['building', 'refining', 'abandoned'], accepted: ['rework'], abandoned: [],
 };
 

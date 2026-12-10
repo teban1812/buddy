@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { privateNames, nameIn, ABSENT } from './private-names.mjs';
+import { skillWithRefs } from './_instructions.helper.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SKILL = path.join(ROOT, 'core', 'skills', 'milestone-review', 'SKILL.md');
@@ -14,7 +15,8 @@ const EXPLAINER_HTML = path.join(ROOT, 'docs', 'explainer.html');
 const PERSONAL = /(?:\/Users\/|\/home\/|\b[A-Za-z]:(?:\\{1,2}|\/)Users(?:\\{1,2}|\/))(?![<$%{])[A-Za-z0-9][\w.-]*/;
 
 test('AC1: milestone-review/SKILL.md and docs/guide/review-and-uat.md require updating CHANGELOG.md at milestone close', () => {
-  const skill = fs.readFileSync(SKILL, 'utf8');
+  const skill = skillWithRefs('milestone-review');   // the release notes moved with their text into the skill's references/release-notes.md (lighten-what-the-model-reads)
+  assert.match(fs.readFileSync(SKILL, 'utf8'), /references\/release-notes\.md/);
   const guide = fs.readFileSync(GUIDE, 'utf8');
 
   for (const text of [skill, guide]) {
@@ -26,9 +28,9 @@ test('AC1: milestone-review/SKILL.md and docs/guide/review-and-uat.md require up
   assert.match(guide, /plain.*user-facing|user-facing/i);
 });
 
-test('AC2: CHANGELOG.md covers 0.1.0 through 0.6.0 with zero private names or personal paths', (t) => {
+test('AC2: CHANGELOG.md covers 0.1.0 through 0.7.0 with zero private names or personal paths', (t) => {
   const text = fs.readFileSync(CHANGELOG, 'utf8');
-  for (const v of ['0.6.0 (2026-12-09)', '0.5.0', '0.4.0', '0.3.0', '0.2.0', '0.1.1', '0.1.0']) {
+  for (const v of ['0.7.0 (2026-12-10)', '0.6.0 (2026-12-09)', '0.5.0', '0.4.0', '0.3.0', '0.2.0', '0.1.1', '0.1.0']) {
     assert.ok(text.includes(v), `CHANGELOG.md missing version ${v}`);
   }
   const personalMatches = text.split('\n').flatMap((l, i) => (PERSONAL.test(l) ? [`CHANGELOG.md:${i + 1}: ${l.trim()}`] : []));

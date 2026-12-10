@@ -13,6 +13,9 @@ test('the vibe playbook is a skill of the plugin that says when to load it, keep
   const d = parseDocument(skill); assert.equal(d.data.name, 'vibe'); assert.match(d.data.description, /fix a bug or adjust a screen fast/);
   for (const must of ['docs/context.md', 'must', 'buddy settle', 'commit check', 'Do not skip, silence or delete a check', 'no `Slice:` trailer', 'do not ask permission']) assert.ok(skill.toLowerCase().includes(must.toLowerCase()), must);
   assert.match(skill, /this is turning into a feature/i); assert.match(skill, /in a separate `test:` commit/);
+  // eval case 06 after lighten-what-the-model-reads: a session that cannot commit or settle says it is done and asks nothing; the trailer's form is in the skill itself
+  assert.match(skill, /cannot commit or settle it[^\n]*do not ask the owner how to go on[^\n]*settled at the next commit or when they ask/);
+  assert.match(skill, /one line, `Buddy-Fix: <what already states the behaviour it restores>`/);
 });
 test('Buddy tells a feature from a planned fix from a small correction, and a small correction opens no change', () => {
   const sec = buddy.slice(buddy.indexOf('## What the owner asks'), buddy.indexOf('## Milestones'));

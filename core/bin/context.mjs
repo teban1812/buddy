@@ -7,6 +7,7 @@
 //   context.mjs accept-assumed <file>                              the owner chooses to go on with the risk appetite left assumed
 //   context.mjs add --section "<section>" --text "<text>" [--assumed] [--file docs/context.md]   one statement, the owner's words (human, today) or drafted (assumed)
 //   context.mjs intake --notes <file|text> [--out docs/context.md] [--facts <file>] [--model m] [--title t] [--dry]   draft or merge; everything drafted is assumed
+// example: buddy context add --section "Risk appetite" --text "A day of downtime is acceptable"
 import fs from 'node:fs';
 import path from 'node:path';
 import { readContext, riskState, contextCard, confirmStatements, acceptAssumed, draftContext, intakePrompt, parseIntake, suppressionSources, addStatement, isStepRecord, approveRecord } from '../src/context.mjs';

@@ -2,6 +2,26 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.7.0 (2026-12-10)
+
+You can see where a milestone stands, from specification to verification, and what it costs in rework; Buddy's instructions are lighter, you try each change while he builds the next, and the libraries declare when a change is ready and done. To be released with the default library v0.10.1.
+
+**Working with Buddy**
+- Each milestone shows its three stages (specification, development, verification) as counts computed from the records, never percentages or estimates: how many changes are in each, how long each open one has been there, and what is still undefined. The board, the digest and both panels tell the same story. A milestone with everything built and its verification open no longer looks finished.
+- Rework shows as a cost per milestone: changes sent back after delivery, changes sent back to definition because a criterion was wrong, review rounds after the first, fixes of accepted changes, and problems the QA audit found that break a written rule.
+- Each check of a change says how long each part took, and says when a part was reused from an earlier check.
+- The milestone's verification becomes named items (the whole suite green, the QA audit, client approval, the owner's real-case review), each filled from the evidence that exists; a suite run from before the milestone was planned does not count. Only mandatory items stop the milestone's acceptance.
+- You try each delivered change in a test copy of the app, criterion by criterion, while Buddy builds the next. At five untried changes (or the number you set) he finishes their QA and fixes before starting another, unless you told him on leaving to go on with everything he can.
+- Buddy's instructions are lighter: the main ones and each skill have a size limit tested like the program, the detail a single stage needs loads on demand (`buddy help <command>`, `buddy help <topic>`), and eval cases run on the models Buddy uses before and after any rewrite (Sonnet judges them).
+- Fewer stops: when a ready rule asks for something Buddy can check himself, he checks it and shows it in the summary to accept instead of asking you. Each costly decision nobody specified stays under "Waiting for you" until answered, the plan shows at most five assumptions with what changes for you if they are otherwise, and a rule you already stated is not asked again.
+- A small wish on a change not yet accepted is a quick fix accepted with the change, not a new change: when something is small, agility beats ceremony.
+- The board hides discovery once a milestone exists and lists open questions that do not block; the test copy of the app starts with `npm run dev:pages` when the project has it.
+- The documentation's links are checked in the test suite and before publishing, so a link that would break in the public copy is caught.
+- The Agile Manifesto is part of Buddy's identity (README and business context): a step of process stays only when it protects something costly or risky, that is, hard to undo.
+
+**Libraries**
+- A library declares its Definition of Ready and Definition of Done, with who checks each rule (a program, the independent reviewer, Buddy or the owner), and the builder receives the rules that apply to each change instead of the whole standards folder. The default library v0.10.1 brings them, with the rules on examples and data sources checked by Buddy himself.
+
 ## 0.6.0 (2026-12-09)
 
 Buddy leads the end of a milestone: the demonstration, a QA and security check before anyone tests, a test plan and printable guides for the client, and their results and approval; he joins existing projects, follows your library as it changes, and the default library gains Definitions of Ready and Done, invented test data, a personal-data scan, architecture tests and two Cloudflare templates. Released with the default library v0.9.0.

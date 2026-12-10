@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { runValidate, hasNpmScript } from './proc.mjs';
 import { ensureBuddyDir } from './gitdir.mjs';
-import { codeHash, currentEnvironment, writeEvidence, FULL_TESTS, DEEP_TESTS } from './evidence.mjs';
+import { codeHash, currentEnvironment, writeEvidence, FULL_TESTS, DEEP_TESTS, TIMED_OUT } from './evidence.mjs';
 
 export function runSuite({ repo = process.cwd(), now = () => new Date(), validate = runValidate, timeoutSec, deep = false } = {}) {
   const level = deep ? DEEP_TESTS : FULL_TESTS;
@@ -19,7 +19,7 @@ export function runSuite({ repo = process.cwd(), now = () => new Date(), validat
   const file = path.join(dir, `evidence-${when.slice(0, 19).replace(/:/g, '')}Z-${deep ? 'deep' : 'suite'}.json`);
   const passed = v.status === 0;
   const label = deep ? 'The deep suite' : 'The whole suite';
-  const e = { when, decision: 'SUITE', environment: currentEnvironment(), code_hash: codeHash(repo), validate_exit: v.status, validate_tail: tail, tests: level, reasons: passed ? [] : [v.timedOut ? 'validate was stopped: it did not finish in time' : 'validate failed'], checks: { validate: v.missing ? 'not run' : passed ? 'passed' : 'failed' } };
+  const e = { when, decision: 'SUITE', environment: currentEnvironment(), code_hash: codeHash(repo), validate_exit: v.status, validate_tail: tail, tests: level, reasons: passed ? [] : [v.timedOut ? TIMED_OUT : 'validate failed'], checks: { validate: v.missing ? 'not run' : passed ? 'passed' : 'failed' } };
   writeEvidence(file, e);
   return { passed, file, evidence: e, text: passed ? `${label} passes on the code as it is (${when.slice(0, 16).replace('T', ' ')} UTC). Every acceptance can use it for 2 days with the same tools.` : `${deep ? 'The deep suite' : 'The suite'} FAILS on the code as it is (exit ${v.status}).\n${tail}` };
 }

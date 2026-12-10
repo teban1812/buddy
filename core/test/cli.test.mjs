@@ -17,6 +17,35 @@ test('buddy help lists every command and exits 0; an unknown command exits 2', (
   for (const c of ['context', 'queue', 'scan', 'decide', 'verify', 'checkpoint', 'view']) assert.match(h.stdout, new RegExp(`\\n  ${c} `));
   assert.equal(run(['nope']).status, 2); assert.equal(run(['scope']).status, 2);
 });
+// Every command's options live in one place, the comment at the head of its script; `buddy help <command>` prints them with an example,
+// so Buddy's instructions need not copy them (lighten-what-the-model-reads, step 4).
+test('buddy help <command> prints the full usage of every command in the list, with at least one example and no id of Buddy\'s own construction', () => {
+  const list = run(['help']).stdout; const cmds = [...list.matchAll(/^ {2}([a-z-]+) /gm)].map(m => m[1]);
+  assert.ok(cmds.length >= 20, `only ${cmds.length} commands read from the list`);
+  for (const c of cmds) {
+    const h = run(['help', c]); assert.equal(h.status, 0, `${c}: ${h.stderr}`);
+    assert.match(h.stdout, new RegExp(`usage[^\\n]*\\n?[\\s\\S]*buddy ${c}\\b`), `buddy help ${c} gives no usage`);
+    assert.match(h.stdout, new RegExp(`^example: buddy ${c}\\b`, 'm'), `buddy help ${c} gives no example`);
+    assert.doesNotMatch(h.stdout, /\b(R|Q)\d{1,3}\b|\.mjs\b/, `buddy help ${c} shows an id or a script's name`);
+    assert.equal(run([c, '--help']).stdout, h.stdout, `buddy ${c} --help differs from buddy help ${c}`);
+  }
+  assert.equal(run(['help', 'step']).stdout, run(['help', 'slice']).stdout);   // a short form gives the help of its command
+  const bad = run(['help', 'nope']); assert.equal(bad.status, 2); assert.match(bad.stderr, /no command nope/);
+  assert.match(list, /buddy help <command> prints a command's options, with an example/);
+});
+// Buddy's own references are read through the program, so a session never has to open a file outside the project (a sandbox or a prompt may refuse it).
+test('buddy help <topic> prints each of Buddy\'s reference files, and buddy.md names each topic, never the file', () => {
+  const md = fs.readFileSync(fileURLToPath(new URL('../agents/buddy.md', import.meta.url)), 'utf8');
+  const topics = { setup: 'setup-and-permissions', standards: 'standards-and-departures', 'step-records': 'step-records', 'dev-in-another-tool': 'dev-in-another-tool', 'checkpoint-results': 'checkpoint-results', quality: 'quality' };
+  for (const [t, f] of Object.entries(topics)) {
+    const h = run(['help', t]); assert.equal(h.status, 0, t);
+    assert.equal(h.stdout, fs.readFileSync(fileURLToPath(new URL(`../agents/references/${f}.md`, import.meta.url)), 'utf8'), t);
+  }
+  const files = fs.readdirSync(fileURLToPath(new URL('../agents/references/', import.meta.url))).map(f => f.replace(/\.md$/, ''));
+  assert.deepEqual(files.sort(), Object.values(topics).sort(), 'every reference file has a topic');
+  for (const t of ['setup', 'standards', 'step-records', 'dev-in-another-tool', 'checkpoint-results']) assert.ok(md.includes(`\`buddy help ${t}\``), t);
+  assert.doesNotMatch(md, /agents\/references/);
+});
 const EXAMPLES = fileURLToPath(new URL('../../docs/design/examples', import.meta.url));
 test('buddy verify forwards the exit code', () => {
   if (fs.existsSync(EXAMPLES)) { const ok = run(['verify', EXAMPLES]); assert.equal(ok.status, 0); assert.match(ok.stdout, /0 problem/); }   // the clean case needs the workshop's examples
@@ -55,7 +84,9 @@ test('AC2: Buddy\'s instructions write an ADR, unasked, when the owner chooses b
   const md = fs.readFileSync(fileURLToPath(new URL('../agents/buddy.md', import.meta.url)), 'utf8');
   assert.match(md, /When the owner chooses between alternatives or confirms a costly decision nobody specified, write it at once with `buddy decide`/);
   assert.match(md, /tell them in one line which file holds it\. No program notices these moments: you do\./);
-  assert.match(md, /`--supersedes <id>`\), which marks the old one replaced/); assert.match(md, /\| `buddy decide --title "<the decision>" --requested-by owner --decided-by human /);
+  // the options of buddy decide (--slice, --supersedes) moved from the instructions into its help (lighten-what-the-model-reads, row 6b), where buddy help decide prints them
+  assert.match(md, /\| `buddy decide` \|/); const help = run(['help', 'decide']).stdout;
+  assert.match(help, /--slice <change>: the change it was taken for\] \[--supersedes id\]/); assert.match(help, /marks the one it supersedes/);
   assert.doesNotMatch(md, /--format madr/);
 });
 test('buddy scan prints JSON for a range', () => {

@@ -2,6 +2,7 @@
 // usage: node core/bin/view.mjs --dir <folder with the change's records> [--slice <id>] [--evidence evidence.json]
 //        [--repo <dir> --base <ref> [--head <ref>]] [--out view.html] [--text]
 // Writes one static HTML page (no external assets) or, with --text, prints the business-terms summary.
+// example: buddy view --dir docs --slice add-login --text
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { loadStory } from '../src/story.mjs';

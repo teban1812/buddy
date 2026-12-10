@@ -126,7 +126,7 @@ const pickReview = r => (r ? Object.fromEntries(['does_what_was_asked', 'weakens
 export const evidenceSummary = e => ({
   schema: 'buddy/evidence-summary@1', when: e.when ?? null, slice: e.slice ?? null, decision: e.decision ?? null, reasons: e.reasons || [], checks: e.checks || {},
   code_hash: e.code_hash ?? null, ...(e.goal_hash ? { goal_hash: e.goal_hash } : {}), ...(e.environment ? { environment: e.environment } : {}), files_hash: !!e.files_hash, validate_exit: e.validate_exit ?? null, ...(e.tests ? { tests: e.tests } : {}),
-  review: pickReview(e.review), ...(e.review_reused ? { review_reused: e.review_reused } : {}), ...(e.validate_reused ? { validate_reused: e.validate_reused } : {}), ...(e.validate_rerun ? { validate_rerun: e.validate_rerun } : {}), ...(e.reclassified ? { reclassified: e.reclassified } : {}),
+  review: pickReview(e.review), ...(e.review_reused ? { review_reused: e.review_reused } : {}), ...(e.validate_reused ? { validate_reused: e.validate_reused } : {}), ...(e.validate_rerun ? { validate_rerun: e.validate_rerun } : {}), ...(e.reclassified ? { reclassified: e.reclassified } : {}), ...(e.times ? { times: e.times } : {}),
 });
 // The summary of evidence file `f`: its summary file when there is one that reads, else made from the whole file; null when neither reads.
 export function readSummary(f) {
@@ -204,6 +204,7 @@ export const apartOf = ev => [...(unstableOf(ev) ? [`unstable test(s) to fix: ${
 // raises one to costly; only the owner lowers one to cheap (R139), and such a one is `lowered`.
 export const COSTLY = 'costly decision nobody specified: ';
 // The words the checkpoint ends its reasons with when a third round still has findings: the work stops until the owner decides (R249).
+export const TIMED_OUT = 'validate was stopped: it did not finish in time';   // the reason of a check the machine did not finish in time: not a review round (show-rework-as-cost)
 export const ESCALATED = 'hand the matter to the owner';
 export const costlyReason = x => `${COSTLY}${x.text}`;
 export const decisionsOf = review => (Array.isArray(review?.unspecified_decisions) ? review.unspecified_decisions : [])
@@ -219,3 +220,34 @@ export const notRun = ev => CHECKS.filter(k => ev?.checks?.[k] === 'not run');
 // "validate passed · scan passed · reviewer not run ...": `notes` adds a word after a check (where its result was reused from).
 export const checksText = (checks, notes = {}) => CHECKS.filter(k => checks[k]).map(k => `${k.replace(/_/g, ' ')} ${checks[k]}${notes[k] ? ` (${notes[k]})` : ''}`).join(' · ');
 export const exceptionsText = (list, n = 3) => list.slice(0, n).map(x => String(x).slice(0, 160)).join('; ') + (list.length > n ? `; and ${list.length - n} more` : '');
+
+// How long each part of a check took (measure-check-times): the checkpoint times them itself and keeps them in its evidence, in seconds (`times`); a part reused
+// from an earlier check took 0 and says so. The machine is the system the evidence names. A check of before has no times: not measured, never zero, out of the sums.
+export const TIME_PARTS = ['validate', 'rerun', 'scan', 'reviewer', 'rest'];
+export const machineOf = e => ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[e?.environment?.platform] ?? e?.environment?.platform ?? 'unknown machine';
+const minutesOf = s => Math.round(s / 6) / 10;
+// The time of the checks `evs` (evidence or summaries) by machine, the slowest machine first and in each its parts slowest first, in minutes with one decimal:
+// what the board, the digest and both panels show, so they show the same numbers. { measured, not_measured, machines: [{ machine, checks, minutes, parts: [{ part, minutes, reused? }] }] }
+export function checkTimes(evs) {
+  const by = new Map(); let notMeasured = 0;
+  for (const e of evs) {
+    const t = e?.times; if (!t?.total) { notMeasured++; continue; }
+    const k = machineOf(e); const m = by.get(k) ?? { machine: k, checks: 0, seconds: 0, parts: {} }; by.set(k, m); m.checks++; m.seconds += t.total.seconds;
+    const known = TIME_PARTS.reduce((n, p) => n + (t[p]?.seconds ?? 0), 0);
+    for (const p of TIME_PARTS) {
+      const x = p === 'rest' ? { seconds: Math.max(0, t.total.seconds - known) } : t[p]; if (!x || (p === 'rest' && !x.seconds)) continue;
+      const q = (m.parts[p] ??= { part: p, seconds: 0, reused: 0 }); q.seconds += x.seconds; if (x.reused) q.reused++;
+    }
+  }
+  const machines = [...by.values()].sort((a, b) => b.seconds - a.seconds).map(m => ({ machine: m.machine, checks: m.checks, minutes: minutesOf(m.seconds),
+    parts: Object.values(m.parts).sort((a, b) => b.seconds - a.seconds || TIME_PARTS.indexOf(a.part) - TIME_PARTS.indexOf(b.part)).map(p => ({ part: p.part, minutes: minutesOf(p.seconds), ...(p.reused ? { reused: p.reused } : {}) })) }));
+  return { measured: evs.length - notMeasured, not_measured: notMeasured, machines };
+}
+// "tests 22 min, reviewer 6 min, scan 1 min, total 29 min, Windows": one such line for each machine, and how many checks were not measured; '' with no check.
+// In English or Spanish: the panels (panel/claude/hooks/words.js) keep a copy and core/test/checktimes.test.mjs fails when the two say it differently.
+export const TIME_WORDS = {
+  en: { head: 'check time', validate: 'tests', rerun: 'tests rerun', scan: 'scan', reviewer: 'reviewer', rest: 'the rest', total: 'total', reused: 'reused', of: (k, n) => ` in ${k} of ${n} checks`, checks: n => `${n} check${n === 1 ? '' : 's'}`, none: n => `${n} check${n === 1 ? '' : 's'} not measured` },
+  es: { head: 'tiempo de las comprobaciones', validate: 'pruebas', rerun: 'repetición de pruebas', scan: 'escaneo', reviewer: 'revisor', rest: 'el resto', total: 'total', reused: 'reutilizado de una comprobación anterior', of: (k, n) => ` en ${k} de ${n} comprobaciones`, checks: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'}`, none: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'} sin medir` },
+};
+export const checkTimesText = (t, l = 'en') => { const w = TIME_WORDS[l] ?? TIME_WORDS.en; return [...t.machines.map(m => `${m.parts.map(p => `${w[p.part]} ${p.minutes} min${p.reused ? ` (${w.reused}${m.checks > 1 ? w.of(p.reused, m.checks) : ''})` : ''}`).join(', ')}, ${w.total} ${m.minutes} min, ${m.machine}${m.checks > 1 ? `, ${w.checks(m.checks)}` : ''}`),
+  ...(t.not_measured ? [w.none(t.not_measured)] : [])].join('; '); };

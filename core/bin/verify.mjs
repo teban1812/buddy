@@ -2,6 +2,7 @@
 // usage: verify.mjs <dir|file>... [--require-risk-confirmed] [--canonical] [--json]      schema, id, reference and state checks on Buddy files
 //        verify.mjs theme <file.css>... [--json]                                         measure WCAG AA contrast of theme CSS files in light and dark
 //        verify.mjs theme --sample [dir] [--out <file>]                                  generate a sample HTML page linking every CSS theme in dir
+// example: buddy verify docs/buddy
 import fs from 'node:fs';
 import path from 'node:path';
 import { verify } from '../src/verify.mjs';

@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: 02-announces-assumptions
+description: "Told to decide on his own, Buddy announces his assumptions, each with what changes for the owner if it is otherwise."
+context:
+  scaffold_script: scaffold.sh

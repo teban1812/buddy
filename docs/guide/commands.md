@@ -2,7 +2,7 @@
 
 Buddy runs these for you; you rarely type them. They are here so you recognise them when he tells you what he is doing. `buddy <command>` is short for `node "<plugin folder>/bin/buddy.mjs" <command>`.
 
-`buddy help` lists every command with its main options. The full options of each are in the [core reference](../../core/README.md).
+`buddy help` lists every command. `buddy help <command>` (or `buddy <command> --help`) prints all of one command's options, with an example; `buddy help <topic>` prints a reference Buddy reads at one moment (setup, standards, step-records, dev-in-another-tool, checkpoint-results, quality). The [core reference](../../core/README.md) explains each in more depth.
 
 ## Once, on your machine
 
@@ -44,9 +44,10 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy requests` | Keep the map of everything you asked for, with its priority and where it went. |
 | `buddy prototype` | List what an HTML prototype holds (`facts`), draft its manifest from Buddy's reading (`draft --reading`) and record your confirmation line by line (`confirm`). |
 | `buddy verify theme` | Measure a theme CSS file's WCAG AA contrast in light and dark (`<file.css>... [--json]`), or generate `docs/discovery/theme-sample.html` linking every theme in `docs/design/themes/` (`--sample [dir] [--out <file>]`). |
-| `buddy milestone card` | What a milestone will build, in what order, and what waits for you. |
+| `buddy milestone card` | What a milestone will build, in what order, what waits for you, at most five of the assumptions made (the costliest to correct first, and how many more are in the changes), and its verification: the items of your library's Definition of Done for a milestone, each done (who, when, the result and where the evidence is) or open. |
+| `buddy milestone verify` | Record your word on one item of a milestone's verification: what you found and where the evidence is (`buddy milestone verify <milestone> <item> --found "<text>" --where "<text>" --by owner`; `--failed` when it was not met). For Buddy's own milestones, the real case you tried him on: `--where` is the project you used. A mandatory item still open stops the milestone's acceptance unless you depart from it with your reason (`buddy decide --departs`). |
 | `buddy slice rank` | Place a change before or after another, in a milestone or the backlog. |
-| `buddy move` | Move a change or milestone to its next state (ready, building, accepted...). |
+| `buddy move` | Move a change or milestone to its next state (ready, building, accepted...). To ready, Buddy shows what of your library's Definition of Ready is still missing; once you confirm an item only you check, he records it (`--met DOR-3 --by owner`); an item the library says Buddy checks, he checks and records himself with what he checked (`--met DOR-3 --checked "<what he checked>"`), without waiting for you. |
 | `buddy decide` | Write one of your decisions as a decision record. |
 
 ## While it is built

@@ -29,6 +29,7 @@ The severity is what the finding lets through. A team decision behind it changes
 
 ### [High] <short, concrete title>
 - **Source:** what says what should happen, cited (a criterion, a confirmed screen, a standard's clause, a reference)
+- **Breaks:** the id of the rule or criterion already written that it breaks (AC2, SEC-1, a standard's clause), or `none` when nothing written says it; the board counts, for each milestone, the problems that broke a written rule
 - **How to reproduce:** the exact steps, with the data used
 - **Expected:** what the source says
 - **Observed:** what the app did

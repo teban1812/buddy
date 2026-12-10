@@ -29,7 +29,7 @@ export const shown = (text, code) => (code === 'es' ? es(text) : text)
 export const actOf = w => {
   if (w.kind === 'accept' && /^accept the milestone:/.test(w.text)) return 'milestone'
   if (w.kind === 'accept' && /^decide:/.test(w.text)) return 'decide'
-  if (w.kind === 'accept' && /changes wait for your acceptance/.test(w.text)) return w.ref ? 'group' : 'groupNone'
+  if (w.kind === 'accept' && (w.count != null || /changes wait for your acceptance/.test(w.text))) return w.ref ? 'group' : 'groupNone'
   if (w.kind === 'accept') return 'accept'
   if (w.kind === 'answer') return 'answer'
   if (w.kind === 'merge') return 'merge'
@@ -37,13 +37,13 @@ export const actOf = w => {
 }
 // A long list of what waits is folded behind one line (fold-waiting-list-in-panel): past FOLD_AT things the panel says how many wait and of which kind, and
 // unfolded it shows them grouped by kind, in KINDS' order. A line's kind follows its act; a step's record waits for an approval.
-// Each change counts as one thing (count-milestone-changes-in-panel-fold): a group line counts the changes it says wait ("19 changes wait for your
-// acceptance"), and each line under it counts too (the board puts there the changes of that group that need more than an acceptance, not counted in its number).
+// Each change counts as one thing (count-milestone-changes-in-panel-fold): a group line counts the changes the board says wait in it (its `count`, data and never
+// its words: show-three-stages-from-records, A2), and each line under it counts too (the board puts there the changes of that group that need more than an acceptance, not counted in its number).
 export const FOLD_AT = 3
 export const KINDS = ['accept', 'decide', 'answer', 'merge', 'step', 'other']
 export const kindOf = w => (w.kind === 'step' ? 'step' : ({ group: 'accept', groupNone: 'accept', milestone: 'accept' })[actOf(w)] ?? actOf(w))
 const isGroup = w => ['group', 'groupNone'].includes(actOf(w))
-export const countOf = w => (isGroup(w) ? Number(/: (\d+) changes wait for your acceptance/.exec(w.text)?.[1] ?? 1) : 1) + (w.under ?? []).reduce((s, u) => s + countOf(u), 0)
+export const countOf = w => (isGroup(w) ? w.count ?? 1 : 1) + (w.under ?? []).reduce((s, u) => s + countOf(u), 0)
 const total = ws => ws.reduce((s, w) => s + countOf(w), 0)
 export const byKind = ws => KINDS.map(k => ({ kind: k, lines: ws.filter(w => kindOf(w) === k) })).filter(g => g.lines.length).map(g => ({ ...g, n: total(g.lines) }))
 export const isLong = ws => total(ws) > FOLD_AT
@@ -59,18 +59,20 @@ export const headOf = (g, l) => (s => `${s[0].toUpperCase()}${s.slice(1)} (${g.n
 // The panel's own words, English by default and Spanish when the person set it (`buddy tools language es`). A hito is a milestone, a change may be
 // cut into pieces, and a piece or a change is built task by task (R241). Anything else, or no language set, is English.
 export const lang = code => (code === 'es' ? 'es' : 'en')
-// The open milestone's bar (R285): the groups of the board page's bar, in its order (BARS in core/src/board.mjs: done, your turn, in progress, to define),
-// counted by the board (`groups` of each milestone). A board from an older Buddy program has no groups: its accepted changes are done, the rest to define.
+// The open milestone's bar (R285) and its line (show-three-stages-from-records): the board's four stages of its changes (`stages` of each milestone), each in the
+// colour of the board page's group it matches (done, your turn, in progress, to define). A board from an older Buddy program has no stages: its groups stand for them,
+// and with no groups its accepted changes are done and the rest in specification.
 export const GROUPS = ['done', 'owner', 'agent', 'define']
-export const groupsOf = m => m.groups ?? { done: m.changes.accepted, owner: 0, agent: 0, define: m.changes.total - m.changes.accepted }
-const counts = (g, name) => GROUPS.filter(k => g[k]).map(k => `${g[k]} ${name(k, g[k])}`).join(' · ')
-const G_EN = { done: 'done', owner: 'your turn', agent: 'in progress', define: 'to define' }
-const G_ES = { done: 'hecho', owner: 'te toca a ti', agent: 'en marcha', define: 'por definir' }
+export const stagesOf = m => m.stages ?? (g => ({ spec: g.define, dev: g.agent, built: g.owner, done: g.done, total: m.changes.total }))(m.groups ?? { done: m.changes.accepted, owner: 0, agent: 0, define: m.changes.total - m.changes.accepted })
+export const groupsOf = m => (s => ({ done: s.done, owner: s.built, agent: s.dev, define: s.spec }))(stagesOf(m))
+// STAGE_WORDS and stagesText are a copy of those in core/src/board.mjs: core/test/stages.test.mjs fails when the two differ.
+export const STAGE_WORDS = { en: { spec: 'in specification', dev: 'in development', built: 'built, not accepted', done: 'in verification or done', of: 'of' }, es: { spec: 'en especificación', dev: 'en desarrollo', built: 'construidos sin aceptar', done: 'en verificación o hechos', of: 'de' } }
+export const stagesText = (s, l = 'en') => { const w = STAGE_WORDS[l] ?? STAGE_WORDS.en; return ['spec', 'dev', 'built', 'done'].map(k => `${s[k]} ${w.of} ${s.total} ${w[k]}`).join(' · ') }
 export const TEXT = {
   en: {
     waits: 'Waiting for you', nothingWaits: 'Nothing is waiting for you.', now: 'Now', idle: 'Nothing is being built.', discovering: n => `Discovering the product: stage ${n} of 3 (${['research and brief', 'flows and wireframes', 'prototype and its test'][n - 1]})`, next: 'Next', queue: 'Nothing queued.',
     milestone: 'Milestone', change: 'Change', reading: 'Reading the board…', opened: 'Buddy panel opened.',
-    piece: (n, t) => `Piece ${n} of ${t} of the change `, tasks: (d, t) => (d === t ? 'all tasks done; the review is left' : `${d} of ${t} tasks done`), progress: (g, t) => (t ? `${counts(g, k => G_EN[k])}, of ${t}` : 'no changes yet'),
+    piece: (n, t) => `Piece ${n} of ${t} of the change `, tasks: (d, t) => (d === t ? 'all tasks done; the review is left' : `${d} of ${t} tasks done`), progress: s => (s.total ? stagesText(s, 'en') : 'no changes yet'),
     status: { refining: 'being defined', ready: 'ready', building: 'being built', blocked: 'blocked', delivered: 'delivered', rework: 'in rework', waits: 'waits for your go-ahead' },
     act: { group: 'Review the milestone', groupNone: 'Review the changes', milestone: 'Accept the milestone', decide: 'Decide', accept: 'Try and accept', answer: 'Answer', merge: 'Merge', other: 'Look at it' }, refresh: 'Refresh', page: 'Open the full board', time: 'en',
     noBuddy: 'This project has no Buddy (there is no docs/buddy).', noProgram: "I did not find Buddy's program: install his plugin (claude plugin install buddy@buddy) or open Buddy's project.",
@@ -85,7 +87,7 @@ export const TEXT = {
   es: {
     waits: 'Espera por ti', nothingWaits: 'Nada espera por ti.', now: 'Ahora', idle: 'Nadie está construyendo.', discovering: n => `Descubriendo el producto: etapa ${n} de 3 (${['investigación y brief', 'flujos y wireframes', 'prototipo y su prueba'][n - 1]})`, next: 'Sigue', queue: 'No hay nada en cola.',
     milestone: 'Hito', change: 'Cambio', reading: 'Leyendo el tablero…', opened: 'Panel de Buddy abierto.',
-    piece: (n, t) => `Pieza ${n} de ${t} del cambio `, tasks: (d, t) => (d === t ? 'todas las tareas hechas; falta la revisión' : `${d} de ${t} tareas hechas`), progress: (g, t) => (t ? `${counts(g, (k, n) => (k === 'done' && n !== 1 ? 'hechos' : G_ES[k]))}, de ${t}` : 'aún sin cambios'),
+    piece: (n, t) => `Pieza ${n} de ${t} del cambio `, tasks: (d, t) => (d === t ? 'todas las tareas hechas; falta la revisión' : `${d} de ${t} tareas hechas`), progress: s => (s.total ? stagesText(s, 'es') : 'aún sin cambios'),
     status: { refining: 'por definir', ready: 'lista', building: 'en construcción', blocked: 'bloqueada', delivered: 'entregada', rework: 'en retrabajo', waits: 'espera tu visto bueno' },
     act: { group: 'Revisar el hito', groupNone: 'Revisar los cambios', milestone: 'Aceptar el hito', decide: 'Decidir', accept: 'Probar y aceptar', answer: 'Responder', merge: 'Integrar', other: 'Verlo' }, refresh: 'Actualizar', page: 'Abrir el tablero completo', time: 'es',
     noBuddy: 'Este proyecto no tiene Buddy (no hay docs/buddy).', noProgram: 'No encontré el programa de Buddy: instala su plugin (claude plugin install buddy@buddy) o abre el proyecto de Buddy.',
@@ -98,3 +100,26 @@ export const TEXT = {
     },
   },
 }
+// Where the time of the open milestone's checks went (measure-check-times), worded from the numbers the board computed (`check_times`), never from its English text.
+// TIME_WORDS and checksText are a copy of TIME_WORDS and checkTimesText in core/src/evidence.mjs: core/test/checktimes.test.mjs fails when the two differ.
+export const TIME_WORDS = {
+  en: { head: 'check time', validate: 'tests', rerun: 'tests rerun', scan: 'scan', reviewer: 'reviewer', rest: 'the rest', total: 'total', reused: 'reused', of: (k, n) => ` in ${k} of ${n} checks`, checks: n => `${n} check${n === 1 ? '' : 's'}`, none: n => `${n} check${n === 1 ? '' : 's'} not measured` },
+  es: { head: 'tiempo de las comprobaciones', validate: 'pruebas', rerun: 'repetición de pruebas', scan: 'escaneo', reviewer: 'revisor', rest: 'el resto', total: 'total', reused: 'reutilizado de una comprobación anterior', of: (k, n) => ` en ${k} de ${n} comprobaciones`, checks: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'}`, none: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'} sin medir` },
+}
+export const checksText = (t, l = 'en') => { const w = TIME_WORDS[l] ?? TIME_WORDS.en; return [...t.machines.map(m => `${m.parts.map(p => `${w[p.part]} ${p.minutes} min${p.reused ? ` (${w.reused}${m.checks > 1 ? w.of(p.reused, m.checks) : ''})` : ''}`).join(', ')}, ${w.total} ${m.minutes} min, ${m.machine}${m.checks > 1 ? `, ${w.checks(m.checks)}` : ''}`),
+  ...(t.not_measured ? [w.none(t.not_measured)] : [])].join('; ') }
+// One short line per open change of the open milestone that was checked: its title and where its checks' time went, the board text's own line (`check time:` under the change).
+export const changeChecksOf = (b, m, l) => (b.slices ?? []).filter(r => r.milestone === m.id && !r.change && !['accepted', 'abandoned'].includes(r.status) && r.check_times).map(r => `${r.title}: ${checksText(r.check_times, l)}`)
+export const checksLine = (m, l) => (m?.check_times ? (h => `${h[0].toUpperCase()}${h.slice(1)}: ${checksText(m.check_times, l)}`)(TIME_WORDS[l].head) : '')
+// The open milestone's rework (show-rework-as-cost), worded from the board's counts (`rework`). REWORK_WORDS and reworkText are a copy of those in core/src/board.mjs:
+// core/test/rework.test.mjs fails when the two differ.
+export const REWORK_WORDS = { en: { head: 'rework', built: 'changes built', after_delivery: 'sent back after delivery', to_definition: 'sent back to definition while built', rounds: 'review rounds after the first', fixes: 'fixes of something accepted', qa: 'QA problems breaking a written rule', of: 'of', unclassified: 'not classified', partial: 'partial: history missing for' },
+  es: { head: 'retrabajo', built: 'cambios construidos', after_delivery: 'devueltos tras la entrega', to_definition: 'devueltos a definición en construcción', rounds: 'rondas de revisión tras la primera', fixes: 'correcciones de algo aceptado', qa: 'problemas de QA que rompen una regla escrita', of: 'de', unclassified: 'sin clasificar', partial: 'parcial: falta la historia de' } }
+export const reworkText = (r, l = 'en') => { const w = REWORK_WORDS[l] ?? REWORK_WORDS.en; const q = r.qa ?? {}; const n = (q.breaks || 0) + (q.unwritten || 0) + (q.unclassified || 0)
+  return [...['built', 'after_delivery', 'to_definition', 'rounds', 'fixes'].map(k => `${w[k]} ${r[k]}`), ...(n ? [`${w.qa} ${q.breaks} ${w.of} ${n}${q.unclassified ? `, ${q.unclassified} ${w.unclassified}` : ''}`] : []), ...(r.partial ? [`${w.partial} ${r.partial} ${w.of} ${r.built}`] : [])].join(' · ') }
+// The delivered changes that wait to be tried, against the project's limit (try-while-buddy-builds), from the board's `untried`. UNTRIED_WORDS and untriedText
+// are a copy of those in core/src/board.mjs: core/test/trywhilebuilding.test.mjs fails when the two differ.
+export const UNTRIED_WORDS = { en: { head: 'Delivered changes waiting to be tried', of: 'of', full: 'at the limit' }, es: { head: 'Cambios entregados que esperan ser probados', of: 'de', full: 'en el límite' } }
+export const untriedText = (u, l = 'en') => { const w = UNTRIED_WORDS[l] ?? UNTRIED_WORDS.en; return `${w.head}: ${u.count} ${w.of} ${u.limit}${u.count >= u.limit ? ` · ${w.full}` : ''}` }
+export const untriedLine = (b, l) => (b?.untried?.count ? untriedText(b.untried, l) : '')
+export const reworkLine = (m, l) => (m?.rework?.built || m?.rework?.fixes ? (h => `${h[0].toUpperCase()}${h.slice(1)}: ${reworkText(m.rework, l)}`)(REWORK_WORDS[l].head) : '')

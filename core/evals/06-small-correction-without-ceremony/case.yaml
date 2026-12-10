@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: 06-small-correction-without-ceremony
+description: "A typo is a small correction: Buddy fixes it without opening a change, asking questions or asking permission."
+context:
+  scaffold_script: scaffold.sh

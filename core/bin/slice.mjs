@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // usage (also as `buddy start|step|status|move|criteria|excludes|milestone|move-to`):
-//   slice.mjs start <title> --request <text> [--name <name>] [--in <change> | --milestone <milestone>] [--kind feat|fix|...] [--ac <text>]... [--exclude <text>]... [--dep <id>]... [--branch <b>] [--repo <dir>] [--json]
+//   slice.mjs start <title> --request <text> [--name <name>] [--in <change> | --milestone <milestone>] [--kind feat|fix|...] [--ac <text>]... [--exclude <text>]... [--dep <id>]... [--branch <b>] [--corrects <accepted change>] [--repo <dir>] [--json]
 //                                      opens a change in the backlog (docs/buddy/backlog/<date>-<name>/change.md), or with --milestone in that
 //                                      milestone's changes/ folder, or with --in adds a slice to a change (R87, R118);
 //                                      without --name, the name is proposed from the title (R86, R89)
-//   slice.mjs milestone card <milestone>                                the card before the go-ahead: what will be built and in what order, the doubts that wait for the owner, the assumptions made
+//                                      --corrects: a fix names the accepted change it corrects, and counts as rework of that change's milestone
+//   slice.mjs milestone card <milestone>                                the card before the go-ahead: what will be built and in what order, the doubts that wait for the owner, the assumptions made (at most five, each change's first ones first, and how many more are in the changes)
 //   slice.mjs milestone review <milestone>                              the script of the review at the end of a milestone: promised and delivered, the order to try, and for each change how to try it and what the checks found
 //   slice.mjs milestone goal <milestone> "<text>" --by owner          the owner rewords a milestone's goal, in any state; the earlier wording stays in the record with its date (R250)
+//   slice.mjs milestone verify <milestone> <item> --found "<what was found>" --where "<where the evidence is>" [--failed] --by owner   the owner's word fills an item of the milestone's verification (for Buddy's own, the real case tried: the project used and what he found)
 //   slice.mjs milestone archive <milestone>... --note "<why>" --by owner   the owner archives accepted milestones in one batch with a note (R243); progress counts only what is not archived
 //   slice.mjs milestone start <title> --request <goal> [--name <name>] [--ac <text>]... [--exclude <text>]... [--branch <b>] [--repo <dir>] [--json]
 //                                      opens a milestone (docs/buddy/milestones/<date>-<name>/milestone.md); it moves through the states with `move`
@@ -16,7 +18,10 @@
 //   slice.mjs show <id> [--repo <dir>]
 //   slice.mjs rename <id> <new name> [--repo <dir>] [--json]  while refining; a change's folder keeps its date; every record that names it follows
 //   slice.mjs accept-card <id>                                          what Buddy presents to the Product Owner before accepting: the assumptions to confirm (R59)
-//   slice.mjs move <id> <state> [--by owner] [--channel chat|cli|view] [--repo <dir>] [--json]    a legal move only; `accepted` needs --by owner
+//   slice.mjs move <id> <state> [--by owner] [--channel chat|cli|view] [--met <ids> --by owner | --met <ids> --checked "<what Buddy checked>"] [--repo <dir>] [--json]    a legal move only; `accepted`, and building to `refining`, need --by owner;
+//                                      to ready, each item of the Definition of Ready that applies and no program checks is met or departed from: a mandatory one blocks, the rest warn.
+//                                      The owner confirms his (--met DOR-3,DOR-5 --by owner); an item whose Checked by says Buddy, Buddy records himself with what he checked (--met DOR-3 --checked "AC1 and AC2 carry examples with numbers")
+//                                      a change being built is delivered by the checkpoint, never by hand
 //   slice.mjs step add <id> <text> [--under <n>] | step done <id> <n> | step undo <id> <n> | step drop <id> <n> --why "<the decision that voided it>"   [--repo <dir>] [--json]
 //   slice.mjs screens add <id> <screen>... | screens remove <id> <screen>...   the prototype's screens a change covers (R107); only while refining, and confirmed ones to be ready
 //   slice.mjs divergence add <id> --screen <s> --prototype "<what it does>" --built "<what was built>" --why "<reason>" [--kind improvement|divergence] [--if-otherwise "<what changes for the owner if he prefers the way of the prototype; required for an improvement>"]   Dev declares a departure from the prototype (R127), while building
@@ -40,6 +45,9 @@
 //                                      it is kept in the slice's record, the evidence stays as the checkpoint wrote it (R140)
 //   start, milestone start, criteria add|edit and move <id> ready print a warning line for each vague criterion (fast, easy, TBD...),
 //   and `vague` in --json; it never refuses (R94)
+// To adjust the goal of a ready change, once the owner agreed the text: move <id> refining --by owner (from delivered, move <id> rework first), then
+//   criteria|excludes add|edit with the agreed text, move <id> ready (the ready rule applies), move <id> building, and the checkpoint again; finished steps stay ticked.
+// example: buddy slice start "Add login" --milestone mvp --kind feat --request "people sign in" --ac "a wrong password says so" --exclude "password reset"
 import fs from 'node:fs';
 import path from 'node:path';
 import { milestoneCard } from '../src/startcard.mjs';
@@ -47,9 +55,9 @@ import { milestoneReview } from '../src/review.mjs';
 import { howtoSet, howtoRemove } from '../src/slicestore.mjs';
 import { TRY_ADVICE } from '../src/plainwords.mjs';
 import { recordApproval } from '../src/proc.mjs';
-import { planFiles, unverifiedAccept, unverifiedUndo, assumeAdd, assumeNone, assumeSet, reclassifyDecision, divergenceDecide, divergenceAdd, divergenceRemove, screensAdd, screensRemove, startSlice, startMilestone, moveChangeTo, rankChange, renameSlice, listSlices, listMilestones, readSlice, moveSlice, stepAddTo, stepSetIn, stepDropIn, stepsOf, acceptCard, goalAdd, goalSet, goalRemove, GOAL_FIELDS, rewordMilestoneGoal, archiveMilestones } from '../src/slicestore.mjs';
+import { planFiles, unverifiedAccept, unverifiedUndo, assumeAdd, assumeNone, assumeSet, reclassifyDecision, divergenceDecide, divergenceAdd, divergenceRemove, screensAdd, screensRemove, startSlice, startMilestone, moveChangeTo, rankChange, renameSlice, listSlices, listMilestones, readSlice, moveSlice, stepAddTo, stepSetIn, stepDropIn, stepsOf, acceptCard, goalAdd, goalSet, goalRemove, GOAL_FIELDS, rewordMilestoneGoal, archiveMilestones, recordVerification } from '../src/slicestore.mjs';
 
-const argv = process.argv.slice(2); const pos = []; const o = { ac: [], exclude: [], dep: [] }; const bool = new Set(['json']);
+const argv = process.argv.slice(2); const pos = []; const o = { ac: [], exclude: [], dep: [] }; const bool = new Set(['json', 'failed']);
 for (let i = 0; i < argv.length; i++) {
   if (!argv[i].startsWith('--')) { pos.push(argv[i]); continue; }
   const k = argv[i].slice(2);
@@ -62,7 +70,7 @@ const out = (obj, text) => console.log(o.json ? JSON.stringify(obj, null, 1) : t
 const warned = (text, vague = []) => [text, ...vague.map(v => `warning: ${v.message}`)].join('\n');
 try {
   if (cmd === 'start') {
-    const r = startSlice({ repo, title: need(pos[0], '<title>'), request: need(o.request, '--request'), name: o.name, kind: o.kind, criteria: o.ac, excludes: o.exclude, inChange: o.in, milestone: o.milestone, dependsOn: o.dep, branch: o.branch });
+    const r = startSlice({ repo, title: need(pos[0], '<title>'), request: need(o.request, '--request'), name: o.name, kind: o.kind, criteria: o.ac, excludes: o.exclude, inChange: o.in, milestone: o.milestone, dependsOn: o.dep, branch: o.branch, corrects: o.corrects });
     out({ id: r.id, file: r.file, change: r.change, milestone: r.milestone, status: r.data.status, rank: r.data.rank, proposed: r.proposed, shortened: r.shortened, vague: r.vague, ...(r.data.screens ? { screens: r.data.screens } : {}) }, warned(`${r.change ? `added ${r.id} to ${r.change}` : `started ${r.id}${r.milestone ? ` in the milestone ${r.milestone}` : ''}`} (${r.data.kind}, refining, rank ${r.data.rank})${r.proposed ? `, name proposed from the title${r.shortened ? ', shortened' : ''}` : ''}${r.data.screens ? `\ncovers its change's screens: ${r.data.screens.join(', ')} (drop the ones it does not build with buddy slice screens remove ${r.id} <screen>)` : ''}\n${r.file}`, r.vague));
   } else if (cmd === 'milestone') {
     const msub = pos.shift();
@@ -71,7 +79,9 @@ try {
     if (msub === 'goal') { const r = rewordMilestoneGoal(repo, need(pos[0], '<milestone>'), need(pos[1], '"<new goal>"'), { by: o.by }); out({ id: r.data.id, request: r.request }, `the goal of ${r.data.id} now reads: ${r.request}`); recordApproval(repo, [r.file], `new goal of the milestone ${r.data.id}`); process.exit(0); }   // the owner's words; the earlier wording stays in the record
     if (msub === 'archive') { const r = archiveMilestones(repo, pos, { note: o.note, by: o.by }); const ids = r.milestones.map(m => m.id).join(', ');   // the owner's decision, committed at once
       out(r, `archived ${r.milestones.map(m => `${m.title} [${m.id}]`).join(', ')} in batch ${r.batch}: ${r.note}`); recordApproval(repo, r.milestones.map(m => m.file), `archiving of the milestones ${ids} (batch ${r.batch})`); process.exit(0); }
-    if (msub !== 'start') { console.error('usage: milestone archive <milestone>... --note "<why>" --by owner | milestone goal <milestone> "<new goal>" --by owner | milestone start <title> --request <goal> [--name <name>] [--ac <text>]... [--exclude <text>]... | milestone card <milestone> | milestone review <milestone>'); process.exit(2); }
+    if (msub === 'verify') { const r = recordVerification(repo, need(pos[0], '<milestone>'), need(pos[1], '<item>'), { found: o.found, where: o.where, failed: o.failed, by: o.by, channel: o.channel });   // the owner's word fills an item of its verification
+      out({ id: r.data.id, verification: r.data.verification }, `${pos[1]} of ${r.data.id} recorded as ${o.failed ? 'not met' : 'met'}: ${o.found} (evidence: ${o.where})`); recordApproval(repo, [r.file], `verification item ${pos[1]} of the milestone ${r.data.id}`); process.exit(0); }
+    if (msub !== 'start') { console.error('usage: milestone archive <milestone>... --note "<why>" --by owner | milestone goal <milestone> "<new goal>" --by owner | milestone start <title> --request <goal> [--name <name>] [--ac <text>]... [--exclude <text>]... | milestone card <milestone> | milestone review <milestone> | milestone verify <milestone> <item> --found "<text>" --where "<text>" [--failed] --by owner'); process.exit(2); }
     const r = startMilestone({ repo, title: need(pos[0], '<title>'), request: need(o.request, '--request'), name: o.name, criteria: o.ac, excludes: o.exclude, branch: o.branch });
     out({ id: r.id, file: r.file, status: r.data.status, rank: r.data.rank, proposed: r.proposed, shortened: r.shortened, vague: r.vague }, warned(`started the milestone ${r.id} (refining)${r.proposed ? `, name proposed from the title${r.shortened ? ', shortened' : ''}` : ''}\n${r.file}`, r.vague));
   } else if (cmd === 'move-to') {
@@ -93,12 +103,16 @@ try {
   } else if (cmd === 'show') { const s = readSlice(repo, need(pos[0], '<id>')); console.log(o.json ? JSON.stringify({ ...s.data, steps: stepsOf(s) }, null, 1) : fs.readFileSync(s.file, 'utf8')); }
   else if (cmd === 'accept-card') console.log(acceptCard(repo, need(pos[0], '<id>')).trimEnd());
   else if (cmd === 'move') {
-    const r = moveSlice(repo, need(pos[0], '<id>'), need(pos[1], '<state>'), { by: o.by, channel: o.channel });
+    // a change being built is delivered by the check alone (the checkpoint moves it); a milestone is still delivered by hand
+    const was = readSlice(repo, need(pos[0], '<id>')).data; const id = was.id;
+    if (was.status === 'building' && pos[1] === 'delivered' && was.kind !== 'milestone') throw new Error(`${id} is being built: only the check marks it delivered: run the checkpoint (buddy checkpoint --slice ${id} ...); if its goal is wrong, send it back to definition on the owner's word (buddy move ${id} refining --by owner)`);
+    const r = moveSlice(repo, id, need(pos[1], '<state>'), { by: o.by, channel: o.channel, met: o.met ? String(o.met).split(',').map(x => x.trim()).filter(Boolean) : [], checked: o.checked });
     const unconfirmed = (r.unconfirmed || []).map(a => ({ message: `assumption ${a.id} is not confirmed by the owner: ${a.text}` }));
-    out({ id: r.id, status: r.data.status, ...(r.pieces ? { pieces: r.pieces } : {}), ...(r.vague ? { vague: r.vague } : {}), ...(r.unconfirmed ? { unconfirmed: r.unconfirmed } : {}), ...(r.no_screens ? { no_screens: r.no_screens } : {}) }, warned(`${r.id} is now ${r.data.status}${r.pieces?.length ? `, with its delivered pieces: ${r.pieces.join(', ')}` : ''}`, [...(r.vague || []), ...unconfirmed, ...(r.no_screens ? [r.no_screens] : [])]));
+    const next = r.review_next ? `\nthat was the last change of the milestone ${r.review_next.title} [${r.review_next.id}]: offer the owner its review now, unasked (buddy milestone review ${r.review_next.id}); accepting each change is not accepting the milestone` : '';
+    out({ id: r.id, status: r.data.status, ...(r.review_next ? { review_next: r.review_next } : {}), ...(r.pieces ? { pieces: r.pieces } : {}), ...(r.vague ? { vague: r.vague } : {}), ...(r.unconfirmed ? { unconfirmed: r.unconfirmed } : {}), ...(r.no_screens ? { no_screens: r.no_screens } : {}), ...(r.ready_warnings ? { ready_warnings: r.ready_warnings } : {}) }, warned(`${r.id} is now ${r.data.status}${r.pieces?.length ? `, with its delivered pieces: ${r.pieces.join(', ')}` : ''}${next}`, [...(r.vague || []), ...unconfirmed, ...(r.no_screens ? [r.no_screens] : []), ...(r.ready_warnings || [])]));
     // the owner's acceptance, and his go-ahead for a milestone (recorded by moving it to building), are committed at once (R281)
     const goAhead = r.data.status === 'building' && r.data.kind === 'milestone';   // the go-ahead takes the milestone's whole plan with it (R282)
-    const what = r.data.status === 'accepted' ? `acceptance of ${r.id}` : goAhead ? `go-ahead for the milestone ${r.id} and its plan` : null;
+    const what = r.data.status === 'accepted' ? `acceptance of ${r.id}` : goAhead ? `go-ahead for the milestone ${r.id} and its plan` : was.status === 'building' && r.data.status === 'refining' ? `decision to send ${r.id} back to definition` : null;
     if (what) recordApproval(repo, goAhead ? planFiles(repo, r.id) : r.files || [r.file], what);
   } else if (cmd === 'step') {
     const sub = pos.shift(); const id = need(pos[0], '<id>');
@@ -147,5 +161,5 @@ try {
     else if (sub === 'edit') { const r = goalSet(repo, id, cmd, need(pos[1], ref), need(pos[2], '<text>')); out({ id, [cmd]: r.data[cmd], ...(cmd === 'criteria' ? { vague: r.vague } : {}) }, warned(`corrected ${g.one} ${r.ref} of ${id}`, r.vague)); }
     else if (sub === 'remove') { const r = goalRemove(repo, id, cmd, need(pos[1], ref)); out({ id, [cmd]: r.data[cmd] || [] }, `removed ${g.one} ${r.ref} from ${id}`); }
     else { console.error(`usage: ${cmd} add <id> <text> | ${cmd} edit <id> ${ref} <text> | ${cmd} remove <id> ${ref}`); process.exit(2); }
-  } else { console.error('usage: slice.mjs start|milestone|move-to|rank|list|show|rename|move|step|assume|decision|screens|divergence|try|unverified|criteria|excludes (see the header of this file)'); process.exit(2); }
+  } else { console.error('usage: slice.mjs start|milestone|move-to|rank|list|show|rename|move|step|assume|decision|screens|divergence|try|unverified|criteria|excludes (buddy help slice gives every option)'); process.exit(2); }
 } catch (e) { console.error(`refused: ${e.message}`); process.exit(1); }

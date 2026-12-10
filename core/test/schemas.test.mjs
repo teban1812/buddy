@@ -102,7 +102,7 @@ test('every slice-id pattern in the schemas is the one in the code (R86), so the
   const found = [];
   const walk = (x, at) => { if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) if (k === 'pattern' && /a-z0-9\]\+\(\?:-/.test(v)) found.push([at, v]); else walk(v, `${at}.${k}`); };
   for (const k of ['slice', 'question', 'decision', 'finding']) walk(JSON.parse(fs.readFileSync(path.join(HERE, '..', 'schemas', `${k}.schema.json`), 'utf8')), k);
-  assert.deepEqual(found.map(f => f[0]), ['slice.properties.id', 'slice.properties.depends_on.items', 'question.properties.slice', 'decision.properties.slice', 'finding.properties.slice']);
+  assert.deepEqual(found.map(f => f[0]), ['slice.properties.id', 'slice.properties.depends_on.items', 'slice.properties.corrects', 'question.properties.slice', 'decision.properties.slice', 'finding.properties.slice']);
   for (const [at, p] of found) assert.equal(p, SLICE_ID.source, at);
 });
 test('slice: unknown references and an accepted slice with an open finding', WORKSHOP, () => {

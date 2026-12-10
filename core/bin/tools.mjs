@@ -1,16 +1,21 @@
 #!/usr/bin/env node
-// usage: see USAGE. The setting of this environment: which tools it has and the word of each level (Dev and the reviewer work in Buddy's tool, R235).
+// usage: tools.mjs                                          show the setting and what each tool offers today
+//        tools.mjs word <claude|agy> <level> <word> [<effort>]  the word of a level (economical, balanced, strong), with an optional effort; - takes it away
+//        tools.mjs language <en|es>                          the language of the panels beside the conversation (English when unset)
+//        tools.mjs seen                                      clear the corrections Buddy made, once you have been told
+//        tools.mjs reset                                     forget the setting and start again from what Buddy finds
+//
+// The setting of this environment, kept in your home folder: which tools it has and the word of each level. Dev and the reviewer work in Buddy's tool.
+// example: buddy tools word claude strong opus high
+import { fileURLToPath } from 'node:url';
+import { usageOf } from '../src/proc.mjs';
 import { effective, offers, resolveLevel, setWord, resetSetting, clearNotes, setLanguage, languageOf, languageSet, LANGUAGES, TOOLS, LEVELS } from '../src/tools.mjs';
 
-const USAGE = 'usage: buddy tools                                          show the setting and what each tool offers today\n'
-  + '       buddy tools word <claude|agy> <level> <word> [<effort>]  the word of a level (economical, balanced, strong), with an optional effort; - takes it away\n'
-  + '       buddy tools language <en|es>                          the language of the panels beside the conversation (English when unset)\n'
-  + '       buddy tools seen                                      clear the corrections Buddy made, once you have been told\n'
-  + '       buddy tools reset                                     forget the setting and start again from what Buddy finds';
+const USAGE = usageOf(fileURLToPath(import.meta.url), { short: true });
 const bad = m => { console.error(`error: ${m}\n${USAGE}`); process.exit(2); };
 try {
   const [cmd, ...a] = process.argv.slice(2);
-  if (cmd === '--help' || cmd === 'help') { console.log(USAGE); process.exit(0); }
+  if (cmd === '--help' || cmd === 'help') { console.log(usageOf(fileURLToPath(import.meta.url))); process.exit(0); }
   if (cmd === 'word') { if (a.length < 3 || a.length > 4) bad('word takes a tool, a level, a word and optionally an effort'); setWord(a[0], a[1], a[2], a[3]); }
   else if (cmd === 'language') { if (a.length !== 1) bad('language takes one code: en or es'); setLanguage(a[0]); }
   else if (cmd === 'seen') clearNotes();

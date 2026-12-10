@@ -160,7 +160,8 @@ test('the CLI: start, step, status, move and verify --canonical, with the short 
   assert.equal(run('move', id, 'ready').status, 0); assert.equal(run('move', id, 'building').status, 0); assert.equal(run('step', 'done', id, '1').status, 0);
   assert.match(run('status').stdout, /\[1\/1\]/);
   const bad = run('move', id, 'accepted', '--by', 'owner'); assert.equal(bad.status, 1); assert.match(bad.stderr, /refused: a slice cannot go from building to accepted/);
-  assert.equal(run('move', id, 'delivered').status, 0);
+  const byHand = run('move', id, 'delivered'); assert.equal(byHand.status, 1); assert.match(byHand.stderr, /only the check marks it delivered/);   // the checkpoint delivers it (AC2 of send-building-change-back-to-refining)
+  moveSlice(d, id, 'delivered');
   const v = spawnSync(process.execPath, [BUDDY, 'verify', path.join(d, 'docs'), '--canonical'], { encoding: 'utf8' }); assert.equal(v.status, 0, v.stdout + v.stderr);
   const file = path.join(d, 'docs/buddy/backlog', `${new Date().toISOString().slice(0, 10)}-${id}`, 'change.md'); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('status: delivered', 'status:   delivered'));
   const v2 = spawnSync(process.execPath, [BUDDY, 'verify', path.join(d, 'docs'), '--canonical'], { encoding: 'utf8' }); assert.equal(v2.status, 1); assert.match(v2.stderr, /not in canonical form/);
@@ -204,13 +205,13 @@ test('confirmAllAssumed says ok to everything assumed in the batch, and the CLI 
   assert.equal(loadBatchFile(f).status, 'closed');
 });
 import { loadBoard, boardText, boardHtml } from '../src/board.mjs';
-test('the acceptance records its channel and its assurance level: recorded, not signed (R61), and the board and the view say so', () => {
+test('the acceptance records its channel and its assurance level: recorded, not signed (R61); the view says so and the board says it in plain words (fix-what-the-trial-found, AC4)', () => {
   const d = repo(); const s = mk(d); withWays(d, s.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, s.id, to);
   assert.throws(() => moveSlice(d, s.id, 'accepted', { by: 'owner', channel: 'telepathy' }), /channel must be/);
   moveSlice(d, s.id, 'accepted', { by: 'owner', channel: 'chat', now: clock() });
   const a = readSlice(d, s.id).data.accepted; assert.equal(a.channel, 'chat'); assert.equal(a.assurance, 'recorded'); assert.deepEqual(canon(d), []);
-  const text = boardText(loadBoard(d, '2026-10-31T18:00:00Z')); assert.match(text, new RegExp(`accepted \\(1\\)\\n  ${s.id}  Save books  · accepted, recorded only`));
-  assert.match(boardHtml(loadBoard(d, '2026-10-31T18:00:00Z')), /accepted, recorded only/);
+  const text = boardText(loadBoard(d, '2026-10-31T18:00:00Z')); assert.match(text, new RegExp(`accepted \\(1\\)\\n  ${s.id}  Save books  · accepted by you`));
+  assert.match(boardHtml(loadBoard(d, '2026-10-31T18:00:00Z')), /accepted by you/);
   const cli = mk(d, { title: 'B' }); withWays(d, cli.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, cli.id, to); moveSlice(d, cli.id, 'accepted', { by: 'owner' });
   assert.equal(readSlice(d, cli.id).data.accepted.channel, 'cli');                                   // the CLI is the default channel
   const r = spawnSync(process.execPath, [BUDDY, 'move', cli.id, 'rework', '--repo', d], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); assert.equal(readSlice(d, cli.id).data.accepted, undefined);

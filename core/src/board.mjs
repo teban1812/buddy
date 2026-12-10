@@ -5,22 +5,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildIndex, refreshIndex } from './index.mjs';
 import { BUDDY_LOCAL } from './gitdir.mjs';
-import { readContext, docLanguage, riskState, stepRecords, stepWaitingText } from './context.mjs';
+import { readContext, docLanguage, untriedLimit, riskState, stepRecords, stepWaitingText } from './context.mjs';
 import { branchState } from './proc.mjs';
 import { workers as workersOf } from './workers.mjs';
-import { latestEvidence, pieceExceptions, openNotes, ESCALATED } from './evidence.mjs';
+import { latestEvidence, pieceExceptions, openNotes, ESCALATED, TIMED_OUT, checkTimes, checkTimesText, TIME_WORDS } from './evidence.mjs';
 import { named } from './ids.mjs';
 import { decisionTotals, decisionsLine, departures, departuresHead, departureText } from './decisions.mjs';
 import { boardMeasures } from './digest.mjs';
 import { languageOf, languageSet } from './tools.mjs';
-import { span } from './minutes.mjs';
+import { span, statusLines } from './minutes.mjs';
 import { prototypeFiles, manifestProblems } from './prototype.mjs';
+import { verificationOf } from './rules.mjs';
 import { requestTotals, requestTotalsText, requestNobodyText, proposedPriorities, proposedPrioritiesText, proposedDependenciesText, requestOrder, orderWarningsText } from './requests.mjs';
 
 export const STATES = ['refining', 'ready', 'building', 'blocked', 'delivered', 'rework', 'accepted', 'abandoned'];
 const CLOSED = ['accepted', 'abandoned'];
 export const mergeText = m => (m ? { merged: `merged into ${m.trunk}`, pending: `waiting to merge into ${m.trunk}`, unknown: 'branch not found here' }[m.state] ?? null : null);
-const ASSURANCE = { recorded: 'accepted, recorded only', signed: 'accepted, signed', host: 'accepted, approved on the host' };
+// How a change was accepted, in the owner's words (fix-what-the-trial-found, AC4): never "recorded only"; the view keeps the level for whoever audits it (R61).
+const ASSURANCE = { recorded: 'accepted by you', signed: 'accepted by you, with your signature', host: 'accepted by you, approved on the code\'s website' };
 
 export function age(since, now) {                      // whole units, no locale: "<1 h", "5 h", "2 d"
   const h = Math.floor((Date.parse(now) - Date.parse(since)) / 3600000);
@@ -52,7 +54,9 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   // Where a branch stands is read from git once per branch, not once per slice: every git call is a process, and on a machine that scans each one it is seconds.
   const seen = new Map(); const stateOf = br => { const k = br ?? ''; if (!seen.has(k)) seen.set(k, branchState(repo, br)); return seen.get(k); };
   const rec = new Map([...x.milestones, ...x.changes].map(r => [r.id, r]));
-  const row = r => ({ id: r.id, title: r.title, kind: r.kind, status: r.status, rank: r.rank, change: r.change, milestone: r.milestone, updated: r.updated, branch: r.branch, depends_on: r.depends_on, departures: r.departures, merge: r.status === 'accepted' ? stateOf(r.branch) : null, assurance: r.assurance, request: r.request, steps: { done: r.steps.done, total: r.steps.total }, screens: r.data.screens || [], howto: (r.data.howto || []).map(({ evidence, ...h }) => h) });
+  // Where the time of the checks went (measure-check-times): a change's are its own and its pieces', a milestone's those of its changes; null when none was checked
+  const timesOf = keep => { const evs = x.evidence.filter(e => rec.has(e.slice) && keep(rec.get(e.slice))); return evs.length ? checkTimes(evs) : null; };
+  const row = r => ({ id: r.id, check_times: timesOf(r.kind === 'milestone' ? s => s.milestone === r.id : s => s.id === r.id || s.change === r.id), title: r.title, kind: r.kind, status: r.status, rank: r.rank, change: r.change, milestone: r.milestone, updated: r.updated, branch: r.branch, depends_on: r.depends_on, departures: r.departures, merge: r.status === 'accepted' ? stateOf(r.branch) : null, assurance: r.assurance, request: r.request, corrects: r.data.corrects ?? null, steps: { done: r.steps.done, total: r.steps.total }, screens: r.data.screens || [], howto: (r.data.howto || []).map(({ evidence, ...h }) => h) });
   const all = [...x.milestones, ...x.changes].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id)).map(row);
   // Milestones (R118) are listed apart, each with how many of its changes are accepted and how many are in each group of its page's bar (R285: the panels draw
   // the same groups from here, so the panel, the page and this board never disagree); the changes and slices carry their milestone.
@@ -63,9 +67,33 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
     const a = arch.get(ms[0].id); return { batch, note: a.note, at: a.at, milestones: ms, changes: ms.reduce((n, m) => n + m.list.length, 0) };
   });
   const rows = all.filter(r => r.kind !== 'milestone' && !gone(r));
-  const milestones = all.filter(r => r.kind === 'milestone' && !gone(r)).map(r => { const { id, title, status, rank, updated, branch } = r;
-    const ch = rows.filter(r => r.milestone === id && !r.change); return { id, title, request: r.request, status, rank, updated, branch, changes: { accepted: ch.filter(r => r.status === 'accepted').length, total: ch.length }, groups: groupCounts(rows, ch) };
+  // Rework as a cost (show-rework-as-cost), counted and never timed, only from what Buddy records when it happens (AC3): each check committed beside a record
+  // (a check stopped because the machine did not finish in time is not a round), the states in each record's git history, a fix's `corrects`, and the QA reports.
+  let lines_ = null; const lineOf = r => (lines_ ??= statusLines(repo))(r); const moves = id => lineOf(rec.get(id)).map(([, s]) => s);
+  const checks = new Map(); for (const e of x.evidence) if (e.file.startsWith('docs/') && e.decision !== 'SUITE' && !e.reasons.some(t => t.startsWith(TIMED_OUT))) checks.set(e.slice, (checks.get(e.slice) || 0) + 1);
+  for (const r of rows) r.rounds = Math.max(0, (checks.get(r.id) || 0) - 1);
+  const reworkOf = (list, mid) => { const w = { built: 0, after_delivery: 0, to_definition: 0, rounds: 0, fixes: 0, partial: 0, qa: qaCounts(repo, list.map(c => rec.get(c.id).file)) };
+    for (const c of list.filter(c => c.status !== 'abandoned')) {
+      const own = [c, ...rows.filter(p => p.change === c.id)]; const h = own.map(p => moves(p.id)); const pairs = h.flatMap(s => s.slice(1).map((to, i) => [s[i], to]));
+      const st = stageOf(rows, c); const built = h.some(s => s.includes('building')); if (!built && !['dev', 'built', 'done'].includes(st)) continue;   // a change that never reached building has no rework
+      w.built++; w.rounds += own.reduce((n, p) => n + p.rounds, 0); if (!built || (!own.some(p => checks.has(p.id)) && ['built', 'done'].includes(st))) w.partial++;   // A1: a move or every check missing
+      if (pairs.some(([a, b]) => ['delivered', 'accepted'].includes(a) && !CLOSED.includes(b))) w.after_delivery++;
+      if (pairs.some(([a, b]) => b === 'refining' && ['building', 'blocked', 'rework', 'delivered'].includes(a))) w.to_definition++;
+    }
+    w.fixes = rows.filter(f => f.kind === 'fix' && f.status !== 'abandoned' && rec.has(f.corrects) && (rec.get(f.corrects).milestone ?? null) === mid).length; return w; };
+  // its own verification, apart (record-milestone-verification-items, AC3): an item open keeps it from looking done; null when it has none
+  const verOf = m => { const v = verificationOf(repo, m, { now: now ? new Date(now) : new Date() }); return v.length ? { done: v.filter(i => i.done).length, total: v.length, open: v.filter(i => !i.done).map(i => ({ id: i.id, text: i.text, must: i.zone === 'must' && !i.adr })) } : null; };
+  const milestones = all.filter(r => r.kind === 'milestone' && !gone(r)).map(r => { const { id, title, status, rank, updated, branch, check_times } = r;
+    const ch = rows.filter(r => r.milestone === id && !r.change); return { id, title, request: r.request, status, rank, updated, branch, check_times, changes: { accepted: ch.filter(r => r.status === 'accepted').length, total: ch.length }, groups: groupCounts(rows, ch), stages: stageCounts(rows, ch), rework: reworkOf(ch, id), verification: verOf(rec.get(id)) };
   });
+  // How long each open change has been in its stage (show-three-stages-from-records, AC2): since it last moved into it, read from its record's history and its pieces'.
+  const open = rows.filter(r => !r.change && !CLOSED.includes(r.status));
+  for (const r of open) {
+    const own = [r, ...rows.filter(p => p.change === r.id)]; const st = new Map(); let was = null; let since = null;
+    const steps = own.flatMap(p => lineOf(rec.get(p.id)).map(([at, status]) => ({ at, id: p.id, status }))).sort((a, c) => a.at - c.at);
+    for (const x of steps) { st.set(x.id, x.status); const k = stageOf([...st].map(([id, status]) => ({ id, status, change: id === r.id ? null : r.id })), { id: r.id, status: st.get(r.id) }); if (k !== was) { was = k; since = x.at; } }
+    r.stage = stageOf(rows, r); r.stage_since = was === r.stage && since != null ? new Date(since).toISOString().slice(0, 19) + 'Z' : r.updated;
+  }
   // The pulse: for every slice being built, the Dev registered for it and when it was last seen (the worker registry, R60). Silence is shown, not hidden.
   const reg = workersOf(repo, { now: () => new Date(now) });
   for (const r of rows.filter(x => x.status === 'building')) {
@@ -96,11 +124,19 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
       waiting.push({ kind: 'accept', text: `try and accept: ${c.title} [${c.id}]${tail(ps.reduce((n, p) => n + (p.departures || 0), c.departures || 0), notes)}`, ref: c.id, since: ps.map(p => p.updated).sort().pop(), notes });
     }
   }
+  // each costly decision nobody specified, from the latest check of a change or piece still open, until the owner answers it: he lowers it to cheap
+  // (buddy slice decision ... cheap --by owner), the change is accepted or abandoned, or a newer check no longer lists it (fix-what-the-second-trial-found, AC1)
+  for (const r of rows) if (!CLOSED.includes(r.status)) for (const d of (latest(r)?.unspecified || []).filter(d => d.costly)) { const c = byId.get(r.change) ?? r;
+    waiting.push({ kind: 'accept', text: `decide: ${d.text} (a costly decision nobody specified, in ${c.title} [${c.id}]${c !== r ? `, its piece ${r.id}` : ''}; it stays, or it changes: buddy slice accept-card ${c.id})`, ref: `${r.id}#${d.n}`, since: latest(r).when ?? r.updated }); }   // kind accept: the panels' Decide button; its ref (piece#n) keeps it on a line of its own
   for (const m of milestones) if (m.status === 'delivered') waiting.push({ kind: 'accept', text: `accept the milestone: ${m.title} [${m.id}]`, ref: m.id, since: m.updated });
+  // its last change accepted, a milestone still being built waits for its review with Buddy, then the owner's acceptance (fix-what-the-trial-found, AC8)
+  for (const m of milestones) if (m.status === 'building' && m.changes.accepted && lastClosed(rows, m.id)) waiting.push({ kind: 'accept', text: `review the milestone with Buddy, then accept it: ${m.title} [${m.id}] (every change of it is accepted)`, ref: m.id, since: m.updated });
   for (const b of batches.slice().sort((x, y) => x.id.localeCompare(y.id))) {
     const owner = byId.get(b.slice) ?? milestones.find(m => m.id === b.slice) ?? rows.find(r => rec.get(r.id).batches.includes(b.id));
     if (owner && CLOSED.includes(owner.status)) continue;
-    for (const q of b.questions || []) if (q.status === 'open' && q.blocking) waiting.push({ kind: 'answer', text: `answer: ${named(q.situation, q.id)}${owner ? ` (for ${owner.title} [${owner.id}])` : ''}`, ref: q.id, since: owner?.updated ?? null });
+    // a costly question that does not stop the work waits for him too, with the default the work goes on with (fix-what-the-trial-found, AC3)
+    for (const q of b.questions || []) if (q.status === 'open') { const dflt = q.blocking ? null : (q.options || []).find(o => o.id === (q.default ?? q.recommended))?.label;
+      waiting.push({ kind: 'answer', text: `answer: ${named(q.situation, q.id)}${owner ? ` (for ${owner.title} [${owner.id}])` : ''}${q.blocking ? '' : `; meanwhile the work goes on with ${dflt ?? 'the default'}`}`, ref: q.id, since: owner?.updated ?? null }); }
   }
   // A branch is ready to merge when it exists, is not merged into main, and every slice that names it is accepted or abandoned (R28, R62: accepting is per slice, merging is per branch).
   for (const br of [...new Set(rows.filter(r => r.branch).map(r => r.branch))].sort()) {
@@ -127,15 +163,18 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   waiting.sort((a, b) => order[a.kind] - order[b.kind] || String(a.ref).localeCompare(String(b.ref)));
   // The decisions of a log that says what is built (Buddy's own repository, R110): how many are decided and how many are not built yet.
   const decisions = x.decisions.some(d => d.built) ? decisionTotals(x.decisions) : null;
-  const discovery = current.length || milestones.some(m => m.status === 'building') ? null : discoveryStage(repo);
+  // discovery ends once a milestone is planned (its brief confirmed): its stage is no longer shown (fix-what-the-trial-found, AC4)
+  const discovery = current.length || x.milestones.length ? null : discoveryStage(repo);
   // The departures from must rules the owner decided with an ADR (R312), listed for the Standards Owner; they never wait for anyone.
-  return { now, panelLang, docLang: docLanguage(repo), project: path.basename(path.resolve(repo)), current, discovery, next, milestones, archived, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions, departures: departures(repo, x.decision_records) };
+  return { now, panelLang, docLang: docLanguage(repo), project: path.basename(path.resolve(repo)), current, discovery, next, milestones, backlog_stages: stageCounts(rows, rows.filter(r => !r.milestone && !r.change)), backlog_rework: reworkOf(rows.filter(r => !r.milestone && !r.change), null), untried: { count: rows.filter(r => !r.change && r.status === 'delivered').length, limit: untriedLimit(repo) }, archived, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions, departures: departures(repo, x.decision_records) };
 }
 
 // Several acceptances of one milestone are one line (R164): how many wait, since when, and the one way to see and answer them (the review of the
 // milestone; acceptance stays per change). A change that needs a decision of the owner, not only an acceptance (an exception or a departure
 // from the prototype), is named on its own under its milestone, so a group line never hides it. Questions, costly exceptions, priorities,
 // dependencies and warnings are not acceptances and keep their own lines. Only the text view groups; `waiting` keeps every item.
+// Every change of a milestone accepted or abandoned (its pieces too), at least one accepted: its review comes next.
+export const lastClosed = (rows, mid) => { const ch = rows.filter(r => r.milestone === mid); return ch.length > 0 && ch.every(r => CLOSED.includes(r.status)) && ch.some(r => r.status === 'accepted'); };
 export function groupWaiting(waiting, rows, milestones) {
   const byId = new Map(rows.map(r => [r.id, r])); const mil = id => (id ? milestones.find(m => m.id === id) : null);
   const isAccept = w => w.kind === 'accept' && byId.has(w.ref);
@@ -148,7 +187,7 @@ export function groupWaiting(waiting, rows, milestones) {
     const k = key(w); if (seen.has(k)) continue; seen.add(k);
     const ws = tally.get(k); const m = mil(k); const oldest = ws.map(x => x.since).filter(Boolean).sort()[0] ?? null;
     const own = waiting.filter(x => isAccept(x) && key(x) === k && !clean(x));
-    view.push({ kind: 'accept', ref: k, since: oldest, under: own, text: m
+    view.push({ kind: 'accept', ref: k, since: oldest, under: own, count: ws.length, text: m
       ? `${m.title} [${m.id}]: ${ws.length} changes wait for your acceptance (see each and answer: buddy milestone review ${m.id})`
       : `Outside any milestone: ${ws.length} changes wait for your acceptance (see them: buddy slice list, then buddy slice accept-card <change>)` });
   }
@@ -177,6 +216,7 @@ export function boardText(b) {
   const cur = b.current || [];
   const out = [`BOARD  ${b.now.slice(0, 16).replace('T', ' ')} UTC`, '', ...(cur.length > 1 ? [`Now (${cur.length})`, ...cur.map(c => `  - ${currentText(c)}`)] : [nowLine(b)]), nextLine(b), '', (b.view ?? b.waiting).length ? `Waiting for you (${(b.view ?? b.waiting).length})` : 'Nothing is waiting for you.'];
   for (const w of b.view ?? b.waiting) { out.push(`  - ${waitLine(w, b.now)}`); for (const u of w.under || []) out.push(`      - ${waitLine(u, b.now)}`); }
+  if (b.untried?.count) out.push('', untriedText(b.untried));
   if (b.requests) out.push('', requestTotalsText(b.requests));
   if (b.decisions) out.push('', decisionsLine(b.decisions));
   if (b.departures?.length) out.push('', departuresHead(b.departures), ...b.departures.map(x => `  - ${departureText(x)}`));
@@ -185,9 +225,9 @@ export function boardText(b) {
     for (const st of STATES) {
       const rs = slices.filter(r => r.status === st); if (!rs.length) continue;
       out.push('', `${pad}${st} (${rs.length})`);
-      if (st === 'accepted') { for (const r of rs) out.push(`${pad}  ${r.id}  ${titleText(r)}  · ${[ASSURANCE[r.assurance], mergeText(r.merge)].filter(Boolean).join(' · ')}`); continue; }
+      if (st === 'accepted') { for (const r of rs) out.push(`${pad}  ${r.id}  ${titleText(r)}  · ${[ASSURANCE[r.assurance], mergeText(r.merge), roundsText(r)].filter(Boolean).join(' · ')}`); continue; }
       if (CLOSED.includes(st)) { out.push(`${pad}  ${rs.map(r => `${r.title} [${r.id}]`).join(', ')}`); continue; }
-      for (const r of rs) out.push(`${pad}  ${r.id}  ${r.kind.padEnd(8)} ${[titleText(r), r.change ? `<${named(title(r.change), r.change)}>` : null, r.steps.total ? `[${r.steps.done}/${r.steps.total}]` : null, waitsText(r), `· ${age(r.updated, b.now)}`, pulseText(r.pulse)].filter(Boolean).join('  ')}`);
+      for (const r of rs) out.push(`${pad}  ${r.id}  ${r.kind.padEnd(8)} ${[titleText(r), r.change ? `<${named(title(r.change), r.change)}>` : null, r.steps.total ? `[${r.steps.done}/${r.steps.total}]` : null, waitsText(r), `· ${age(r.updated, b.now)}`, r.stage_since ? `· ${STAGE_WORDS.en[r.stage]} for ${age(r.stage_since, b.now)}` : null, r.rounds ? `· ${roundsText(r)}` : null, pulseText(r.pulse)].filter(Boolean).join('  ')}`, ...(r.check_times && !r.change ? [`${pad}      check time: ${checkTimesText(r.check_times)}`] : []));
     }
   };
   // With milestones the board groups the changes under their milestone, then the backlog (R118); without one, the backlog is all there is.
@@ -195,10 +235,10 @@ export function boardText(b) {
   if (!ms.length) states(b.slices, '');
   else {
     for (const m of ms) {
-      out.push('', `MILESTONE  ${m.id}  ${m.title}  · ${m.status} · ${m.changes.accepted} of ${m.changes.total} change(s) accepted${m.groups && m.groups.done < m.changes.total ? ` (${groupsText(m.groups)})` : ''}`);
+      out.push('', `MILESTONE  ${m.id}  ${m.title}  · ${m.status}${m.status === 'accepted' && m.verification?.open.length ? ', its verification open' : ''}`, ...(m.stages?.total ? [`  ${stagesText(m.stages)}`] : []), ...(m.verification ? [`  ${verificationWords(m.verification)}`] : []), ...reworkLine(m.rework), ...(m.check_times ? [`  check time: ${checkTimesText(m.check_times)}`] : []));
       const rs = b.slices.filter(r => r.milestone === m.id); if (rs.length) states(rs, '  '); else out.push('  (no changes yet)');
     }
-    const rest = b.slices.filter(r => !r.milestone); out.push('', `BACKLOG  ${rest.filter(r => !r.change).length} change(s) of no milestone`); states(rest, '  ');
+    const rest = b.slices.filter(r => !r.milestone); out.push('', `BACKLOG  ${rest.filter(r => !r.change).length} change(s) of no milestone`, ...(b.backlog_stages?.total ? [`  ${stagesText(b.backlog_stages)}`] : []), ...reworkLine(b.backlog_rework)); states(rest, '  ');
   }
   const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;   // each batch of archived milestones, folded in one line (R243)
   for (const a of b.archived || []) out.push('', `ARCHIVED  batch ${a.batch} · ${a.at.slice(0, 10)} · ${a.note} · ${pl(a.milestones.length, 'milestone')}, ${pl(a.changes, 'change')}: ${a.milestones.map(m => `${m.title} [${m.id}]`).join(', ')}`);
@@ -215,9 +255,9 @@ const W = {
   now: ['Now', 'Ahora'], idle: ['nothing is being built', 'nadie está construyendo'], d1: ['Discovering the product: stage 1 of 3 (research and brief)', 'Descubriendo el producto: etapa 1 de 3 (investigación y brief)'], d2: ['Discovering the product: stage 2 of 3 (flows and wireframes)', 'Descubriendo el producto: etapa 2 de 3 (flujos y wireframes)'], d3: ['Discovering the product: stage 3 of 3 (prototype and its test)', 'Descubriendo el producto: etapa 3 de 3 (prototipo y su prueba)'], step: ['step {0} of {1}: {2}', 'paso {0} de {1}: {2}'],
   next: ['Next', 'Sigue'], queued: ['nothing queued', 'nada en cola'], nextMs: ['milestone {0} [{1}] · waits for your go-ahead', 'hito {0} [{1}] · espera tu visto bueno'],
   waitsFor: ['waits for: {0}', 'espera a: {0}'], waitsNext: ['waits for {0}', 'espera a {0}'], aband: ['its dependency {0} was abandoned', 'su dependencia {0} fue descartada'], pieceOf: ['a piece of {0}', 'una pieza de {0}'],
-  overall: ['Progress by milestone', 'Avance por hito'], pct: ['accepted: {0} of {1} changes in the milestones', 'aceptados: {0} de {1} cambios en los hitos'],
-  outside: ['outside the percentage', 'fuera del porcentaje'], chg: ['{0?change|changes}', '{0?cambio|cambios}'], state: ['State', 'Estado'],
-  ms: ['Milestone', 'Hito'], accH: ['Accepted', 'Aceptados'], loose: ['Changes of no milestone', 'Cambios sin hito'], progress: ['Progress', 'Avance'],
+  overall: ['Progress by milestone', 'Avance por hito'], nOf: ['{0} of {1}', '{0} de {1}'], inStage: ['{0} in this stage', '{0} en esta etapa'],
+  st_spec: ['In specification', 'En especificación'], st_dev: ['In development', 'En desarrollo'], st_built: ['Built, not accepted', 'Construidos sin aceptar'], st_done: ['In verification or done', 'En verificación o hechos'], chg: ['{0?change|changes}', '{0?cambio|cambios}'], state: ['State', 'Estado'],
+  rwT: ['Rework, counted from the records', 'Retrabajo, contado desde los registros'], ms: ['Milestone', 'Hito'], loose: ['Changes of no milestone', 'Cambios sin hito'],
   acc: ['{0} of {1} accepted', '{0} de {1} aceptados'], none: ['Nothing yet.', 'Nada por ahora.'], steps: ['{0} of {1} steps', '{0} de {1} pasos'], tasks: ['{0} of {1} tasks', '{0} de {1} tareas'], pieceNow: ['piece {0} of {1}', 'pieza {0} de {1}'], pcsBar: ['{0} of {1} delivered · {2} accepted', '{0} de {1} entregadas · {2} aceptadas'],
   pcsFold: ['See the {0} pieces', 'Ver las {0} piezas'], pieceWait: ['Delivered, waits for the rest', 'Entregada, espera al resto'],
   tag: ['building now', 'en construcción ahora'], stalled: ['STALLED? Dev last seen {0} ago', '¿ATASCADA? Dev visto hace {0}'],
@@ -230,7 +270,7 @@ const W = {
   g_owner: ['Waiting for you', 'Espera por ti'], g_agent: ['In progress', 'En marcha'], g_define: ['To define', 'Por definir'], g_done: ['Done', 'Hecho'],
   h_owner: ['Try them and accept, or say what is wrong.', 'Pruébalas y acéptalas, o di qué está mal.'], h_agent: ['Buddy and Dev are working on these.', 'Buddy y Dev trabajan en estas.'],
   h_define: ['Refined with you before they are built.', 'Se refinan contigo antes de construirse.'],
-  recorded: ['accepted, recorded only', 'aceptada, solo registrada'], signed: ['accepted, signed', 'aceptada, firmada'], host: ['accepted, approved on the host', 'aceptada, aprobada en el host'],
+  recorded: ['accepted by you', 'aceptada por ti'], signed: ['accepted by you, with your signature', 'aceptada por ti, con tu firma'], host: ['accepted by you, approved on the code\'s website', 'aceptada por ti, aprobada en la web del código'],
   asked: ['you were asked {0} {0?time|times}; it waited for you {1}', 'te preguntó {0} {0?vez|veces}; te esperó {1}'], stagesT: ['Average time a change spent in each stage:', 'Tiempo medio de un cambio en cada etapa:'],
   procT: ['How the process is going', 'Cómo va el proceso'], procFor: ['Milestone in progress: {0}', 'Hito en curso: {0}'],
   mixT: ['Work mix, last {0} days ({1} lines)', 'Mezcla de trabajo, últimos {0} días ({1} líneas)'], routesT: ['Routes used, last {0} days', 'Rutas usadas, últimos {0} días'],
@@ -283,6 +323,34 @@ const GROUP = { refining: 'define', ready: 'agent', building: 'agent', blocked: 
 const GROUPS = ['owner', 'agent', 'define', 'done']; export const BARS = ['done', 'owner', 'agent', 'define'];   // the bars read left to right: done first, then your turn, then in progress, then to define
 // How many of `list` (a milestone's changes) are in each group of the bar, by what each change is in (its pieces' state): the page's bar, `buddy board` and the panels (R285).
 export const groupCounts = (rows, list) => Object.fromEntries(BARS.map(g => [g, list.filter(r => (GROUP[effState(rows, r)] ?? 'agent') === g).length]));
+// The four stages of a milestone (show-three-stages-from-records, A1), from the states Buddy records; an abandoned change is not counted. The board text, its page,
+// the digest and both panels word these same counts (the panels with a copy of STAGE_WORDS and stagesText in panel/claude/hooks/words.js: core/test/stages.test.mjs).
+const STAGE_OF = { refining: 'spec', ready: 'spec', building: 'dev', blocked: 'dev', rework: 'dev', delivered: 'built', accepted: 'done' };
+export const STAGE_KEYS = ['spec', 'dev', 'built', 'done'];
+export const stageOf = (rows, r) => STAGE_OF[CLOSED.includes(r.status) ? r.status : effState(rows, r)] ?? null;
+export const stageCounts = (rows, list) => { const k = list.map(r => stageOf(rows, r)).filter(Boolean); return { ...Object.fromEntries(STAGE_KEYS.map(s => [s, k.filter(x => x === s).length])), total: k.length }; };
+export const STAGE_WORDS = { en: { spec: 'in specification', dev: 'in development', built: 'built, not accepted', done: 'in verification or done', of: 'of' }, es: { spec: 'en especificación', dev: 'en desarrollo', built: 'construidos sin aceptar', done: 'en verificación o hechos', of: 'de' } };
+// A milestone's verification in one line (board text, page): how many items are done, and the open ones, the mandatory ones said so.
+export const verificationWords = (v, l = 'en') => { const es = l === 'es'; const open = v.open.map(i => `${i.id}${i.must ? (es ? ' (obligatoria)' : ' (mandatory)') : ''}`).join(', ');
+  return `${es ? 'verificación' : 'verification'}: ${v.done} ${es ? 'de' : 'of'} ${v.total} ${es ? 'hechas' : 'done'}${open ? ` · ${es ? 'abiertas' : 'open'}: ${open}` : ''}`; };
+export const stagesText = (s, l = 'en') => { const w = STAGE_WORDS[l] ?? STAGE_WORDS.en; return STAGE_KEYS.map(k => `${s[k]} ${w.of} ${s.total} ${w[k]}`).join(' · '); };
+// The problems a QA audit found (show-rework-as-cost, AC4), from the reports in each change's qa/ folder: a finding (`### [Severity]`, a Note is not one) whose `**Breaks:**`
+// names a rule or a criterion broke one already written, `none` none; a report written before that line (A2) leaves its findings not classified.
+export const qaCounts = (repo, files) => { const q = { breaks: 0, unwritten: 0, unclassified: 0 };
+  for (const d of files.map(f => path.join(repo, path.dirname(f), 'qa')).filter(d => fs.existsSync(d))) for (const f of fs.readdirSync(d).filter(n => n.endsWith('.md')).sort())
+    for (const b of fs.readFileSync(path.join(d, f), 'utf8').split(/^### \[/m).slice(1).filter(b => !/^Note\]/i.test(b))) { const m = /^- \*\*Breaks:\*\*\s*(.*)$/m.exec(b); q[!m ? 'unclassified' : /^none\b/i.test(m[1]) ? 'unwritten' : 'breaks']++; }
+  return q; };
+// The rework of a milestone in words (board text, page, digest; the panels with a copy in panel/claude/hooks/words.js: core/test/rework.test.mjs): counts, never a time.
+export const REWORK_WORDS = { en: { head: 'rework', built: 'changes built', after_delivery: 'sent back after delivery', to_definition: 'sent back to definition while built', rounds: 'review rounds after the first', fixes: 'fixes of something accepted', qa: 'QA problems breaking a written rule', of: 'of', unclassified: 'not classified', partial: 'partial: history missing for' },
+  es: { head: 'retrabajo', built: 'cambios construidos', after_delivery: 'devueltos tras la entrega', to_definition: 'devueltos a definición en construcción', rounds: 'rondas de revisión tras la primera', fixes: 'correcciones de algo aceptado', qa: 'problemas de QA que rompen una regla escrita', of: 'de', unclassified: 'sin clasificar', partial: 'parcial: falta la historia de' } };
+export const reworkText = (r, l = 'en') => { const w = REWORK_WORDS[l] ?? REWORK_WORDS.en; const q = r.qa ?? {}; const n = (q.breaks || 0) + (q.unwritten || 0) + (q.unclassified || 0);
+  return [...['built', 'after_delivery', 'to_definition', 'rounds', 'fixes'].map(k => `${w[k]} ${r[k]}`), ...(n ? [`${w.qa} ${q.breaks} ${w.of} ${n}${q.unclassified ? `, ${q.unclassified} ${w.unclassified}` : ''}`] : []), ...(r.partial ? [`${w.partial} ${r.partial} ${w.of} ${r.built}`] : [])].join(' · '); };
+const reworkLine = r => (r?.built || r?.fixes ? [`  ${REWORK_WORDS.en.head}: ${reworkText(r)}`] : []);
+export const roundsText = (r, l = 'en') => (r.rounds ? `${REWORK_WORDS[l].rounds} ${r.rounds}` : null);   // a change's own, on its line
+// The delivered changes that wait to be tried, against the project's limit (try-while-buddy-builds, AC4): a change waits from its delivery until the owner
+// accepts it or sends it back (or it is abandoned), only from its recorded state. Board text, page, digest; the panels with a copy in panel/claude/hooks/words.js.
+export const UNTRIED_WORDS = { en: { head: 'Delivered changes waiting to be tried', of: 'of', full: 'at the limit' }, es: { head: 'Cambios entregados que esperan ser probados', of: 'de', full: 'en el límite' } };
+export const untriedText = (u, l = 'en') => { const w = UNTRIED_WORDS[l] ?? UNTRIED_WORDS.en; return `${w.head}: ${u.count} ${w.of} ${u.limit}${u.count >= u.limit ? ` · ${w.full}` : ''}`; };
 export const groupsText = g => BARS.filter(k => g[k]).map(k => `${g[k]} ${W['g_' + k][0].toLowerCase()}`).join(' · ');
 // Every text meets 4.5:1 and every part of a bar 3:1 against what is behind it, in light and in dark (live-board AC16, the audit's S2, S3); the ink on the owner's colour is dark in dark mode.
 const style = `:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mute:#6b6b70;--line:#e4e4e0;--owner:#9a5100;--on-owner:#fff;--owner-bg:#fff4e5;--agent:#2461c4;--agent-bg:#eaf1fd;--define:#85858d;--define-bg:#eeeeec;--done:#23744a;--done-bg:#e8f5ee;--blocked:#c0392b}
@@ -308,7 +376,7 @@ h1{font-size:22px;margin:0}.where{display:flex;flex-wrap:wrap;gap:4px 12px;align
 summary{cursor:pointer}summary.meta{display:list-item;margin-left:18px;color:var(--ink);text-decoration:underline}.fold>summary,.group.done>summary{display:list-item;margin-left:18px}ul.l{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}.fold ul.l,.group.done ul.l{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
 .item{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px}.item.now{box-shadow:0 0 0 2px var(--agent)}.row{display:flex;gap:4px 8px;flex-wrap:wrap;align-items:center;margin-top:3px}.wl{margin:3px 0 0;font-size:12px;color:var(--mute)}
 .chip{font-size:11px;padding:1px 8px;border-radius:999px;font-weight:600}.chip.owner{background:var(--owner);color:var(--on-owner)}.chip.agent{background:var(--agent-bg);color:var(--agent)}.chip.define{background:var(--define-bg);color:var(--mute)}.chip.done{background:var(--done-bg);color:var(--done)}.meta.now{color:var(--agent);font-weight:600}
-.mt{width:100%;border-collapse:collapse;margin-top:8px}.mt td,.mt th{padding:6px 6px 6px 0;border-top:1px solid var(--line);vertical-align:middle;font-size:14px;text-align:left}.mt th{font-size:12px;font-weight:600;color:var(--mute);border-top:0}.mt .bc{width:64px}.mt .n{text-align:right;white-space:nowrap}.mt .name{font-weight:600;overflow-wrap:normal}@media (max-width:420px){.mt .bc,.mt th:nth-child(3){display:none}}.mt .seg{flex:none;position:relative}.ms header>div{min-width:0;flex:1 1 260px}.ms header>.need{max-width:100%}.goal{margin:2px 0;font-size:14px}.pb{margin:6px 0 0}.pb .seg{margin-top:3px}
+.mt{width:100%;border-collapse:collapse;margin-top:8px}.mt td,.mt th{padding:6px 6px 6px 0;border-top:1px solid var(--line);vertical-align:middle;font-size:14px;text-align:left}.mt th{font-size:12px;font-weight:600;color:var(--mute);border-top:0}.mt .n{text-align:right;white-space:nowrap}.mt .name{font-weight:600;overflow-wrap:normal}@media (max-width:420px){.mt td:nth-child(2),.mt th:nth-child(2){display:none}}.ms header>div{min-width:0;flex:1 1 260px}.ms header>.need{max-width:100%}.goal{margin:2px 0;font-size:14px}.pb{margin:6px 0 0}.pb .seg{margin-top:3px}
 .bar.small{height:6px;margin:6px 0}.s-blocked{background:var(--blocked)}.own{margin-top:10px;border:1px solid var(--owner);background:var(--owner-bg);border-radius:8px;padding:8px 10px}.own h4{margin:0;font-size:13px;color:var(--owner)}.own ul,.own ol{margin:4px 0 0;padding-left:18px}.own li{margin:4px 0}.own p{margin:2px 0}
 ol.path{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}ol.path>li{display:flex;gap:10px;padding:8px 10px;border-left:4px solid var(--line);border-radius:8px;background:var(--bg)}ol.path>li.owner{border-color:var(--owner);background:var(--owner-bg)}ol.path ul{margin:2px 0;padding-left:18px}ol.path p{margin:2px 0}ol.path>li>div{min-width:0;flex:1}.no{flex:none;width:22px;height:22px;border-radius:50%;background:var(--define-bg);text-align:center;font-weight:700;font-size:12px;line-height:22px}.owner>.no{background:var(--owner);color:var(--on-owner)}
 .mix{display:flex;gap:4px 16px;flex-wrap:wrap;margin:0 0 6px}.item .meta{display:block;margin-top:3px}.item .row .meta{display:inline}.item summary.meta{display:list-item}.arch h3{font-size:14px;margin:10px 0 0}`;
@@ -348,14 +416,18 @@ export function boardHtml(b, m) {
   const stepOf = c => (c.step ? tx('step', c.step.n, c.step.total, recA(c.step.text)) : '');
   const nextHtml = !b.next ? tx('queued') : b.next.kind === 'milestone' ? tx('nextMs', recA(b.next.title), b.next.id)
     : `${rec(b.next.title)} [${esc(b.next.id)}]${b.next.change ? `, ${tx('pieceOf', recA(`${b.next.change.title} [${b.next.change.id}]`))}` : ''} · ${b.next.waits_for?.length ? tx('waitsNext', recA(b.next.waits_for.map(o => `${o.title} [${o.id}]`).join(', '))) : tx(b.next.status in W ? b.next.status : 'ready')}`;
-  // The overall bar (AC18): each milestone as wide as its changes, filled by those accepted; the changes of no milestone apart, outside the percentage.
-  const ms = b.milestones || []; const sum = k => ms.reduce((n, m) => n + m.changes[k], 0); const loose = top.filter(r => !r.milestone);
+  // Where each milestone stands (show-three-stages-from-records, AC1): its changes in the four stages, as counts and never as a percentage; the changes of no milestone in one more row.
+  const ms = b.milestones || []; const loose = top.filter(r => !r.milestone);
   const mstate = m => tx(W['m_' + m.status] ? 'm_' + m.status : m.status in W ? m.status : 'm_refining');
-  const pct = sum('total') ? Math.round(100 * sum('accepted') / sum('total')) : 0; const fill_ = (n, t, label = '') => `<span class="seg"><i style="width:${t ? Math.round(100 * n / t) : 0}%"></i>${label ? `<span class="vh">${label}</span>` : ''}</span>`;
+  const fill_ = (n, t, label = '') => `<span class="seg"><i style="width:${t ? Math.round(100 * n / t) : 0}%"></i>${label ? `<span class="vh">${label}</span>` : ''}</span>`;
   const th = k => `<th scope="col">${tx(k)}</th>`;
-  const overall = ms.length ? `<section class="box"><h2>${tx('overall')}</h2><p><b>${pct}%</b> <span class="meta">${tx('pct', sum('accepted'), sum('total'))}</span></p>
-<table class="mt"><thead><tr>${th('ms')}${th('state')}${th('progress')}${th('accH')}</tr></thead><tbody>${ms.map(m => `<tr><td class="name">${rec(m.title)}</td><td>${mstate(m)}</td><td class="bc">${fill_(m.changes.accepted, m.changes.total, tx('acc', m.changes.accepted, m.changes.total))}</td><td class="n">${tx('acc', m.changes.accepted, m.changes.total)}</td></tr>`).join('')}
-<tr><td class="name">${tx('loose')}</td><td>${tx('outside')}</td><td class="bc"></td><td class="n"><b>${loose.length}</b> ${tx('chg', loose.length)}</td></tr></tbody></table></section>` : '';
+  const cells = st => (st ? STAGE_KEYS.map(k => `<td class="n">${tx('nOf', st[k], st.total)}</td>`).join('') : '');
+  const overall = ms.length ? `<section class="box"><h2>${tx('overall')}</h2>
+<table class="mt"><thead><tr>${th('ms')}${th('state')}${STAGE_KEYS.map(k => th('st_' + k)).join('')}</tr></thead><tbody>${ms.map(m => `<tr><td class="name">${rec(m.title)}</td><td>${mstate(m)}</td>${cells(m.stages)}</tr>`).join('')}
+<tr><td class="name">${tx('loose')}</td><td>—</td>${cells(b.backlog_stages)}</tr></tbody></table></section>` : '';
+  // The rework of each milestone and of the changes of no milestone (show-rework-as-cost, AC1), the same words as the board text, in a table to compare them.
+  const rwRow = (name, r) => (r?.built || r?.fixes ? `<tr><td class="name">${name}</td><td>${both(reworkText(r), reworkText(r, 'es'))}</td></tr>` : '');
+  const reworkHtml = ms.length ? `<section class="box"><h2>${tx('rwT')}</h2><table class="mt"><tbody>${ms.map(m => rwRow(rec(m.title), m.rework)).join('')}${rwRow(tx('loose'), b.backlog_rework)}</tbody></table></section>` : '';
   const chip = (g, k) => `<span class="chip ${g}">${tx(k)}</span>`;
   const kids = id => b.slices.filter(p => p.change === id);
   const eff = r => effState(b.slices, r);
@@ -374,9 +446,10 @@ export function boardHtml(b, m) {
   const ownExtra = r => { const dep = (r.departures || 0) + kids(r.id).reduce((n, p) => n + (p.departures || 0), 0); const nt = waitBy.get(r.id)?.notes || 0; const w = ways(r);
     const tail = [dep ? tx('depN', dep) : '', nt ? tx('noteN', nt) : ''].filter(Boolean).join(' · ');
     return (tail ? `<p class="wl">${tail}</p>` : '') + (w.length ? `<details><summary class="meta">${tx('ownHow', w.length)}</summary><ol>${w.map(h => `<li>${rec(h.steps)} <i>${tx('expect')}: ${rec(h.expect)}</i></li>`).join('')}</ol></details>` : `<p class="meta">${tx('ownNone')}</p>`); };
+  const ctime = t => (t ? `<p class="meta">${both(...['en', 'es'].map(l => `${TIME_WORDS[l].head}: ${checkTimesText(t, l)}`))}</p>` : '');   // where the time of the checks went (measure-check-times)
   const item = r => { const st = eff(r); const g = GROUP[st] ?? 'agent'; const now = (b.current || []).some(c => c.id === r.id); const ps = kids(r.id);
     const acc = r.assurance ? `<span class="meta">${tx(r.assurance)}${mergeTx(r.merge) ? ' · ' + mergeTx(r.merge) : ''}</span>` : '';
-    return `<li class="item ${g}${now ? ' now' : ''}"><b>${rec(titleText(r))}</b><div class="row">${chip(g, st)}${!ps.length && r.steps.total ? `<span class="meta">${tx('steps', r.steps.done, r.steps.total)}</span>` : ''}${now ? `<span class="meta now">${tx('tag')}</span>` : ''}${acc}${r.pulse?.stale ? `<span class="meta now">${tx('stalled', r.pulse.ago)}</span>` : ''}</div>${ps.length ? pieceBlock(ps) : ''}${waitsEn(r).length ? `<p class="wl">${waitsEn(r).join(' · ')}</p>` : ''}${GROUP[st] === 'owner' ? ownExtra(r) : ''}</li>`; };
+    return `<li class="item ${g}${now ? ' now' : ''}"><b>${rec(titleText(r))}</b><div class="row">${chip(g, st)}${!ps.length && r.steps.total ? `<span class="meta">${tx('steps', r.steps.done, r.steps.total)}</span>` : ''}${now ? `<span class="meta now">${tx('tag')}</span>` : ''}${acc}${r.pulse?.stale ? `<span class="meta now">${tx('stalled', r.pulse.ago)}</span>` : ''}</div>${ps.length ? pieceBlock(ps) : ''}${waitsEn(r).length ? `<p class="wl">${waitsEn(r).join(' · ')}</p>` : ''}${GROUP[st] === 'owner' ? ownExtra(r) : ''}${r.stage_since ? `<p class="meta">${tx('inStage', age(r.stage_since, b.now))}</p>` : ''}${r.rounds ? `<p class="meta">${both(roundsText(r), roundsText(r, 'es'))}</p>` : ''}${CLOSED.includes(r.status) ? '' : ctime(r.check_times)}</li>`; };
   const of = (list, g) => list.filter(r => (GROUP[eff(r)] ?? 'agent') === g);
   // What waits for the owner is counted once (AC2): the changes in his group, and every other thing that waits (a question, a merge, a priority); the line at the top, the heading and each milestone use these.
   const isTry = w => w.kind === 'accept' && byId.has(w.ref) && w.text.startsWith('try and accept:');
@@ -400,7 +473,7 @@ export function boardHtml(b, m) {
       const body = rs.length ? `<ul class="l">${rs.map(item).join('')}</ul>` : `<p class="empty">${tx('none')}</p>`;
       return g === 'done' ? `<details class="group done"><summary><h3>${tx('g_done')} <span class="meta">${rs.length}</span></h3></summary>${body}</details>`
         : `<section class="group ${g}"><h3>${tx('g_' + g)} <span class="meta">${rs.length}</span></h3><p class="help">${tx('h_' + g)}</p>${body}</section>`; }).join('')}</div>`;
-    return `<article class="ms"><header><div><p class="kick">${tx('ms')}</p><h2>${rec(m.title)}</h2>${m.request ? `<p class="goal">${rec(m.request)}</p>` : ''}<p class="meta">${mstate(m)} · ${tx('acc', m.changes.accepted, m.changes.total)}</p></div><p class="need ${mine ? 'owner' : ''}">${need}</p></header>${bar(list)}${groups}</article>`; };
+    return `<article class="ms"><header><div><p class="kick">${tx('ms')}</p><h2>${rec(m.title)}</h2>${m.request ? `<p class="goal">${rec(m.request)}</p>` : ''}<p class="meta">${mstate(m)} · ${m.stages ? both(stagesText(m.stages), stagesText(m.stages, 'es')) : tx('acc', m.changes.accepted, m.changes.total)}</p>${m.verification ? `<p class="meta">${both(verificationWords(m.verification), verificationWords(m.verification, 'es'))}</p>` : ''}${ctime(m.check_times)}</div><p class="need ${mine ? 'owner' : ''}">${need}</p></header>${bar(list)}${groups}</article>`; };
   const live = ms.filter(m => m.status !== 'accepted'); const current = live.find(m => m.id === ownerCh[0]?.milestone) ?? live.find(m => ['building', 'delivered'].includes(m.status)) ?? live[0];   // the line names the milestone of the change it points to
   // The owner's line (AC1): where he stands (the milestone and its stage) and the one thing to do now, before everything else.
   const gc = current ? groupCounts(b.slices, top.filter(r => r.milestone === current.id)) : null;
@@ -410,7 +483,7 @@ export function boardHtml(b, m) {
   const whereHtml = `<p class="where ${tone}">${current ? `<b>${rec(current.title)} [${esc(current.id)}]</b><span class="stage">${stage}</span>` : ''}<span class="do">${act}</span></p>`;
   // What waits for the owner, once (AC2, AC3): the changes by milestone (each is in its own card below), then every other thing that waits.
   const perMs = ms.map(m => [m, of(top.filter(r => r.milestone === m.id), 'owner').length]).filter(([, n]) => n); const nLoose = of(loose, 'owner').length;
-  const tiles = `<div class="tiles"><section class="box ${total ? 'owner' : ''}"><h2>${ownerCh.length ? tx('waiting', ownerCh.length) : others.length ? tx('waitingAny') : tx('nothing')}</h2>${total ? `<ul>${[...perMs.map(([m, n]) => `<li>${tx('tileMs', recA(m.title), n)}</li>`), ...(nLoose ? [`<li>${tx('tileLoose', nLoose)}</li>`] : []), ...(ownerCh.length && others.length ? [`<li class="meta">${tx('alsoWait')}</li>`] : []), ...others.map(waitHtml)].join('')}</ul>` : ''}</section>
+  const tiles = `<div class="tiles"><section class="box ${total ? 'owner' : ''}"><h2>${ownerCh.length ? tx('waiting', ownerCh.length) : others.length ? tx('waitingAny') : tx('nothing')}</h2>${b.untried?.count ? `<p class="meta">${both(untriedText(b.untried), untriedText(b.untried, 'es'))}</p>` : ''}${total ? `<ul>${[...perMs.map(([m, n]) => `<li>${tx('tileMs', recA(m.title), n)}</li>`), ...(nLoose ? [`<li>${tx('tileLoose', nLoose)}</li>`] : []), ...(ownerCh.length && others.length ? [`<li class="meta">${tx('alsoWait')}</li>`] : []), ...others.map(waitHtml)].join('')}</ul>` : ''}</section>
 <section class="box agent"><h2>${tx('now')}</h2>${(b.current || []).length ? `<ul>${b.current.map(c => `<li>${rec(c.title)} [${esc(c.id)}]${c.step ? ` · ${stepOf(c)}` : ''}</li>`).join('')}</ul>` : `<p>${b.discovery ? tx('d' + b.discovery) : tx('idle')}</p>`}<h2 style="margin-top:10px">${tx('next')}</h2><p>${nextHtml}</p></section></div>`;
   // What changed since the owner last looked (AC20): from the digest's own reading of his last look, in his words; nothing when he never marked one. A change that waits for him is in its card, not here again.
   const lk = m?.looked; const lkItems = (lk?.items || []).filter(i => !(i.kind === 'delivered' && ownerCh.some(r => r.id === i.id))); const shownLk = lkItems.slice(0, 8);
@@ -434,7 +507,7 @@ ${style}
 ${whereHtml}
 ${tiles}
 ${lookHtml}${pathHtml}
-${overall}
+${overall}${reworkHtml}
 ${live.map(m => card(m, m === current || of(top.filter(r => r.milestone === m.id), 'owner').length > 0)).join('\n')}
 ${looseHtml}${archHtml}${depHtml}${procHtml}</main><script>${script}</script></body></html>
 `;

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // usage: decisions.mjs [--state <state>] [--repo <dir>] [--json]
 // The decisions of the requirements log, read through the index (R138), each with its id, title, whether it is built and where (R110).
+// example: buddy decisions --state "not built"
 import { refreshIndex } from '../src/index.mjs';
 import { BUILT, decisionsText } from '../src/decisions.mjs';
 const a = process.argv.slice(2); const o = {}; for (let i = 0; i < a.length; i++) if (a[i].startsWith('--')) { const k = a[i].slice(2); o[k] = k === 'json' ? true : a[++i]; }

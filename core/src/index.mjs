@@ -28,10 +28,10 @@ const DONE = [...DELIVERED, 'abandoned'];       // what is left out of Next
 const rel = (repo, f) => path.relative(repo, f).split(path.sep).join('/');
 const EVIDENCE = EVIDENCE_FILE;
 // The version of what the index computes from the records: a file written by an earlier one is rebuilt even when no record changed.
-const RULES = 8;   // 2: Next may be a milestone waiting for the owner's go-ahead (R147); 3: that go-ahead is the milestone moved to building;
+const RULES = 9;   // 2: Next may be a milestone waiting for the owner's go-ahead (R147); 3: that go-ahead is the milestone moved to building;
                    // 4: the dependencies Buddy proposed and the owner has not confirmed are counted (R148); 5: every reader's data (R148);
                    // 6: Next may be the next piece of a change being built in pieces (R156); 7: only open requests' proposed dependencies count (R162)
-                   // 8: a milestone says whether it is archived, and in which batch (R243)
+                   // 8: a milestone says whether it is archived, and in which batch (R243); 9: a check's times and machine (measure-check-times)
 
 // The files read: the .md under docs/buddy, docs/decisions and docs/questions.md (the records, in the order loadFiles gives), the evidence of
 // each change folder and of .buddy (checkpoints run without a change), and the decisions. Only a listing and a stat each: cheap.
@@ -59,7 +59,7 @@ export function fingerprint(repo, inp = inputs(repo)) {
 
 // One evidence file, summarised: what the board and the digest read, and whether it holds the fingerprints acceptance compares. Its
 // decisions nobody specified are read with the reclassifications the record of its slice keeps (reclassified, R140).
-const summary = (file, e, reclassified) => ({ file, slice: e.slice ?? null, when: e.when ?? null, decision: e.decision ?? null, reasons: e.reasons || [], checks: e.checks || {}, unspecified: unspecifiedOf(withReclassified(e, path.posix.basename(file), reclassified)), code_hash: !!e.code_hash, files_hash: !!e.files_hash });
+const summary = (file, e, reclassified) => ({ file, slice: e.slice ?? null, when: e.when ?? null, decision: e.decision ?? null, reasons: e.reasons || [], checks: e.checks || {}, unspecified: unspecifiedOf(withReclassified(e, path.posix.basename(file), reclassified)), code_hash: !!e.code_hash, files_hash: !!e.files_hash, ...(e.times ? { times: e.times, environment: e.environment } : {}) });
 // One row of the requirements log, `| R<n> | <date> | <status> | <built> | **<title>** ... | <refs> |` (a principle of the blueprint is a
 // `P<n>` row); the title is its first bold text, else its first sentence. The Built cell (R110) is one of BUILT, then `: <where>` (a change,
 // a file, the reason it is deferred, the decision that supersedes it); a row written before that column has `built: null`.

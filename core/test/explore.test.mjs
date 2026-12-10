@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDocument } from '../src/frontmatter.mjs';
 import { reviewInputs, reviewerPrompt } from '../src/checkpoint.mjs';
+import { briefText, rulesArriving } from '../src/resume.mjs';
 
 const CORE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(CORE, rel), 'utf8');
@@ -39,20 +40,23 @@ test('AC1-AC6, A1, X2: explore skill ships with valid frontmatter and covers the
   assert.match(text, /docs\/standards\/ORIGIN\.md/);
 });
 
-test('A1: buddy.md and new-project/SKILL.md wire the explore skill for existing projects', () => {
+// Which skill loads is decided once, in buddy.md, before any skill is read; new-project's copy of it was removed (lighten-what-the-model-reads, row 2 of new-project).
+test('A1: buddy.md wires the explore skill for existing projects', () => {
   const buddy = read('agents/buddy.md');
-  assert.match(buddy, /already holds a project[^\n]*load the `explore` skill of this plugin/);
-  const newProj = read('skills/new-project/SKILL.md');
-  assert.match(newProj, /load the `explore` skill of this plugin instead/);
+  assert.match(buddy, /already holds a project[^\n]*load the `explore` skill of this plugin first; otherwise load the `new-project` skill/);
 });
 
-test('AC6: dev.md reads Rules arriving from docs/standards/ORIGIN.md', () => {
-  const dev = read('agents/dev.md');
-  assert.match(dev, /docs\/standards\/ORIGIN\.md/);
-  assert.match(dev, /Rules arriving/);
-  assert.match(dev, /untouched older code as aspirational/);
-  assert.match(dev, /suggested improvements/);
-  assert.match(dev, /ADR/);
+// What Dev does with a Rules arriving line now comes in its hand-over, only when ORIGIN.md has one (lighten-what-the-model-reads, row 3c of dev.md).
+test('AC6: Dev\'s hand-over carries the Rules arriving lines of docs/standards/ORIGIN.md and what to do with them, only when there are some', () => {
+  const b = { title: 'T', id: 't', kind: 'feat', status: 'building', age: '1 h', request: 'r', criteria: [], howto: [], steps: [], answered: [], decisions: [], workers: [], open: [], divergences: [], git: { changed: [] } };
+  const line = '- Rules arriving on 2026-01-01 (existing project): all must rules in docs/standards/; they bind the code written from this join on; older code is that of `abc1234` and before';
+  const dev = briefText({ ...b, arriving: [line] });
+  assert.match(dev, /docs\/standards\/ORIGIN\.md/); assert.ok(dev.includes(line));
+  assert.match(dev, /untouched older code as aspirational/); assert.match(dev, /suggested improvements/); assert.match(dev, /ADR/);
+  assert.doesNotMatch(briefText({ ...b, arriving: [] }), /Rules arriving|aspirational/);
+  assert.doesNotMatch(read('agents/dev.md'), /Rules arriving/, 'Dev reads it in the hand-over, not in every session');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'exp-arr-')); fs.mkdirSync(path.join(d, 'docs/standards'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'docs/standards/ORIGIN.md'), `# Origin\n${line}\n`); assert.deepEqual(rulesArriving(d), [line]);
 });
 
 test('AC6: reviewerPrompt omits Rules arriving section when ORIGIN.md is absent or has no Rules arriving line', () => {

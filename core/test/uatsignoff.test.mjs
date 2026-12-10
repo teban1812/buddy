@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { parseDocument } from '../src/frontmatter.mjs';
 import { startMilestone, startSlice, moveSlice, acceptCard } from '../src/slicestore.mjs';
 import { withWays } from './_ready.helper.mjs';
+import { skillWithRefs } from './_instructions.helper.mjs';
 
 const CORE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const mrSkill = fs.readFileSync(path.join(CORE, 'skills', 'milestone-review', 'SKILL.md'), 'utf8');
+// The review's stages before the test environment and of UAT, and the release notes, moved with their text into the skill's references/ (lighten-what-the-model-reads): the skill is read whole with them.
+const mrSkill = skillWithRefs('milestone-review');
 
 const makeRepo = () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-signoff-'));

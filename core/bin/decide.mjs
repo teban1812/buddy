@@ -3,6 +3,7 @@
 //        [--slice <change>: the change it was taken for] [--supersedes id] [--question id] [--evidence ref] [--drivers ..] [--consequences ..] [--confirmation ..]
 //        [--pros-cons ..] [--consulted who] [--informed who] [--built built|partly|"not built"|..] [--where ..] [--departs "<file>: <rule id>" [--departs ..]]
 // Writes an architecture decision record in MADR 4 to docs/decisions/ and marks the one it supersedes.
+// example: buddy decide --title "Keep sessions in cookies" --requested-by owner --decided-by human --context "Where sessions live" --options "cookies; tokens" --outcome cookies --reason "simplest" --rule "sessions live in cookies|human"
 import { decideV0 } from '../src/decide.mjs';
 import fs from 'node:fs';
 import { recordApproval } from '../src/proc.mjs';

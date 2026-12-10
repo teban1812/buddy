@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // usage: suite.mjs [--deep] [--repo <dir>] [--validate-timeout <seconds>]
 // Runs the project's whole test suite (`validate:full`, falling back to `validate`) — or with `--deep`, `validate:deep` — once and keeps the result.
+// example: buddy suite
 import { runSuite } from '../src/suite.mjs';
 const a = process.argv.slice(2); const o = {};
 for (let i = 0; i < a.length; i++) {

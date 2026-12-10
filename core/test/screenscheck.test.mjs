@@ -7,7 +7,9 @@ const read = (p) => fs.readFileSync(fileURLToPath(new URL(p, import.meta.url)), 
 
 test('the milestone review draws each covered screen beside its prototype before the owner tries the changes (AC1)', () => {
   const skill = read('../skills/milestone-review/SKILL.md');
-  const step = skill.split('\n').find((l) => /^4\. /.test(l));
+  // which browser, at which widths and what to look for moved with its text into references/screens-check.md, which the step names (lighten-what-the-model-reads)
+  const step = skill.split('\n').find((l) => /^3\. /.test(l)) + '\n' + read('../skills/milestone-review/references/screens-check.md');
+  assert.match(step, /references\/screens-check\.md/);
   assert.ok(step, 'a step draws the screens beside their prototype');
   assert.match(step, /docs\/inputs\/prototype/);
   assert.match(step, /your own browser/);

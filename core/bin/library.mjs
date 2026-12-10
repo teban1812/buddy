@@ -1,32 +1,35 @@
 #!/usr/bin/env node
-// usage: see USAGE. The library new projects use (R104): kept once per user in the Buddy configuration.
+// usage: library.mjs --set <git url or folder> [--version <tag>]
+//        library.mjs --show
+//        library.mjs --unset
+//        library.mjs --local <folder>
+//        library.mjs update [--version <tag>] [--apply --by owner [--force-file <path>]... | --stay --by owner] [--why "<reason>"] [--repo <dir>]
+//
+// The library a new project takes its standards and base application from, set once for you (in ~/.buddy/config.json).
+// Which library buddy init uses, first match wins: its own --library and --version; the BUDDY_LIBRARY variable
+// (<url or folder>, or <url or folder>#<version>); the library set here; Buddy's default library. Without a version,
+// the library's latest published version (its highest version tag) is used.
+// buddy library update, in a project: what the library's newest version (or --version) changes in what the project follows (its evergreen
+// files), and nothing else; with the owner's yes, --apply --by owner applies it, moves the pin and records the decision; --stay --by owner records
+// the decision to stay. A file the project edited is kept unless --force-file names it. Both are committed at once.
+// buddy library --local <folder>, in a project: where its companion library's clone is on this machine, named once. Every checkpoint then gives
+// the reviewer the library commits whose Slice trailer names the piece, and lets it read that folder. It is kept in the project's local git
+// configuration (buddy.libraryFolder: shared by its worktrees, never committed); git config --unset buddy.libraryFolder forgets it.
+// example: buddy library update --stay --by owner --why "we release on Friday; we update after"
 import { setLibrary, unsetLibrary, libraryShowReport, publicUrl, LIBRARY_VAR } from '../src/init.mjs';
+import { fileURLToPath } from 'node:url';
+import { usageOf } from '../src/proc.mjs';
 import { configFile } from '../src/config.mjs';
 import { libraryUpdate } from '../src/libupdate.mjs';
 import { libraryFolder, setLibraryFolder } from '../src/checkpoint.mjs';
 
-const USAGE = 'usage: buddy library --set <git url or folder> [--version <tag>]\n'
-  + '       buddy library --show\n'
-  + '       buddy library --unset\n'
-  + '       buddy library --local <folder>\n'
-  + '       buddy library update [--version <tag>] [--apply --by owner [--force-file <path>]... | --stay --by owner] [--why "<reason>"] [--repo <dir>]';
-const HELP = `${USAGE}
-The library a new project takes its standards and base application from, set once for you (in ${configFile()}).
-Which library buddy init uses, first match wins: its own --library and --version; the ${LIBRARY_VAR} variable
-(<url or folder>, or <url or folder>#<version>); the library set here; Buddy's default library. Without a version,
-the library's latest published version (its highest version tag) is used.
-buddy library update, in a project: what the library's newest version (or --version) changes in what the project follows (its evergreen
-files), and nothing else; with the owner's yes, --apply --by owner applies it, moves the pin and records the decision; --stay --by owner records
-the decision to stay. A file the project edited is kept unless --force-file names it. Both are committed at once.
-buddy library --local <folder>, in a project: where its companion library's clone is on this machine, named once. Every checkpoint then gives
-the reviewer the library commits whose Slice trailer names the piece, and lets it read that folder. It is kept in the project's local git
-configuration (buddy.libraryFolder: shared by its worktrees, never committed); git config --unset buddy.libraryFolder forgets it.`;
+const USAGE = usageOf(fileURLToPath(import.meta.url), { short: true });
 
 const argv = process.argv.slice(2);
 const bad = m => { console.error(`error: ${m}\n${USAGE}`); process.exit(2); };
 try {
   const [cmd, ...rest] = argv;
-  if (cmd === '--help' || cmd === 'help') { console.log(HELP); process.exit(0); }
+  if (cmd === '--help' || cmd === 'help') { console.log(usageOf(fileURLToPath(import.meta.url))); process.exit(0); }
   if (!cmd || cmd === '--show') { if (rest.length) bad('--show takes no arguments'); const lf = libraryFolder(process.cwd()); console.log(libraryShowReport() + (lf ? `\nThis project's companion library, read by every checkpoint's reviewer: ${lf}.` : '')); process.exit(0); }
   if (cmd === '--local') {
     if (rest.length !== 1 || rest[0].startsWith('--')) bad('--local needs one folder');

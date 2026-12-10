@@ -17,6 +17,7 @@
 //   requests.mjs list [--open] [--json]                             every item with its destination (--open: those with no destination yet)
 //   requests.mjs remove <RQ id>                                     only while it has no destination and nothing depends on it
 //   all take [--repo <dir>]
+// example: buddy requests add "Export the report as PDF" --source "PRD section 4"
 import { listSlices, listMilestones } from '../src/slicestore.mjs';
 import { refreshIndex } from '../src/index.mjs';
 import { recordApproval } from '../src/proc.mjs';

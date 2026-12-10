@@ -23,6 +23,7 @@ import { suiteGreen, FAST_TESTS, FULL_TESTS, latestEvidence, latestEvidenceFile,
 import { vagueWarnings } from './vague.mjs';
 import { tryLineWarnings } from './plainwords.mjs';
 import { stepRecords, stepWaitingText } from './context.mjs';
+import { readyMissing, metIds, definitionWarnings, readRules, verificationItems, verificationOf, verificationBlocks, verificationLines } from './rules.mjs';
 
 const schema = JSON.parse(fs.readFileSync(new URL('../schemas/slice.schema.json', import.meta.url), 'utf8'));
 export const BACKLOG = 'docs/buddy/backlog';                 // the changes of no milestone (R118)
@@ -130,11 +131,14 @@ function openMilestone(repo, name, doing) {
 
 // Opens a change (its folder and change.md) in the backlog, or in a milestone with `milestone`, or with `inChange` adds a slice to an
 // existing change (R87, R118).
-export function startSlice({ repo = process.cwd(), title, request, name, kind = 'feat', criteria = [], excludes = [], inChange, milestone, dependsOn = [], branch, now = () => new Date() } = {}) {
+export function startSlice({ repo = process.cwd(), title, request, name, kind = 'feat', criteria = [], excludes = [], inChange, milestone, dependsOn = [], branch, corrects, now = () => new Date() } = {}) {
   if (!title) throw new Error('a slice needs a title'); if (!request) throw new Error('a slice needs the request in the Product Owner\'s words');
   if (kind === 'milestone') throw new Error('a milestone is opened with buddy milestone start');
   if (inChange && milestone) throw new Error('a slice goes into the folder of its change, wherever the change is: give --in or --milestone, not both');
   const all = records(repo); const existing = all.filter(x => !isMilestone(x));
+  // A fix may name the accepted change it corrects (show-rework-as-cost, AC2), set when it is opened: it counts as rework of that change's milestone.
+  const fixed = corrects ? existing.find(x => x.data.id === corrects) : null;
+  if (corrects && (kind !== 'fix' || !fixed || fixed.data.status !== 'accepted')) throw new Error(kind !== 'fix' ? 'only a fix names the change it corrects (--kind fix)' : !fixed ? `no change named ${corrects}` : `${sn(fixed)} is ${fixed.data.status}: a fix corrects a change already accepted`);
   const taken = takenNames(all);
   const proposal = name === undefined ? nameFromTitle(title) : null;
   const id = freeName(name ?? proposal.name, taken, name !== undefined);
@@ -145,7 +149,7 @@ export function startSlice({ repo = process.cwd(), title, request, name, kind = 
   const home = milestone ? path.join(path.dirname(openMilestone(repo, milestone, 'a change is opened').file), 'changes') : path.join(repo, BACKLOG);
   const data = {
     schema: 'buddy/slice@1', id, title, kind, status: 'refining', rank: (existing.length ? Math.max(...existing.map(s => s.data.rank)) : 0) + 1000,   // milestones rank apart
-    ...(dependsOn.length ? { depends_on: dependsOn } : {}), ...(branch ? { branch } : {}),
+    ...(dependsOn.length ? { depends_on: dependsOn } : {}), ...(branch ? { branch } : {}), ...(corrects ? { corrects } : {}),
     created: stamp(now), updated: stamp(now), request,
     ...(criteria.length ? { criteria: criteria.map((text, i) => ({ id: `AC${i + 1}`, text })) } : {}),
     ...(excludes.length ? { excludes: excludes.map((text, i) => ({ id: `X${i + 1}`, text })) } : {}),
@@ -189,6 +193,19 @@ export function rewordMilestoneGoal(repo, id, text, { by, now = () => new Date()
   const r = rewrite(repo, id, ({ data, body }) => { data.request_history = [...(data.request_history || []), { text: data.request, until: stamp(now) }]; data.request = goal; return { data, body }; }, now);
   return { ...r, request: goal };
 }
+// The owner's word fills an item of a milestone's verification (record-milestone-verification-items, AC2, AC4): what he found and where the evidence is (for
+// Buddy's own milestones, the real case he tried and the project he used, R362); --failed records it as not met. The items are written into the record with it.
+export function recordVerification(repo, id, item, { found, where, failed = false, by, channel = 'cli', now = () => new Date() } = {}) {
+  if (by !== 'owner') throw new Error('only the Product Owner records an item of a milestone\'s verification (--by owner)');
+  const s = readSlice(repo, id); if (!isMilestone(s)) throw new Error(`${sn(s)} is not a milestone: verification items are a milestone's`);
+  if (s.data.status === 'abandoned') throw new Error(`the milestone ${sn(s)} is abandoned`);
+  const items = verificationItems(repo, s); const it = items.find(i => i.id === item);
+  if (!it) throw new Error(`${item || '(no item)'} is not an item of the verification of ${sn(s)}${items.length ? `: ${items.map(i => i.id).join(', ')}` : ': it has none (the milestone items of docs/standards/**/definition-of-done.md)'}`);
+  if (!String(found ?? '').trim() || !String(where ?? '').trim()) throw new Error('say what was found (--found "<text>") and where the evidence is (--where "<the project used, a file, a link>")');
+  const filled = { who: 'owner', at: stamp(now), result: String(found).trim(), where: String(where).trim(), ok: !failed, channel };
+  return rewrite(repo, id, ({ data, body }) => { data.verification = items.map(i => (i.id === item ? { ...i, filled } : i)); return { data, body }; }, now);
+}
+
 // The owner archives accepted milestones together, with a note of why (R243): each is marked in its own record (no folder moves, so every link
 // still points at it) with one batch number shared by all, the note and the date; progress counts only what is not archived. All or none is written.
 export function archiveMilestones(repo, ids, { note, by, now = () => new Date() } = {}) {
@@ -518,7 +535,7 @@ export const stepDropIn = (repo, id, num, why, { now = () => new Date() } = {}) 
 // Moves a slice to another state. `by: 'owner'` is required to accept (the agent has no acceptance tool, Q47; the record is as strong as the repository, H4).
 // The first move to building records `base`, the commit the slice started from, where the checkpoint measures its changes from; a return to
 // building (after rework or blocked) keeps it, so the checkpoint of a reworked slice still sees all of the slice's work. No commit yet, no base.
-export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new Date() } = {}) {
+export function moveSlice(repo, id, to, { by, channel = 'cli', met = [], checked, now = () => new Date() } = {}) {
   if (!['chat', 'cli', 'view'].includes(channel)) throw new Error('channel must be chat, cli or view');
   const s = readSlice(repo, id); const from = s.data.status;
   if (!(to in NEXT)) throw new Error(`unknown state ${to}; states: ${Object.keys(NEXT).join(', ')}`);
@@ -530,6 +547,11 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
     if (notDone.length || !pieces.some(x => x.data.status === 'delivered')) throw new Error(`a change in pieces is delivered from ${from} with its last piece; ${notDone.length ? `${notDone.length} piece(s) are not delivered yet: ${named(notDone)}` : 'none of its pieces is delivered'}`);
   } else if (!NEXT[from].includes(to)) throw new Error(`a slice cannot go from ${from} to ${to}; from ${from} it can go to: ${NEXT[from].join(', ') || '(nowhere, it is final)'}`);
   if (to === 'accepted' && by !== 'owner') throw new Error('only the Product Owner accepts a slice (--by owner)');
+  // A change being built goes back to definition only on the owner's word, when one of its criteria is wrong; the body, and so Dev's ticks, stays as it is.
+  if (from === 'building' && to === 'refining') {
+    if (isMilestone(s)) throw new Error(`a milestone being built does not go back to refining: the owner rewords its goal with buddy milestone goal ${id} "<text>" --by owner`);
+    if (by !== 'owner') throw new Error('only the Product Owner sends a change being built back to definition, when he decides one of its criteria is wrong (--by owner)');
+  }
   // A change of a milestone starts only once the owner gave that milestone the go-ahead, recorded by moving it to building (R147); a change
   // that was already started returns to building from blocked or rework whatever its milestone's state.
   if (to === 'building' && from === 'ready' && !isMilestone(s) && s.milestone) {
@@ -542,6 +564,7 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
     const wait = stepRecords(repo);
     if (wait.length) throw new Error(`development starts once the owner confirms and approves the records of the profile's steps: ${wait.map(stepWaitingText).join('; ')}`);
   }
+  let ver = [];
   if (to === 'accepted' && isMilestone(s)) {
     const open = changesOf(repo, id).filter(x => !['accepted', 'abandoned'].includes(x.data.status));
     if (open.length) throw new Error(`${open.length} change(s) of the milestone are not accepted yet: ${open.slice(0, 4).map(x => `${x.data.title} [${x.data.id}, ${x.data.status}]`).join(' | ')}`);
@@ -555,6 +578,9 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
       const g = suiteGreen(repo, recordInputs(repo).evidence, { need: FULL_TESTS, now: now() });
       if (!g.ok) throw new Error(`${sn(s)}: the whole test suite has not passed on the code as it is now (${g.why}): run it once with buddy suite, then accept the milestone again. One run serves every acceptance for 2 days with the same tools`);
     }
+    // its verification (record-milestone-verification-items, AC3): a mandatory item still open stops it, unless the owner departed from it
+    ver = verificationOf(repo, s, { now: now() }); const vb = verificationBlocks(ver);
+    if (vb.length) throw new Error(`${sn(s)}: ${vb.length} mandatory item(s) of its verification are open: ${vb.map(i => `${i.id} ${i.text}`).join(' | ')}. Record each when it is met (buddy milestone verify ${id} <item> --found "<what was found>" --where "<where the evidence is>" --by owner), or depart from it with your reason: buddy decide --slice ${id} --departs "<file>: <id>" ...`);
   }
   if (to === 'accepted' && notDone.length) throw new Error(`${notDone.length} piece(s) of ${sn(s)} are not delivered yet: ${named(notDone)}. A change is accepted when every piece of it is delivered, accepted or abandoned`);
   const delivered = pieces.filter(x => x.data.status === 'delivered'); const whole = [s, ...delivered];   // what this acceptance covers
@@ -594,6 +620,7 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
       if (!g.ok) throw new Error(`${sn(s)}: ${hasFull ? 'the fast tests have' : 'the whole test suite has'} not passed on the code as it is now (${g.why}): run ${hasFull ? 'a checkpoint or ' : 'it once with '}buddy suite, then accept again. One run serves every acceptance for 2 days with the same tools`);
     }
   }
+  let dor = []; let metNow = [];
   if (to === 'ready') {   // the ready rule (R114): criteria, exclusions, no blocking question open; the prototype's screens come later (R107)
     const HOW = { criteria: `it has no acceptance criteria: say how it will be accepted with buddy criteria add ${id} "<text>"`, excludes: `it does not say what it leaves out: add that with buddy excludes add ${id} "<text>" ("Nothing beyond the criteria above" is a valid answer)` };
     const open = batchesOf(repo, s.data).flatMap(x => (x.data.questions || []).filter(q => q.blocking && q.status === 'open'));
@@ -607,6 +634,16 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
       if (pending.length) why.push(`${pending.length === 1 ? 'a screen it covers is' : 'screens it covers are'} not confirmed by you in the prototype's manifest: ${pending.join(', ')} (buddy prototype card, then buddy prototype confirm)`);
     }
     if (open.length) why.push(`blocking question(s) still open: ${open.map(q => `${q.situation} [${q.id}]`).join(' | ')}`);   // each by its text, id beside it (R78)
+    // the library's Definition of Ready (AC3, D-2026-12-02-1f99): what applies and the owner has not confirmed (--met, --by owner) nor departed from; a mandatory item blocks
+    // an item Buddy checks himself (its Checked by says Buddy, not the owner) is recorded met by him with what he checked, and never waits for the owner (fix-what-the-trial-found, AC1)
+    const own = new Set(readRules(repo).filter(r => r.def === 'ready' && r.buddy).map(r => r.id));
+    const theirs = met.filter(m => !own.has(m)); const self = String(checked ?? '').trim();
+    if (theirs.length && by !== 'owner') throw new Error(`only the Product Owner confirms an item of the Definition of Ready is met (--met <ids> --by owner): ${theirs.join(', ')} ${theirs.length === 1 ? 'is' : 'are'} his; Buddy records only the items he checks himself (Checked by: Buddy)`);
+    if (met.length && by !== 'owner' && !self) throw new Error('say what you checked for each item you record as met yourself (--checked "<what you checked>")');
+    metNow = met.map(m => (own.has(m) && self ? { id: m, by: 'buddy', checked: oneLine(checked) } : m));   // with --by owner too, Buddy's own items keep who checked them
+    dor = readyMissing(repo, { ...s.data, id }, { milestone: isMilestone(s), met: [...(s.data.ready_met || []), ...metNow] }); const must = dor.filter(r => r.zone === 'must');
+    const mine = must.filter(r => r.buddy); const his = must.filter(r => !r.buddy);
+    if (must.length) why.push(`the Definition of Ready is not met: ${must.map(r => `${r.id} ${r.text} (${r.file})`).join(' | ')}; ${mine.length ? `Buddy checks ${mine.map(r => r.id).join(', ')} himself and records ${mine.length === 1 ? 'it' : 'them'}, without waiting for the owner: buddy move ${id} ready --met ${mine.map(r => r.id).join(',')} --checked "<what you checked>"; ` : ''}${his.length ? `when the owner confirms each is met: buddy move ${id} ready --met ${his.map(r => r.id).join(',')} --by owner${mine.length ? ` (both in one move: --met ${must.map(r => r.id).join(',')} --checked "<what you checked>" --by owner)` : ''}; ` : ''}or he departs from one: buddy decide --slice ${id} --departs "<file>: <id>" ...`);
     if (why.length) throw new Error(`not ready: ${why.join('; ')}`);
   }
   const head = to === 'building' && !s.data.base ? git(['rev-parse', '--verify', '--quiet', 'HEAD'], repo).trim() : '';
@@ -614,10 +651,13 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
     const accepted = { by: 'owner', at: stamp(now), channel, assurance: 'recorded' };
     const writes = whole.map(x => ({ file: x.file, data: { ...x.data, ...(x.data.divergences ? { divergences: bySilence(x, accepted.at) } : {}), status: 'accepted', accepted, updated: stamp(now) }, body: x.body }));
     commitAll(repo, writes.map(w => ({ file: w.file, text: canonicalText(w.data, w.body) })));
-    return { id, file: s.file, files: writes.map(w => w.file), data: writes[0].data, body: s.body, pieces: delivered.map(x => x.data.id) };
+    return { id, file: s.file, files: writes.map(w => w.file), data: writes[0].data, body: s.body, pieces: delivered.map(x => x.data.id), ...reviewNext(repo, s) };
   }
   const moved = rewrite(repo, id, ({ data, body }) => {
-    data.status = to; if (head) data.base = head;
+    data.status = to; if (head) data.base = head; if (to === 'ready' && metNow.length) { const prev = (data.ready_met || []).filter(m => !metIds(metNow).includes(metIds([m])[0])); data.ready_met = [...prev, ...metNow]; }
+    // a milestone planned keeps its verification items in its record; accepted, what filled each is kept with it (record-milestone-verification-items, AC1, AC2)
+    if (isMilestone(s) && ['ready', 'building'].includes(to) && !data.verification) { const v = verificationItems(repo, s); if (v.length) data.verification = v; }
+    if (ver.length) data.verification = ver.map(({ done, adr, ...i }) => i);
     if (to === 'accepted') { data.accepted = { by: 'owner', at: stamp(now), channel, assurance: 'recorded' }; if (data.divergences) data.divergences = bySilence(s, data.accepted.at); }   // level 0: recorded, not signed (R61)
     else delete data.accepted;
     return { data, body };
@@ -626,11 +666,18 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', now = () => new D
   // a piece made ready covering no screen while its change covers some is told so, and never refused (R156)
   if (to === 'ready') {
     const of = s.change && !(moved.data.screens || []).length ? (readSlice(repo, s.change).data.screens || []) : [];
-    return { ...moved, vague: vagueWarnings(moved.data.criteria), ...(of.length ? { no_screens: { change: s.change, screens: of, message: `its change covers screens ${of.join(', ')}; this piece covers none: add the ones it builds with buddy slice screens add ${id} <screen>` } } : {}) };
+    const warn = [...dor.map(r => ({ message: `Definition of Ready, not mandatory and not confirmed: ${r.id} ${r.text}` })), ...definitionWarnings(readRules(repo)).map(message => ({ message }))];
+    return { ...moved, vague: vagueWarnings(moved.data.criteria), ...(warn.length ? { ready_warnings: warn } : {}), ...(of.length ? { no_screens: { change: s.change, screens: of, message: `its change covers screens ${of.join(', ')}; this piece covers none: add the ones it builds with buddy slice screens add ${id} <screen>` } } : {}) };
   }
   // building with assumptions the owner has not confirmed is allowed, with a warning naming them (R136)
   if (to === 'building') { const proposed = (moved.data.assumptions || []).filter(a => a.status === 'proposed'); if (proposed.length) return { ...moved, unconfirmed: proposed }; }
-  return moved;
+  return to === 'accepted' ? { ...moved, ...reviewNext(repo, s) } : moved;
+}
+// The last change of a milestone being built accepted (every one accepted or abandoned): its review comes next, offered by Buddy unasked (fix-what-the-trial-found, AC8).
+function reviewNext(repo, s) {
+  if (!s.milestone) return {}; const m = listMilestones(repo).find(x => x.data.id === s.milestone); if (!m || m.data.status !== 'building') return {};
+  const ch = listSlices(repo).filter(x => x.milestone === s.milestone);
+  return ch.every(x => ['accepted', 'abandoned'].includes(x.data.status)) && ch.some(x => x.data.status === 'accepted') ? { review_next: { id: m.data.id, title: m.data.title } } : {};
 }
 
 // After a piece is delivered: when it was the last open piece of its change, the change is delivered too (R83). Returns the move, or null
@@ -713,6 +760,7 @@ export function acceptCard(repo, id, { index } = {}) {
     const body = fs.existsSync(sf) ? fs.readFileSync(sf, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim() : '';
     if (body) o.push(`Client testing (UAT) and sign-off (docs/review/${s.data.id}/uat-sign-off.md):`, ...body.split(/\r?\n/).map(l => (l ? `  ${l}` : '')), '');
     else o.push(`Client testing (UAT): missing — no client test sign-off recorded in docs/review/${s.data.id}/ (you may still accept the milestone).`, '');
+    o.push(...verificationLines(verificationOf(repo, s)));
   }
   const ev0 = latestEvidence(path.join(path.dirname(s.file), 'evidence'), id, undefined, s.data.reclassified); const d0 = doubtedOf(ev0);
   const dv = (s.data.divergences || []).map(v => ({ ...v, doubted: d0.get(v.id) }));
@@ -721,10 +769,21 @@ export function acceptCard(repo, id, { index } = {}) {
   const un = unspecifiedOf(ev); const costly = un.filter(d => d.costly);
   if (costly.length) o.push(`Costly decisions nobody specified, exceptions for you to decide (${costly.length}):`, ...costly.map(d => `  ${d.n}. ${d.text}`), '', 'Say for each whether it stays (it becomes an assumption you confirmed) or changes (the slice then goes to rework).', '');
   if ((s.data.unverified || []).length) o.push(`Screens you chose not to verify (${s.data.unverified.length}), still not a pass:`, ...s.data.unverified.map(u => `  ${u.screen}, decided ${u.at.slice(0, 10)}${u.note ? `: ${u.note}` : ''}`), '');
-  apart(o, apartOf(ev));
+  apart(o, apartOf(ev)); rulesLines(o, ev);
+  const self = (s.data.ready_met || []).filter(m => m.by === 'buddy');   // the ready rules Buddy checked himself (fix-what-the-trial-found, AC1)
+  if (self.length) o.push(`Ready before building, checked by Buddy himself (${self.length}):`, ...self.map(m => `  ${m.id}  ${m.checked}`), '');
   const unasked = announced(o, [s]);
   closing(o, { left, cheap: un.filter(d => !d.costly), unasked, costly: costly.length, piece: 'the slice', cheapLine: d => `  ${d.n}. ${d.text}${lowered(d)}`, nothing: 'Try it, then accept.' });
   return o.join('\n') + '\n';
+}
+
+// The rules that applied at the check (AC4, R361): each with the reviewer's answer and why, those a program checked, those only the owner checks, his departures.
+function rulesLines(o, ev) {
+  const ra = ev?.rules_applied; if (!ra) return; const ans = new Map((Array.isArray(ev.review?.rules) ? ev.review.rules : []).map(a => [String(a?.id), a]));
+  o.push(`The rules that applied to this change, said by the independent reviewer or a program (${ra.reviewer.length + ra.program.length}):`, ...ra.reviewer.map(r => { const a = ans.get(r.id);
+    return `  ${r.id}  ${a?.answer ?? 'not answered'}${a?.why ? `: ${a.why}` : ''}   (${r.text})`; }), ...ra.program.map(r => `  ${r.id}  checked by a program at the check   (${r.text})`), '');
+  if (ra.owner.length) o.push(`Only you can check these (${ra.owner.length}): try each before you accept; skipping one is your decision, recorded as a departure:`, ...ra.owner.map(r => `  ${r.id}  ${r.text}`), '');
+  if (ra.departed.length) o.push(`You departed from: ${ra.departed.map(r => `${r.id} [${r.adr}]`).join(', ')}`, '');
 }
 
 // What the checks said apart (R155): unstable tests to fix and screens the reviewer could not compare; findings to know, not exceptions.

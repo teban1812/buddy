@@ -116,3 +116,54 @@ export function copyIndex(repo, to) {
   const real = git(['rev-parse', '--path-format=absolute', '--git-path', 'index'], repo).trim();
   if (real && fs.existsSync(real)) { fs.copyFileSync(real, to); fs.utimesSync(to, 1, 1); }
 }
+
+// The test copy (try-while-buddy-builds, AC1): a worktree of the delivered commit beside the project (`<project>-try`), never inside it, where the project's
+// own tests, linters and watchers would find a second copy of it; one per project, moved to each delivered commit, so the owner tries while Buddy builds on in
+// his own copy. It is started with the project's own start command (npm `start`, after installing its dependencies and loading its seed), detached, its output in the copy's
+// .buddy/try.log; whatever it started last time is stopped first, only when it is still the copy's (else the log says why). A project with no start command gets no copy and is tried as before.
+export function tryCopy(repo, { launch = launchDetached, commandOf = commandLineOf } = {}) {
+  // the project's start command, or the default library's (`dev:pages`, which has no `start`: fix-what-the-trial-found, AC5)
+  const run = hasNpmScript(repo, 'start') ? 'start' : hasNpmScript(repo, 'dev:pages') ? 'dev:pages' : null; if (!run) return { why: 'no start command' };
+  const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], repo).trim(); const commit = git(['rev-parse', 'HEAD'], repo).trim();
+  if (!common || !commit) return { why: 'not a git repository with a commit' };
+  const dir = `${path.dirname(common)}-try`; const local = path.join(dir, '.buddy'); const pid = path.join(local, 'try.pid');
+  const mine = fs.existsSync(dir) && git(['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], repo).trim() === common;
+  const ok = fs.existsSync(dir) ? mine && gitOk(['-C', dir, 'checkout', '-q', '--detach', '--force', commit], repo) : gitOk(['worktree', 'add', '-q', '--detach', dir, commit], repo);
+  if (!ok) return { dir, why: fs.existsSync(dir) ? `${dir} exists and is not a copy git can move to the delivered commit` : `git could not add a worktree at ${dir}` };
+  fs.mkdirSync(local, { recursive: true }); fs.writeFileSync(path.join(local, '.gitignore'), '*\n');
+  // what it started last time is stopped only when the saved process is still the copy's: its command line names the copy's folder (launchDetached starts it there)
+  const log = path.join(local, 'try.log'); let note = ''; let old = 0; try { old = Number(fs.readFileSync(pid, 'utf8')); } catch { /* nothing started */ }
+  const line = old ? commandOf(old) : ''; if (line === null) note = `the process ${old} saved last time could not be checked, so it was not stopped\n`;
+  else if (line && !line.includes(dir)) note = `the process ${old} saved last time is no longer the test copy, so it was not stopped\n`;
+  else if (line) try { if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(old), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-old, 'SIGTERM'); } catch { /* already gone */ }
+  fs.writeFileSync(log, note);
+  let p = {}; try { p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { /* read as none */ }
+  // the sample data: the project's own seed (`seed`, or the default library's `db:seed:local` after its `db:migrate:local`), before the start
+  const seed = ['seed', 'db:seed:local'].find(n => p.scripts?.[n]) ?? null; const pre = seed === 'db:seed:local' && p.scripts['db:migrate:local'] ? ['db:migrate:local', seed] : seed ? [seed] : [];
+  // its dependencies: the project's own setup when it has one (the default library's also writes the local settings the app needs, such as its sign-in secret), else npm install
+  const command = run === 'start' ? 'npm start' : `npm run ${run}`; const deps = p.scripts?.setup ? ['npm run setup'] : p.dependencies || p.devDependencies ? ['npm install --no-audit --no-fund'] : [];
+  const cmd = [...deps, ...pre.map(n => `npm run ${n}`), command].join(' && ');
+  const started = launch(cmd, dir, log); if (started) fs.writeFileSync(pid, String(started));
+  return { dir, commit, command, seed, log, started: !!started };
+}
+// The shell keeps the copy's folder on its command line (and, on POSIX, stays the group's leader: `; exit` keeps it from handing itself over to the last command).
+function launchDetached(cmd, cwd, log) {
+  const fd = fs.openSync(log, 'a'); const c = spawn(process.platform === 'win32' ? `cd /d "${cwd}" && ${cmd}` : `cd "${cwd}" && ${cmd}; exit $?`, { cwd, shell: true, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
+  c.on('error', () => {}); c.unref(); fs.closeSync(fd); return c.pid;
+}
+// A process's command line, '' when it is not running, null when it cannot be read (ps, or PowerShell on Windows).
+function commandLineOf(pid) {
+  const r = process.platform === 'win32' ? spawnSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CommandLine`], { encoding: 'utf8', windowsHide: true })
+    : spawnSync('ps', ['-o', 'command=', '-p', String(Number(pid))], { encoding: 'utf8' });
+  return r.error || (r.status && r.stderr.trim()) ? null : r.stdout.trim();
+}
+export const tryCopyText = t => (t.why === 'no start command' ? 'TRY COPY: none: this project has no start command (npm start, or npm run dev:pages); the owner tries it as before'
+  : t.why ? `TRY COPY: not prepared: ${t.why}; the owner tries it as before` : `TRY COPY: ${t.dir} at ${t.commit.slice(0, 7)}, ${t.started ? `started with ${t.command}` : `${t.command} did not start`}${t.seed ? `, sample data from npm run ${t.seed}` : ', with no sample data (no seed script): tell the owner what to enter for each criterion that needs data'}; where to open it is in ${t.log}`);
+// A command's usage is the comment at the head of its script, its one source: `buddy help <command>` prints it whole, written as `buddy <command>`
+// (the identifiers of Buddy's own construction left out); a refusal prints its first part, the lines before the first empty comment line.
+export function usageOf(file, { short = false } = {}) {
+  const head = [];
+  for (const l of fs.readFileSync(file, 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); }
+  const end = short && head.includes('') ? head.indexOf('') : head.length; const cmd = path.basename(file, '.mjs');
+  return head.slice(0, end).join('\n').replace(new RegExp(`(?:node core/bin/)?\\b${cmd}\\.mjs\\b`, 'g'), `buddy ${cmd}`).replace(/ ?\((?:RQ|R|Q)\d+(?:, (?:RQ|R|Q)\d+)*\)/g, '');
+}

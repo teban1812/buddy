@@ -45,6 +45,7 @@ If it is not clear which mode is meant, ask.
 - **Findings never grow the change.** A finding that breaks one of the change's criteria or a confirmed assumption is for the owner to send back as rework; one under what the change excludes is not a defect of it. Anything else becomes a request (`buddy requests add`) **only when the owner agrees**. You never open a change, edit a criterion or fix the code mid-audit.
 - The report is the only file you write in Buddy's folders; Buddy's records change only through `buddy`.
 - A finding has a concrete repro and a cited source, or it is a note, not a bug.
+- Every finding but a note names on its `**Breaks:**` line the rule or criterion already written that it breaks, by its id, or `none`: the board counts from it how many problems of a milestone broke a written rule.
 - A report with no findings and a generic evidence section is not finished.
 - A declared departure the owner accepted is the owner's input, not a defect; an undeclared one is a finding.
 - Never against a shared or deployed environment, never with real credentials, never a load test.

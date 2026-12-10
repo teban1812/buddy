@@ -18,10 +18,11 @@ const CORE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => fs.readFileSync(path.join(CORE, f), 'utf8');
 
 test('AC2: Buddy weighs the change against the Definition of Ready before making it ready, names each rule not met by its id, and keeps his own ready rule', () => {
-  const b = read('agents/buddy.md');
-  const at = b.indexOf('definition-of-ready.md'); assert.ok(at >= 0, 'buddy.md names the Definition of Ready\'s file');
-  const s = b.slice(at - 300, at + 500);
-  for (const w of ['before you make it ready', 'by its id', 'never replaces it']) assert.ok(s.includes(w), `buddy.md says nothing of "${w}"`);
+  // what the Definition of Ready asks moved with its text into agents/references/standards-and-departures.md, which buddy.md names beside the file (lighten-what-the-model-reads)
+  const m = read('agents/buddy.md'); const at = m.indexOf('definition-of-ready.md'); assert.ok(at >= 0, 'buddy.md names the Definition of Ready\'s file');
+  assert.match(m.slice(at, at + 300), /`buddy help standards`/);
+  const b = read('agents/references/standards-and-departures.md'); const s = b;
+  for (const w of ['while it refines', 'ready --met <ids> --by owner', 'a mandatory one refuses', 'never replaces it']) assert.ok(s.includes(w), `buddy.md says nothing of "${w}"`);
 });
 
 const project = files => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-')); for (const f of files) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), 'x'); } return d; };
@@ -44,7 +45,7 @@ test('AC4: the library guide says where a library writes its Definitions, their 
   const guide = read('LIBRARY-GUIDE.md'); const at = guide.indexOf('\n## The Definition of Ready and of Done\n'); assert.ok(at >= 0, 'the guide has the section');
   const s = guide.slice(at, guide.indexOf('\n## ', at + 1));
   for (const w of ['standards/general/definition-of-ready.md', 'standards/general/definition-of-done.md', 'standards/<profile>/definition-of-done.md', 'add to the general ones', 'without changing Buddy', 'standards_broken']) assert.ok(s.includes(w), `the section says nothing of "${w}"`);
-  assert.match(s, /\| Id \| Zone \| Rule \| Checked by \| Prevents \|\n\| :-- \| :-- \| :-- \| :-- \| :-- \|\n\| DOR-1 \| must \|/);
+  assert.match(s, /\| Id \| Zone \| Rule \| Scope \| Applies when \| Checked by \| Prevents \|\n\| :-- \| :-- \| :-- \| :-- \| :-- \| :-- \| :-- \|\n\| DOR-1 \| must \|/);
 });
 
 // R312: the Product Owner may depart from any rule, even a must one, with an ADR that names it (`buddy decide --departs "<file>: <id>"`); the board and the
@@ -118,7 +119,9 @@ test('AC5: a malformed record already written does not crash the board or the di
 });
 
 test('AC5 (D-2026-12-01-6eb3): buddy.md and the library guide say each library declares its departure clause, and that with none the owner may depart with an ADR', () => {
-  const b = read('agents/buddy.md'); assert.match(b, /the library's departure clause in its standards; with none, the owner may depart with an ADR/); assert.match(b, /--departs/);
+  // the departure clause moved with its text into agents/references/standards-and-departures.md (lighten-what-the-model-reads); buddy.md is checked below as before
+  const ref = read('agents/references/standards-and-departures.md'); assert.match(ref, /the library's departure clause in its standards; with none, the owner may depart with an ADR/); assert.match(ref, /--departs/);
+  const b = read('agents/buddy.md'); assert.match(b, /departs from a rule[^\n]*`buddy help standards`/);
   assert.doesNotMatch(b, /The owner may depart from any rule, even a `must` one/);
   assert.doesNotMatch(b, /never ask for examples for every criterion/, 'the Medium contradiction with DOR-3 is gone');
   const g = read('LIBRARY-GUIDE.md'); assert.doesNotMatch(g, /without the Standards Owner's decision/);

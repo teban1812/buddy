@@ -84,7 +84,7 @@ test('checkpoint equals buddy-v2.mjs final (same evidence, same decision text), 
       } else delete mineEv.round;
       const protoEv = ev(a, '.git/buddy');
       // fields the core added after the prototype (the checks line, the code fingerprint, which tests ran, the scan's skipped generated files): the core has them, the prototype never will
-      const NEWER = ['checks', 'code_hash', 'tests', 'environment']; for (const k of Object.keys(mineEv)) if (!(k in protoEv)) { assert.ok(NEWER.includes(k), `new field ${k} in the evidence: say here that it is newer than the prototype`); delete mineEv[k]; }
+      const NEWER = ['checks', 'code_hash', 'tests', 'environment', 'times']; for (const k of Object.keys(mineEv)) if (!(k in protoEv)) { assert.ok(NEWER.includes(k), `new field ${k} in the evidence: say here that it is newer than the prototype`); delete mineEv[k]; }
       assert.deepEqual(mineEv.scan.skipped_generated, []); delete mineEv.scan.skipped_generated; for (const e of [mineEv, protoEv]) e.scan.modified_existing_tests = e.scan.modified_existing_tests.map(x => x.replace(/ \(-\d+ lines\)$/, ''));   // see sameScan
       assert.deepEqual(mineEv, protoEv, label);
       // the one wording that is newer than the prototype: the diff line now says what it was measured from
@@ -92,8 +92,8 @@ test('checkpoint equals buddy-v2.mjs final (same evidence, same decision text), 
       mineText = mineText.replace('ask for their decision. The work is committed by Dev when the slice closes, not after approval: what the owner decides is to accept it, have a finding fixed, or send it back.', 'ask for their decision, and commit only after they approve.');
       // and the guidance on the decisions nobody specified: the costly ones are now findings, the rest go to the accept card (R136)
       mineText = mineText.replace('the costly ones are findings above: bring them to the human in business language; the accept card shows the rest for the human to confirm; raise one to costly with buddy slice decision <slice> <n> costly; lowering one to cheap is for the owner, with --by owner):', 'translate them into business language, ask the human only about the costly ones and record the rest as assumed defaults to be reviewed):');
-      // and the line that says which checks passed, newer than the prototype
-      mineText = mineText.split('\n').filter(l => !/^checks: /.test(l)).join('\n');
+      // and the lines that say which checks passed and how long each part took (measure-check-times), newer than the prototype
+      mineText = mineText.split('\n').filter(l => !/^(checks|time): /.test(l)).join('\n');
       const noCount = t => t.replace(/\(-\d+ lines\)/g, '(- lines)');   // see sameScan
       assert.equal(noCount(mineText.replace('diff from HEAD:', 'diff:')), noCount(proto.stdout.trim()), label);
       assert.equal(mine.decision, label === 'clean' ? 'APPROVE' : 'NEEDS_HUMAN');

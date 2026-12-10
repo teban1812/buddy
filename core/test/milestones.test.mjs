@@ -116,9 +116,9 @@ test('the board groups the changes under their milestone, then the backlog; with
   assert.deepEqual(b.milestones.map(m => [m.id, m.status, m.changes]), [['mvp', 'refining', { accepted: 0, total: 1 }]]);
   assert.deepEqual(b.slices.map(r => [r.id, r.milestone]), [['loose-fix', null], ['save-books', 'mvp'], ['storage', 'mvp']]);
   const text = boardText(b);
-  assert.match(text, /\nMILESTONE  mvp  First release  · refining · 0 of 1 change\(s\) accepted \(1 in progress\)\n\n  refining \(1\)\n    storage  feat     Storage  <Save books \[save-books\]>  · [^\n]+\n\n  ready \(1\)\n    save-books  feat     Save books  · [^\n]+\n\nBACKLOG  1 change\(s\) of no milestone\n\n  refining \(1\)\n    loose-fix  fix      Loose fix  · [^\n]+\n$/);
+  assert.match(text, /\nMILESTONE  mvp  First release  · refining\n  1 of 1 in specification · 0 of 1 in development · 0 of 1 built, not accepted · 0 of 1 in verification or done\n\n  refining \(1\)\n    storage  feat     Storage  <Save books \[save-books\]>  · [^\n]+\n\n  ready \(1\)\n    save-books  feat     Save books  · [^\n]+\n\nBACKLOG  1 change\(s\) of no milestone\n  1 of 1 in specification · 0 of 1 in development · 0 of 1 built, not accepted · 0 of 1 in verification or done\n\n  refining \(1\)\n    loose-fix  fix      Loose fix  · [^\n]+\n$/);
   const html = boardHtml(b); assert.ok(html.indexOf('First release') < html.indexOf('Changes of no milestone')); assert.equal(html.match(/<article class="ms">/g).length, 1); assert.match(html, /<details class="fold">/);
-  const empty = repo(); mvp(empty); assert.match(boardText(loadBoard(empty, NOW)), /MILESTONE  mvp  First release  · refining · 0 of 0 change\(s\) accepted\n  \(no changes yet\)\n\nBACKLOG  0 change\(s\) of no milestone\n$/);
+  const empty = repo(); mvp(empty); assert.match(boardText(loadBoard(empty, NOW)), /MILESTONE  mvp  First release  · refining\n  \(no changes yet\)\n\nBACKLOG  0 change\(s\) of no milestone\n$/);
 });
 
 test('the CLI: milestone start, start --milestone, move-to, status grouped', () => {

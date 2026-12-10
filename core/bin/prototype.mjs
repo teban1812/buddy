@@ -3,6 +3,10 @@
 //        | check [--require-confirmed] [--json] | screens [--json]     [--repo <dir>]
 // The prototype is the experience contract (R107, R116, R126, R131). It lives in docs/inputs/prototype/ (HTML first). `facts` lists what it holds without deciding, for Buddy to write its reading (docs/inputs/prototype/reading.json); `draft` writes docs/inputs/prototype/manifest.md with every
 // line assumed, from Buddy's reading, checked against the HTML (what you confirmed is kept when the prototype changes); `confirm` and `add` are you.
+// The reading Buddy writes, docs/inputs/prototype/reading.json, from `facts` and the HTML source:
+//   { "screens": [{ "name", "title", "file", "evidence": ["<literal text in that file>"] }], "flows": [{ "from", "to", "via", "evidence": ["<literal text in the from file>"] }], "fake": [{ "screen", "text" }], "notes": [] }
+// `draft --reading` marks each screen or flow whose evidence is not in its file.
+// example: buddy prototype confirm --line 3
 import fs from 'node:fs';
 import path from 'node:path';
 import { recordApproval } from '../src/proc.mjs';
@@ -52,5 +56,5 @@ try {
   } else if (cmd === 'screens') {
     const m = readManifest(file); const rows = m.screens.map(s => ({ name: s.name, confirmed: s.origin === 'human', date: s.date }));
     console.log(o.json ? JSON.stringify(rows, null, 1) : rows.map(r => `${r.name.padEnd(24)} ${r.confirmed ? `confirmed ${r.date}` : 'not confirmed'}`).join('\n'));
-  } else { console.error('usage: prototype.mjs facts|draft|card|confirm|add|check|screens (see the header of this file)'); process.exit(2); }
+  } else { console.error('usage: prototype.mjs facts|draft|card|confirm|add|check|screens (buddy help prototype gives every option)'); process.exit(2); }
 } catch (e) { console.error(`refused: ${e.message}`); process.exit(1); }

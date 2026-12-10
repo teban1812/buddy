@@ -71,7 +71,7 @@ If the project was born without a profile, Buddy recommends a profile now — be
 
 Then, and only then, the milestone is planned as usual ([Getting started](getting-started.md#4-a-first-milestone)), starting from what you already decided: the requests already in the map, the flows and rules as criteria with their examples, each change naming the screens it covers, one round of costly questions (none you already answered), and the milestone card for your go-ahead. The discovery is over.
 
-**On the board.** While you discover and nothing is being built, the board, its page and the panel say where you are: *Discovering the product: stage 2 of 3 (flows and wireframes)*. Buddy reads it from the files above; nothing else is recorded.
+**On the board.** While you discover, nothing is being built and no milestone is planned yet, the board, its page and the panel say where you are: *Discovering the product: stage 2 of 3 (flows and wireframes)*. Buddy reads it from the files above; nothing else is recorded.
 
 ## A short example
 

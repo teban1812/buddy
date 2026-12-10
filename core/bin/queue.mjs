@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // usage:
-//   queue.mjs new --in spec.json [--slice <id>] [--out <file>]  create a batch from a JSON spec (see src/queue.mjs createBatch); for a change, a slice
+//   queue.mjs new --in spec.json [--slice <id>] [--out <file>]  create a batch from a JSON spec; for a change, a slice
 //                                                               or a milestone (--slice <name> or the spec's `slice`) it goes to the folder of the change
 //                                                               or of the milestone as questions-<n>.md (R87, R118), otherwise to docs/questions.md
 //   queue.mjs show <file>                                       print the cards
@@ -10,6 +10,8 @@
 //   queue.mjs status <file>                                     exit 3 while a blocking question is open
 //   queue.mjs analyse <file> [--request <t>] [--context <f>] [--model <m>] [--dry]   answer analysis; writes the follow-up batch next to <file>
 //   queue.mjs defaults <file>...                                list assumed defaults nobody has confirmed (exit 1 if any)
+// the spec: { "slice": "<name>", "questions": [ { "situation": "...", "options": [ { "id": "a", "label": "...", "cost": "..." } ], "recommended": "a", "blocking": true } ] }
+// example: buddy queue answer docs/buddy/backlog/2026-01-05-add-login/questions-1.md --q Q-2026-01-05-1a2b --option a
 import fs from 'node:fs';
 import path from 'node:path';
 import { confirmAllAssumed, loadBatchFile, createBatch, writeBatchFile, cards, answerQuestion, assumeDefaults, confirmAssumed, blockingOpen, unconfirmedDefaults, addAssumedDefaults } from '../src/queue.mjs';

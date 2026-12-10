@@ -150,8 +150,8 @@ function paint() {
   };
   root.replaceChildren(
     header(),
-    snap.milestone ? section(`${w.milestone}: ${snap.milestone.title}`, mbar(snap.milestone.groups), el('div', {}, w.progress(snap.milestone.groups, snap.milestone.total))) : '',
-    section(w.waits, waits.length ? waits : dim(w.nothingWaits)),
+    snap.milestone ? section(`${w.milestone}: ${snap.milestone.title}`, mbar(snap.milestone.groups), el('div', {}, w.progress(snap.milestone.stages)), snap.milestone.rework ? el('div', { className: 'dim' }, snap.milestone.rework) : '', snap.milestone.checks ? el('div', { className: 'dim' }, snap.milestone.checks) : '', (snap.milestone.changeChecks ?? []).map(t => el('div', { className: 'dim', style: 'padding-left:16px' }, t))) : '',
+    section(w.waits, waits.length ? waits : dim(w.nothingWaits), snap.untried ? el('div', { className: 'dim' }, snap.untried) : ''),
     section(w.now, snap.current.length ? snap.current.map(c => what(c, l)) : dim(snap.discovery ? w.discovering(snap.discovery) : w.idle)),
     section(w.next, snap.next ? what(snap.next, l) : dim(w.queue)),
     note ? el('p', {}, note) : '',

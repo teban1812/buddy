@@ -18,7 +18,7 @@ const BOARD = {
   next: { id: 'report-work-mix', title: 'See how the work is split', status: 'refining', milestone: 'v0-5-0', waits_for: [] },
   milestones: [
     { id: 'v0-4-0', title: 'Version 0.4.0', status: 'accepted', changes: { accepted: 28, total: 28 } },
-    { id: 'v0-5-0', title: 'Version 0.5.0', status: 'building', changes: { accepted: 7, total: 14 }, groups: { done: 7, owner: 3, agent: 2, define: 2 } },
+    { id: 'v0-5-0', title: 'Version 0.5.0', status: 'building', changes: { accepted: 7, total: 14 }, groups: { done: 7, owner: 3, agent: 2, define: 2 }, stages: { spec: 2, dev: 2, built: 3, done: 7, total: 14 } },
   ],
   // The board's own lines: a change once with its count of review notes (never a piece alone), and several of one hito in one line.
   waiting: [{ kind: 'accept', text: 'try and accept: Drop a step [drop-a-voided-step] (the reviews left 3 notes)', ref: 'drop-a-voided-step', since: null }],
@@ -54,13 +54,13 @@ function engine(on: any, run: () => { value: unknown }, language = '') {
 const SAYS = {
   en: {
     note: /^try and accept: Drop a step \[drop-a-voided-step\] \(the reviews left 3 notes\)$/, group: /^Version 0.5.0: 2 changes wait for your acceptance/, departure: /1 departure from the prototype to decide/, answer: /^answer: Which database\?/,
-    piece: /^Piece 1 of 2 of the change «The board refreshes itself»$/, tasks: /1 of 4 tasks done$/, milestone: /^Milestone Version 0.5.0$/, accepted: /7 done · 3 your turn · 2 in progress · 2 to define, of 14$/, heads: ['Waiting for you', 'Now', 'Next'], buttons: ['Refresh', 'Open the full board'],
+    piece: /^Piece 1 of 2 of the change «The board refreshes itself»$/, tasks: /1 of 4 tasks done$/, milestone: /^Milestone Version 0.5.0$/, accepted: /2 of 14 in specification · 2 of 14 in development · 3 of 14 built, not accepted · 7 of 14 in verification or done$/, heads: ['Waiting for you', 'Now', 'Next'], buttons: ['Refresh', 'Open the full board'],
     acts: ['Try and accept', 'Review the milestone', 'Try and accept', 'Answer'],
     ask: ['Show me the summary to accept [drop-a-voided-step]', 'I want to review the changes of the milestone [v0-5-0]', 'Show me the summary to accept [live-board]', 'I want to answer the question [q1]'],
   },
   es: {
     note: /^prueba y acepta: Drop a step \[drop-a-voided-step\] \(las revisiones dejaron 3 notas\)$/, group: /^Version 0.5.0: 2 cambios esperan tu aceptación/, departure: /1 desviación del prototipo por decidir/, answer: /^responde: Which database\?/,
-    piece: /^Pieza 1 de 2 del cambio «The board refreshes itself»$/, tasks: /1 de 4 tareas hechas$/, milestone: /^Hito Version 0.5.0$/, accepted: /7 hechos · 3 te toca a ti · 2 en marcha · 2 por definir, de 14$/, heads: ['Espera por ti', 'Ahora', 'Sigue'], buttons: ['Actualizar', 'Abrir el tablero completo'],
+    piece: /^Pieza 1 de 2 del cambio «The board refreshes itself»$/, tasks: /1 de 4 tareas hechas$/, milestone: /^Hito Version 0.5.0$/, accepted: /2 de 14 en especificación · 2 de 14 en desarrollo · 3 de 14 construidos sin aceptar · 7 de 14 en verificación o hechos$/, heads: ['Espera por ti', 'Ahora', 'Sigue'], buttons: ['Actualizar', 'Abrir el tablero completo'],
     acts: ['Probar y aceptar', 'Revisar el hito', 'Probar y aceptar', 'Responder'],
     ask: ['Muéstrame el resumen para aceptar [drop-a-voided-step]', 'Quiero revisar los cambios del hito [v0-5-0]', 'Muéstrame el resumen para aceptar [live-board]', 'Quiero responder la pregunta [q1]'],
   },
@@ -106,7 +106,7 @@ for (const language of ['en', 'es'] as const) {
 }
 
 // R285 (show-milestone-progress-in-panel, AC1, AC2): the milestone's bar is ten cells of one glyph, each group in its colour and in the board page's order
-// (done, your turn, in progress, to define), shared out by the board's counts; a board from an older program, with no groups, still draws its accepted ones.
+// (done, your turn, in progress, to define), shared out by the board's four stages (show-three-stages-from-records); a board from an older program, with no stages nor groups, still draws its accepted ones.
 test('the milestone bar is one glyph per cell, coloured by group in the page\'s order, with the counts beside it', async ($, on) => {
   let board: object = BOARD
   engine(on, () => done(0, JSON.stringify(board)))
@@ -116,13 +116,13 @@ test('the milestone bar is one glyph per cell, coloured by group in the page\'s 
     const ui = await $.ui.mount({ ...PANE, surface })
     const cells = (await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('m-')).map(t => [t.props.color, t.text.length])
     expect(cells).toEqual([['success', 5], ['warning', 2], ['suggestion', 2], ['inactive', 1]])
-    expect((await ui.find({ type: 'Text', text: /^█{10} 7 done · 3 your turn · 2 in progress · 2 to define, of 14$/ }))?.text).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /^█{10} 2 of 14 in specification · 2 of 14 in development · 3 of 14 built, not accepted · 7 of 14 in verification or done$/ }))?.text).toBeDefined()
     await ui.unmount()
   }
   board = { ...BOARD, milestones: [{ id: 'v0-5-0', title: 'Version 0.5.0', status: 'building', changes: { accepted: 7, total: 14 } }] }
   await $.command.run({ command: 'buddy-panel', args: '' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /^█{10} 7 done · 7 to define, of 14$/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^█{10} 7 of 14 in specification · 0 of 14 in development · 0 of 14 built, not accepted · 7 of 14 in verification or done$/ }))?.text).toBeDefined()
   expect((await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('m-')).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
   await ui.unmount()
 })

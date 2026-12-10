@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { startSlice, moveSlice, stepAddTo, stepSetIn, readSlice } from '../src/slicestore.mjs';
 import { createBatch, writeBatchFile, assumeDefaults } from '../src/queue.mjs';
-import { loadBoard, boardText, boardHtml, age, groupCounts, groupsText } from '../src/board.mjs';
+import { loadBoard, boardText, boardHtml, age, groupCounts, groupsText, stageCounts } from '../src/board.mjs';
 
 const lang = h => h.replace(/<span lang="en">(.*?)<\/span>/g, '$1');   // the records' own text is marked with its language: out for what these tests read
 const en = h => lang(h).replace(/<span data-l="es">.*?<\/span>/g, '').replace(/<span data-l="en">(.*?)<\/span>/g, '$1');   // the page in English: the Spanish copies out, the language wrappers off
@@ -47,15 +47,17 @@ Waiting for you (3)
   - answer: Which format? [${QID}] (for Export the list [${c.id}])  · 9 h
   - 1 assumed default(s) not confirmed
 
+Delivered changes waiting to be tried: 1 of 5
+
 refining (2)
-  ${epic.id}  feat     Reading list  · 9 h
-  ${c.id}  feat     Export the list  · 9 h
+  ${epic.id}  feat     Reading list  · 9 h  · in development for 9 h
+  ${c.id}  feat     Export the list  · 9 h  · in specification for 9 h
 
 building (1)
   ${a.id}  feat     Save books  <Reading list [${epic.id}]>  [1/2]  · 9 h  no Dev registered
 
 delivered (1)
-  ${b.id}  feat     Remove a book  · 9 h
+  ${b.id}  feat     Remove a book  · 9 h  · built, not accepted for 9 h
 `;
   assert.equal(text.replace(/ +\n/g, '\n'), golden.replace(/ +\n/g, '\n'));
 });
@@ -100,8 +102,8 @@ test('the page puts the milestones in a card each, an overall bar, and a change 
   const done = boardHtml({ ...b, slices: b.slices.map(r => (r.change === 'ch' ? { ...r, status: 'delivered' } : r)) });   // all pieces delivered: the change is the owner's turn
   assert.match(en(done), /<b>Reading list<\/b><div class="row"><span class="chip owner">Waiting for you/);
   assert.doesNotMatch(html, /\.wl\{[^}]*--owner/);   // a wait for another change is not the owner's turn: the owner's colour is only for what waits for the owner
-  assert.equal(html.match(/<b>\d+%<\/b>/g).length, 1); assert.match(html, /<b>67%<\/b>/);                                   // the percentage shows once
-  assert.match(html, /<tr><td class="name">First<\/td><td>Being built<\/td><td class="bc">[^\n]*1 of 2 accepted<\/td><\/tr><tr><td class="name">Zero<\/td><td>Done<\/td>[^\n]*1 of 1 accepted<\/td><\/tr>\n<tr><td class="name">Changes of no milestone<\/td><td>outside the percentage<\/td><td class="bc"><\/td><td class="n"><b>1<\/b> change</);
+  assert.doesNotMatch(html, /<b>\d+%<\/b>/);   // no percentage (show-three-stages-from-records AC1): the table says each milestone's stages as counts
+  assert.match(html, /<tr><td class="name">First<\/td><td>Being built<\/td><\/tr><tr><td class="name">Zero<\/td><td>Done<\/td><\/tr>\n<tr><td class="name">Changes of no milestone<\/td><td>—<\/td><\/tr>/);   // a board with no stages has no cells
   assert.doesNotMatch(html, /Finished milestones/); assert.match(html, /<details class="fold">/); assert.equal(html.match(/<article class="ms">/g).length, 1);
   assert.match(html, /<p class="goal">Ship the first reading list<\/p>/); assert.doesNotMatch(html, /class="goal" title=/);   // the goal is whole in the text, not cut to a tooltip
   assert.match(html, /Now: piece 4 of 4 — Piece four<\/span><br><span class="meta">0 of 4 tasks<\/span>[^\n]*?<\/div><details class="pcs">/); assert.equal(html.match(/Piece four/g).length, 2);   // the Now line and the fold, never a third bare line; the piece in progress is on the Now line, not a bare line
@@ -137,9 +139,9 @@ test('each accepted slice says where its branch stands, read from git and never 
   const s = startSlice({ repo: d, title: 'On a branch', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'], branch: 'feat/x' }); const n = startSlice({ repo: d, title: 'No branch', request: 'r', criteria: ['x'], excludes: ['Nothing beyond the criteria above'] });
   for (const id of [s.id, n.id]) { withWays(d, id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, id, to); moveSlice(d, id, 'accepted', { by: 'owner' }); }
   const text = () => boardText(loadBoard(d, NOW)); const file = readSlice(d, s.id).file; const before = fs.readFileSync(file, 'utf8');
-  assert.match(text(), new RegExp(`${s.id}  On a branch  · accepted, recorded only · waiting to merge into main`)); assert.match(text(), new RegExp(`${n.id}  No branch  · accepted, recorded only\\n`));
-  G('merge', '-q', '--no-ff', 'feat/x', '-m', 'merge'); assert.match(text(), /On a branch  · accepted, recorded only · merged into main/);
-  G('branch', '-q', '-d', 'feat/x'); assert.match(text(), /On a branch  · accepted, recorded only · branch not found here/);
+  assert.match(text(), new RegExp(`${s.id}  On a branch  · accepted by you · waiting to merge into main`)); assert.match(text(), new RegExp(`${n.id}  No branch  · accepted by you\\n`));
+  G('merge', '-q', '--no-ff', 'feat/x', '-m', 'merge'); assert.match(text(), /On a branch  · accepted by you · merged into main/);
+  G('branch', '-q', '-d', 'feat/x'); assert.match(text(), /On a branch  · accepted by you · branch not found here/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);                                               // nothing was written: the state is not stored
   assert.deepEqual(branchState(d, 'feat/x'), { state: 'unknown', trunk: 'main' }); assert.deepEqual(branchState(d, undefined), { state: 'none', trunk: null });
   const story = loadStory(path.join(d, 'docs'), { slice: s.id }); assert.match(summaryText(story, { merge: { state: 'merged', trunk: 'main' } }), /not signed\) · merged into main/);
@@ -380,5 +382,6 @@ test('a milestone counts its changes in the groups of its page\'s bar, and the p
   const b = { now: NOW, current: [], next: null, waiting: [], requests: null, decisions: null, slices, milestones: [{ id: 'm1', title: 'First', status: 'building', rank: 1, changes: { accepted: 1, total: 7 }, groups }] };
   const legend = en(boardHtml(b)).match(/<div class="legend">(.*?)<\/div>/)[1].replace(/<[^>]+>/g, '').replace(/(\d+ [a-z ]+?)(?=\d|$)/g, '$1 · ').replace(/ · $/, '');
   assert.equal(legend, groupsText(groups));
-  assert.match(boardText(b), /MILESTONE  m1  First  · building · 1 of 7 change\(s\) accepted \(2 done · 2 waiting for you · 2 in progress · 1 to define\)\n/);
+  // the text board says the milestone's four stages (show-three-stages-from-records), where a ready change is still in specification and the abandoned one is not counted
+  assert.match(boardText({ ...b, milestones: [{ ...b.milestones[0], stages: stageCounts(slices, slices.filter(r => !r.change)) }] }), /MILESTONE  m1  First  · building\n  2 of 6 in specification · 1 of 6 in development · 2 of 6 built, not accepted · 1 of 6 in verification or done\n/);
 });

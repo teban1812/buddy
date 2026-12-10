@@ -115,7 +115,10 @@ test('a departure the reviewer doubts is shown as an exception and is never acce
 // AC5
 test('Dev and Buddy say it in plain words', () => {
   const root = path.join(path.dirname(BIN), '..');
-  const dev = fs.readFileSync(path.join(root, 'agents/dev.md'), 'utf8'), buddy = fs.readFileSync(path.join(root, 'agents/buddy.md'), 'utf8');
+  // how Dev declares a departure moved with its text into the hand-over of a change that covers screens (lighten-what-the-model-reads, row 4b of dev.md)
+  const brief = { title: 'T', id: 't', kind: 'feat', status: 'building', age: '1 h', request: 'r', criteria: [], howto: [], steps: [], answered: [], decisions: [], workers: [], open: [], divergences: [], git: { changed: [] } };
+  const dev = briefText({ ...brief, screens: { text: 'SCREENS' } }), buddy = fs.readFileSync(path.join(root, 'agents/buddy.md'), 'utf8');
   assert.match(dev, /--if-otherwise/); assert.match(dev, /accepted with the change unless he rejects it/);
+  assert.match(fs.readFileSync(path.join(root, 'agents/dev.md'), 'utf8'), /declare every departure the moment you make it, as the hand-over says/);
   assert.match(buddy, /improvement/i); assert.match(buddy, /divergence|diverge/i);
 });

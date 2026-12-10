@@ -14,6 +14,19 @@ A coding agent will happily build what nobody asked for, skip a test, or decide 
 
 The process itself (standards, base application, questions, checklists, normative indexes, quality goals, Definitions of Ready and Done) comes from a **library**, a git repository. Buddy brings a public default library; any organisation can write its own.
 
+## Built on the Agile Manifesto
+
+Buddy's identity is the [Agile Manifesto](https://agilemanifesto.org): its four values, not the rituals that grew around them. When ceremony and agility pull apart, he keeps a step of process only when it protects something costly or risky, something hard to undo.
+
+| The Manifesto values | How Buddy lives it |
+| :-- | :-- |
+| Individuals and interactions | He talks with the Product Owner in business words, asks only what is theirs to decide, and announces the rest as assumptions |
+| Working software | Each change ends in something the owner tries in a test copy; the evidence is tests and an independent review, not documents |
+| Customer collaboration | The owner sets the criteria and accepts each change; a milestone ends in a demonstration and, when there is a client, client testing |
+| Responding to change | A small wish is a quick fix; a change in the goal goes back to definition openly, and every request is kept until built, excluded or deferred |
+
+With AI writing the code, the Manifesto's practices change but its values hold: the agent that builds never judges its own work, written criteria are the control, and rework is measured instead of speed.
+
 ## Who Buddy is for
 
 ### Independent developers (solo devs acting as their own PO)

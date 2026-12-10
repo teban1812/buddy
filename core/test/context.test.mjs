@@ -185,7 +185,8 @@ test('confirm --line on a non-statement explains numbering without the header an
 // a Spanish context built from exactly the keys the skill lists accepts `context add --section` for each section, by its Spanish heading.
 test('a context born in Spanish with the header the new-project skill describes accepts context add for every section', async () => {
   const { SECTION_NAMES } = await import('../src/context.mjs');
-  const skill = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../skills/new-project/SKILL.md'), 'utf8');
+  // the header's keys moved with their text into new-project's references/another-language.md (lighten-what-the-model-reads)
+  const skill = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../skills/new-project/references/another-language.md'), 'utf8');
   const keys = Object.keys(SECTION_NAMES);
   for (const k of keys) assert.ok(skill.includes('`' + k + '`'), `the skill does not name the header key ${k}_section`);
   const es = { purpose: 'Propósito y resultados', users: 'Usuarios', constraints: 'Restricciones', setting: 'Contexto', success: 'Cómo se ve el éxito', non_goals: 'Lo que no haremos', risk: 'Apetito de riesgo', who_decides: 'Quién decide qué', unknowns: 'Incógnitas', quality: 'Metas de calidad' };

@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// usage:
-//   feedback.mjs "<text>"            one line to the field log of Buddy's factory; nothing is written into this project
-//   feedback.mjs --factory <path>    remember where Buddy's factory is (the BUDDY_FACTORY variable, when set, wins)
+// usage: feedback.mjs "<what happened>"
+//        feedback.mjs --factory <path of Buddy's factory repository>
+//
+// "<what happened>": one line to the field log of Buddy's factory; nothing is written into this project.
+// --factory <path>: remember where Buddy's factory is (the BUDDY_FACTORY variable, when set, wins).
+// example: buddy feedback "the board did not show the waiting question"
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { factoryPath, setFactory, appendFeedback, projectName, buddyVersion, configFile } from '../src/feedback.mjs';
+import { usageOf } from '../src/proc.mjs';
 
 const MANIFEST = fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url));
-const USAGE = 'usage: buddy feedback "<what happened>"\n       buddy feedback --factory <path of Buddy\'s factory repository>';
+const USAGE = usageOf(fileURLToPath(import.meta.url), { short: true });
 const HOW = `Tell Buddy where its factory (the repository where Buddy is built) is, once: buddy feedback --factory <path>\n(or set the BUDDY_FACTORY variable).`;
 const argv = process.argv.slice(2);
 try {

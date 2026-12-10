@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // buddy: one entry point for the core commands. Each command is a script in this folder; this dispatcher only forwards.
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { usageOf } from '../src/proc.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const COMMANDS = {
@@ -16,7 +18,7 @@ const COMMANDS = {
   decide: 'write an architecture decision record (MADR 4) to docs/decisions/, marking the one it supersedes',
   verify: 'check Buddy files (schemas, ids, references, states) and theme CSS contrast (verify theme [--sample])',
   checkpoint: 'final checkpoint: validate, scan, independent review, review by exception',
-  slice: 'milestones, changes and slices (schema @1, one folder each): start [--in | --milestone], milestone start, move-to <change> <milestone|backlog>, list, show, rename, move (legal states only), step add|done|undo, criteria and excludes add|edit|remove (while refining), assume (what Buddy will assume, before building), decision <n> costly|cheap',
+  slice: 'milestones, changes and slices (schema @1, one folder each): start [--in | --milestone] [--corrects <accepted change> for a fix], milestone start, move-to <change> <milestone|backlog>, list, show, rename, move (legal states only), step add|done|undo, criteria and excludes add|edit|remove (while refining), assume (what Buddy will assume, before building), decision <n> costly|cheap',
   prototype:  'the prototype as the experience contract: facts, draft the manifest from Buddy\'s reading (--reading), card, confirm line by line, add a line, check, screens (docs/inputs/prototype/, HTML first)',
   requests: 'the map of what was asked, each requirement with its destination: add, set (--to, --excluded, --deferred, --waiting), priority (MoSCoW), depend|undepend (--on, --assumed), confirm, order, list [--open], remove',
   index: 'read every record in one pass into .buddy/index.json, rebuilt only when a record changed (--force, --json)',
@@ -36,9 +38,19 @@ const COMMANDS = {
 // `buddy assume`, `buddy try`, `buddy unverified` and `buddy decision` too. `buddy move-to` are `buddy slice start|step|list|move|criteria|excludes|milestone|move-to`.
 const ALIAS = { milestone: ['slice', 'milestone'], 'move-to': ['slice', 'move-to'], start: ['slice', 'start'], step: ['slice', 'step'], status: ['slice', 'list'], move: ['slice', 'move'], criteria: ['slice', 'criteria'], excludes: ['slice', 'excludes'], assume: ['slice', 'assume'], try: ['slice', 'try'], unverified: ['slice', 'unverified'], decision: ['slice', 'decision'] };
 let [cmd, ...rest] = process.argv.slice(2);
+// A command's full usage, with an example: `buddy help <command>` or `buddy <command> --help`, from the comment at the head of its script.
+const asked = cmd === 'help' || cmd === '--help' ? rest[0] : rest[0] === '--help' ? cmd : null;
+// A topic prints one of Buddy's reference files (agents/references/), read through the program so no file outside the project has to be opened.
+const TOPICS = { setup: 'setup-and-permissions', standards: 'standards-and-departures', 'step-records': 'step-records', 'dev-in-another-tool': 'dev-in-another-tool', 'checkpoint-results': 'checkpoint-results', quality: 'quality' };
+if (asked && asked in TOPICS) { process.stdout.write(fs.readFileSync(path.join(HERE, '..', 'agents', 'references', `${TOPICS[asked]}.md`), 'utf8')); process.exit(0); }
+if (asked) {
+  const c = ALIAS[asked]?.[0] ?? asked;
+  if (!(c in COMMANDS)) { console.error(`buddy has no command ${asked}; buddy help lists them.`); process.exit(2); }
+  console.log(usageOf(path.join(HERE, `${c}.mjs`))); process.exit(0);
+}
 if (cmd in ALIAS) { const [c, sub] = ALIAS[cmd]; cmd = c; rest = [sub, ...rest]; }
 if (!cmd || cmd === 'help' || cmd === '--help' || !(cmd in COMMANDS)) {
-  const out = ['usage: buddy <command> [args]', '', ...Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(11)} ${v}`), '', 'Run a command without arguments, or see core/README.md, for its options.'];
+  const out = ['usage: buddy <command> [args]', '', ...Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(11)} ${v}`), '', 'buddy help <command> prints a command\'s options, with an example; buddy help <topic> prints a reference of Buddy\'s (' + Object.keys(TOPICS).join(', ') + ').'];
   (cmd && !(cmd in COMMANDS) && cmd !== 'help' && cmd !== '--help' ? console.error : console.log)(out.join('\n'));
   process.exit(cmd && !(cmd in COMMANDS) && cmd !== 'help' && cmd !== '--help' ? 2 : 0);
 }

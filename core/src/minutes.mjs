@@ -95,8 +95,9 @@ export function ownerMinutes(repo, { since, only, index, archived = false } = {}
 // when that is not committed yet. A change built in pieces is in the stage of its pieces (building if any is, else waiting for the owner if any is
 // delivered, else ready, else being defined); accepted and abandoned end the count. { [change id]: { refining, ready, building, delivered } }.
 const STAGE = { refining: 'refining', ready: 'ready', building: 'building', blocked: 'building', rework: 'building', delivered: 'delivered' };
-export function stageTimes(repo, now, { index } = {}) {
-  const x = index ?? readIndex(repo); const ev = new Map(); let t = null; let cur = null; let from = null;
+// The statuses a record went through, [[ms, status]], from one `git log` for all the records (the board reads it too, for how long each open change is in its stage).
+export function statusLines(repo) {
+  const ev = new Map(); let t = null; let cur = null; let from = null;
   const out = git(['-c', 'core.quotePath=false', 'log', '--reverse', '--format=C %cI', '-G^status: ', '-p', '-U0', '-M', '--', 'docs/buddy'], repo);
   for (const l of out.split('\n')) {
     if (l.startsWith('C ')) t = ms(l.slice(2));
@@ -105,13 +106,15 @@ export function stageTimes(repo, now, { index } = {}) {
     else if (l.startsWith('+++ ')) cur = l.startsWith('+++ b/') ? l.slice(6) : null;
     else if (cur && t != null && l.startsWith('+status: ')) ev.set(cur, [...(ev.get(cur) || []), [t, l.slice(9).trim()]]);
   }
-  const recs = x.changes; const end = ms(now); const result = {};
-  const line = r => {
+  return r => {
     const e = (ev.get(r.file) || []).filter((v, i, a) => !i || a[i - 1][1] !== v[1]); const status = r.data.status; const last = e[e.length - 1];
     const created = ms(r.data.created); if (e.length && created != null && created < e[0][0]) e[0] = [created, e[0][1]];
     if (!last || last[1] !== status) { const at = ms(last ? r.data.updated : r.data.created ?? r.data.updated); if (at != null && (!last || at > last[0])) e.push([at, status]); }
     return e;
   };
+}
+export function stageTimes(repo, now, { index } = {}) {
+  const x = index ?? readIndex(repo); const line = statusLines(repo); const recs = x.changes; const end = ms(now); const result = {};
   for (const c of recs.filter(r => !r.change)) {
     const parts = recs.filter(p => p.change === c.data.id); const lines = [[c, line(c)], ...parts.map(p => [p, line(p)])];
     const steps = lines.flatMap(([r, e]) => e.map(([at, st]) => ({ at, id: r.data.id, st }))).sort((a, b) => a.at - b.at);

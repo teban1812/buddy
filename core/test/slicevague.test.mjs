@@ -75,8 +75,12 @@ test('Buddy\'s instructions: a doubted criterion gets one example that meets it 
   assert.match(step1, /inside the criterion's text \(`buddy criteria edit`\)[^\n]*Dev, the reviewer and the owner at acceptance/);           // AC2
   assert.match(step1, /A criterion nobody doubted gets no example, unless a Definition of Ready rule asks for one/);                         // AC4
 });
-test('Dev\'s instructions: the way to try a criterion that carries examples starts from them', () => {
-  const md = fs.readFileSync(fileURLToPath(new URL('../agents/dev.md', import.meta.url)), 'utf8');
-  const how = md.slice(md.indexOf('## How to try it'), md.indexOf('## When the slice is finished'));
-  assert.match(how, /criterion carries examples[^\n]*start from them/);                                                                      // AC3
+// Dev no longer writes a way to try for a change opened before the rule (there are none left; lighten-what-the-model-reads removed row 15c of dev.md):
+// Buddy writes every way to try while the change refines, from its key examples, so the rule is read where the ways are written.
+test('Buddy\'s instructions: the way to try a criterion that carries examples starts from them', () => {
+  const md = fs.readFileSync(fileURLToPath(new URL('../agents/buddy.md', import.meta.url)), 'utf8');
+  const step1 = md.slice(md.indexOf('## A change'), md.indexOf('2. **Ask**'));
+  assert.match(step1, /Write how the owner will try each criterion[^\n]*from its key examples/);                                             // AC3
+  const dev = fs.readFileSync(fileURLToPath(new URL('../agents/dev.md', import.meta.url)), 'utf8');
+  assert.match(dev.slice(dev.indexOf('## How to try it')), /criterion carries key examples[^\n]*one test for each example/);
 });

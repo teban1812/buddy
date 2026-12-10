@@ -3,8 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Item, Snapshot, Waiting } from '../types'
 import { SCRIPT } from './find.js'
-import { TEXT, GROUPS, groupsOf, es, lang, shown, actOf, isLong, heldOf, byKind, foldOf, summaryOf, headOf } from './words.js'
-import type { Fold, Groups, Lang } from './words.js'
+import { TEXT, GROUPS, groupsOf, stagesOf, es, lang, shown, actOf, isLong, heldOf, byKind, foldOf, summaryOf, headOf, checksLine, changeChecksOf, reworkLine, untriedLine } from './words.js'
+import type { Fold, Groups, Lang, Stages } from './words.js'
 
 // Claude Code's panel of the change `buddy-mod`: it reads Buddy's board (`buddy board --json`) and holds no logic of its own. Its buttons
 // never act: they put a request in the text box and the owner sends it, so an acceptance is still said in the conversation (R217, R244).
@@ -13,7 +13,7 @@ import type { Fold, Groups, Lang } from './words.js'
 const PANE = 'buddy-panel'
 const TITLE = 'Buddy'
 const EVERY_MS = 30_000
-const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-6' })
+const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-10' })
 // Whether a long list of what waits is unfolded, and the lines the last reading had: it stays as the owner left it until a new line arrives (words.js foldOf).
 const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape: 'fold-1' })
 
@@ -28,10 +28,11 @@ type Board = {
   discovery?: 1 | 2 | 3 | null
   current?: { id: string; title: string; change?: string | null; step?: { n: number; total: number; text: string } | null }[]
   next?: { id: string; title: string; kind?: string; status: string; change?: { id: string; title: string } | null } | null
-  milestones?: { id: string; title: string; status: string; changes: { accepted: number; total: number }; groups?: Groups }[]
+  milestones?: { id: string; title: string; status: string; changes: { accepted: number; total: number }; groups?: Groups; stages?: Stages; rework?: unknown; check_times?: unknown }[]
   waiting?: Waiting[]
+  untried?: { count: number; limit: number }
   view?: Waiting[]
-  slices?: { id: string; title: string; change?: string | null; rank?: number; steps?: { done: number; total: number } }[]
+  slices?: { id: string; title: string; change?: string | null; rank?: number; steps?: { done: number; total: number }; milestone?: string | null; status?: string; check_times?: unknown }[]
 }
 
 const empty = (error: Snapshot['error'], l: Lang): Snapshot => ({ at: '', lang: l, projectName: '', current: [], next: null, milestone: null, waiting: [], error })
@@ -52,7 +53,7 @@ function item(b: Board, id: string, title: string, change: string | null | undef
 
 // What waits for the owner is the board's own list as it says it: `view` (a change once, several of a hito in one line, with what each needs
 // under it), else `waiting`. The panel adds nothing and drops nothing.
-const lines = (ws: Waiting[]): Waiting[] => ws.map(w => ({ kind: w.kind, text: w.text, ref: w.ref ?? null, under: lines(w.under ?? []) }))
+const lines = (ws: Waiting[]): Waiting[] => ws.map(w => ({ kind: w.kind, text: w.text, ref: w.ref ?? null, ...(w.count ? { count: w.count } : {}), under: lines(w.under ?? []) }))
 
 function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
   const ms = b.milestones ?? []
@@ -65,8 +66,9 @@ function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
     current: (b.current ?? []).map(c => item(b, c.id, c.title, c.change)),
     discovery: b.discovery ?? null,
     next: !n ? null : n.kind === 'milestone' ? { ...item(b, n.id, n.title, null, 'waits'), label: 'milestone' } : item(b, n.id, n.title, n.change?.id, n.status),
-    milestone: open ? { id: open.id, title: open.title, total: open.changes.total, groups: groupsOf(open) } : null,
+    milestone: open ? { id: open.id, title: open.title, stages: stagesOf(open), groups: groupsOf(open), ...(t => (t ? { rework: t } : {}))(reworkLine(open, l)), ...(open.check_times ? { checks: checksLine(open, l), changeChecks: changeChecksOf(b, open, l) } : {}) } : null,
     waiting: lines(b.view ?? b.waiting ?? []),
+    untried: untriedLine(b, l),
     error: null,
   }
 }
@@ -249,14 +251,18 @@ export const register: Register = on => {
               {(c => GROUPS.filter(k => c[k] > 0).map(k => (
                 <Text key={`m-${k}`} color={COLOR[k]}>{CELL.repeat(c[k])}</Text>
               )))(cells(s.milestone.groups))}{' '}
-              {w.progress(s.milestone.groups, s.milestone.total)}
+              {w.progress(s.milestone.stages)}
             </Text>
+            {s.milestone.rework && <Text dimColor>{s.milestone.rework}</Text>}
+            {s.milestone.checks && <Text dimColor>{s.milestone.checks}</Text>}
+            {(s.milestone.changeChecks ?? []).map((t, i) => <Text key={`ct-${i}`} dimColor>{`  ${t}`}</Text>)}
           </Box>
         )}
 
         <Box flexDirection="column">
           <Text bold>{w.waits}</Text>
           {s.waiting.length === 0 && <Text dimColor>{w.nothingWaits}</Text>}
+          {s.untried && <Text dimColor>{s.untried}</Text>}
           {isLong(s.waiting) && <Text>{summaryOf(s.waiting, l)}</Text>}
           {isLong(s.waiting) && !open && heldOf(s.waiting).map((it, i) => button(it, `h${i}`))}
           {isLong(s.waiting) && (

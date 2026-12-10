@@ -12,6 +12,7 @@ import { runWithTimeout } from '../src/proc.mjs';
 import { routineRules, buddyCommands, writePermissions, PLUGIN_ROOT } from '../src/permissions.mjs';
 import { startSlice, moveSlice } from '../src/slicestore.mjs';
 import { loadBoard } from '../src/board.mjs';
+import { briefText, NORMATIVE } from '../src/resume.mjs';
 import { BUDDY, tmp, HOME, run, g, snapshot, BIN, put, EMPTY_TEMPLATE, PIPELINES, fakeLibrary, project } from './_init.helper.mjs';
 
 // --- contract 2: the index of the library's normative documents (bring-normative-documents) ---
@@ -49,11 +50,14 @@ test('AC1: a project born from the library has its index at docs/standards/norma
 test('AC2: Buddy\'s and Dev\'s instructions resolve each cited clause through the index, never fetch a link, and say when a decision needs the document itself', () => {
   const read = f => fs.readFileSync(fileURLToPath(new URL(`../agents/${f}`, import.meta.url)), 'utf8');
   const buddy = read('buddy.md'); const dev = read('dev.md');
-  const birth = fs.readFileSync(fileURLToPath(new URL('../skills/new-project/SKILL.md', import.meta.url)), 'utf8');   // the birth lives in the new-project skill
   const always = buddy.slice(buddy.indexOf('## A new project'), buddy.indexOf('## What the owner hands over'));   // and its rule on the index holds in every session
   for (const s of ['docs/standards/normative.md', 'Never fetch a link', 'needs the document itself']) assert.ok(always.toLowerCase().includes(s.toLowerCase()), s);
-  for (const md of [birth, dev.slice(dev.indexOf('## Before you build'), dev.indexOf('## While you build'))])
-    for (const s of ['docs/standards/normative.md', 'SCS v2.0 clause 4.2', 'Never fetch a link', 'needs the document itself']) assert.ok(md.includes(s), s);
+  // new-project's copy was removed (buddy.md keeps the one rule, above), and Dev reads it in its hand-over only when the project has the index
+  // (lighten-what-the-model-reads, row 9e of new-project and 3d of dev.md)
+  const brief = { title: 'T', id: 't', kind: 'feat', status: 'building', age: '1 h', request: 'r', criteria: [], howto: [], steps: [], answered: [], decisions: [], workers: [], open: [], divergences: [], git: { changed: [] } };
+  const handover = briefText({ ...brief, normative: NORMATIVE });
+  for (const s of ['docs/standards/normative.md', 'SCS v2.0 clause 4.2', 'Never fetch a link', 'needs the document itself']) assert.ok(handover.includes(s), s);
+  assert.doesNotMatch(briefText(brief), /normative/i); assert.match(dev, /how to read the normative documents/);
   assert.match(buddy, /\*\*Raise Dev\*\*[^\n]*docs\/standards\/normative\.md/);
 });
 // --- contract 2: the organisation's saved prompts (bring-saved-prompts) ---
@@ -92,7 +96,9 @@ test('AC1: a project born from the library has the profile\'s saved prompts in .
 });
 test('AC1: Buddy\'s instructions offer each saved prompt at the moment its description names and never act as the independent human reviewer', () => {
   const md = fs.readFileSync(fileURLToPath(new URL('../agents/buddy.md', import.meta.url)), 'utf8');
-  const sec = md.slice(md.indexOf('**Saved prompts.**'), md.indexOf('### The end of a milestone'));
+  // where init wrote them moved with its text into agents/references/setup-and-permissions.md, which the paragraph names (lighten-what-the-model-reads, row 40b)
+  const sec = md.slice(md.indexOf('**Saved prompts.**'), md.indexOf('### The end of a milestone')) + fs.readFileSync(fileURLToPath(new URL('../agents/references/setup-and-permissions.md', import.meta.url)), 'utf8');
+  assert.match(md, /\*\*Saved prompts\.\*\*[^\n]*`buddy help setup` says where init wrote them/);
   for (const s of ['.agents/skills/<name>/', '.claude/skills/<name>/', 'description says when it is used', 'no program detects that moment', 'offer the owner that prompt', 'independent human reviewer', 'never act as that reviewer']) assert.ok(sec.includes(s), s);
 });
 test('a command that hangs is stopped at its time limit', async () => {

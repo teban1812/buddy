@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // usage: board.mjs [--repo <dir>] [--now <ISO time>] [--out board.html] [--json]
-// Radiators R1 (board) and R3 (waiting for you), computed from the records only. `now` is a parameter so the same files give the same bytes.
+// The board and what is waiting for the owner, computed from the records only. `now` is a parameter so the same files give the same bytes.
+// example: buddy board --json
 import fs from 'node:fs';
 import { loadBoard, boardText, boardHtml, panelLanguage } from '../src/board.mjs';
 import { boardMeasures, libraryNewsText } from '../src/digest.mjs';

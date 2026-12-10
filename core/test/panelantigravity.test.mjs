@@ -77,7 +77,7 @@ test('buddy_board answers the short view from the board, in English, and in Span
   await session(d, {}, async call => {
     const s = (await call('tools/call', { name: 'buddy_board', arguments: {} })).result.structuredContent;
     assert.equal(s.lang, 'en'); assert.equal(s.error, null);
-    assert.deepEqual(s.milestone, { id: 'm', title: 'Version 1', total: 5, groups: { done: 2, owner: 1, agent: 1, define: 1 } });
+    assert.deepEqual(s.milestone, { id: 'm', title: 'Version 1', stages: { spec: 1, dev: 1, built: 1, done: 2, total: 5 }, groups: { done: 2, owner: 1, agent: 1, define: 1 } });   // a board with no stages: its groups stand for them
     assert.deepEqual(s.current[0], { id: 'a', title: 'Piece A', of: { title: 'The change', n: 1, total: 1 }, done: 1, total: 4, status: '' });
     assert.equal(s.next.title, 'Next one'); assert.equal(s.waiting[0].ref, 'save-books');
   });
@@ -123,7 +123,7 @@ test('the panel shares Claude Code\'s finder and words (one source) and follows 
   const style = fs.readFileSync(path.join(PLUGIN, '..', '..', 'core', 'src', 'board.mjs'), 'utf8').match(/const style = `([^\n]*)\n@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}/);
   const hex = (css, k) => css.match(new RegExp(`--${k}:(#[0-9a-f]+)`))[1];
   for (const k of ['done', 'owner', 'agent', 'define']) assert.ok(bundle.includes(`.s-${k}{background:light-dark(${hex(style[1], k)},${hex(style[2], k)})}`), `the ${k} group in the page's colour`);
-  assert.ok(bundle.includes('mbar') && bundle.includes('your turn') && bundle.includes('te toca a ti'), 'a segmented bar with its counts in both languages');
+  assert.ok(bundle.includes('mbar') && bundle.includes('built, not accepted') && bundle.includes('construidos sin aceptar'), 'a segmented bar with its counts in both languages');
   // Copied from register.tsx, so they must not drift: the rules that choose what a button asks, and how the board's lines become the view.
   const claude = fs.readFileSync(path.join(PLUGIN, '..', 'claude', 'hooks', 'register.tsx'), 'utf8');
   const mine = fs.readFileSync(path.join(PLUGIN, 'src', 'view.js'), 'utf8');
@@ -229,7 +229,7 @@ test('Antigravity\'s page folds more than three things behind one line, groups t
 // and folded its Review the milestone button stays (heldOf); Antigravity's page uses the same rules.
 test('a milestone\'s group of many changes folds, each change counted, with the group\'s own button kept for the folded view, in both panels', async () => {
   const { isLong, byKind, summaryOf, countOf, heldOf } = await import(pathToFileURL(path.join(CLAUDE, 'words.js')).href);
-  const group = (n, under = []) => ({ kind: 'accept', ref: 'pe', text: `Primera entrega [pe]: ${n} changes wait for your acceptance (see each and answer: buddy milestone review pe)`,
+  const group = (n, under = []) => ({ kind: 'accept', ref: 'pe', count: n, text: `Primera entrega [pe]: ${n} changes wait for your acceptance (see each and answer: buddy milestone review pe)`,
     under: under.map(r => ({ kind: 'accept', text: `try and accept: ${r} [${r}] (1 departure from the prototype to decide)`, ref: r })) });
   assert.equal(isLong([group(19)]), true, 'one line of 19 changes folds');
   assert.equal(summaryOf([group(19)], 'en'), '19 wait for you: 19 to accept');
@@ -238,7 +238,7 @@ test('a milestone\'s group of many changes folds, each change counted, with the 
   const q = { kind: 'answer', text: 'answer: Which database? [q1]', ref: 'q1' };
   assert.deepEqual(byKind([group(19, ['a1']), q]).map(g => [g.kind, g.n]), [['accept', 20], ['answer', 1]]);
   assert.deepEqual(heldOf([group(19, ['a1']), q]).map(w => w.ref), ['pe'], 'folded, only the group\'s own button stays');
-  const outside = { kind: 'accept', ref: null, text: 'Outside any milestone: 2 changes wait for your acceptance (see them: buddy slice list, then buddy slice accept-card <change>)' };
+  const outside = { kind: 'accept', ref: null, count: 2, text: 'Outside any milestone: 2 changes wait for your acceptance (see them: buddy slice list, then buddy slice accept-card <change>)' };
   assert.equal(countOf(outside), 2); assert.equal(isLong([group(2), q]), false, 'three or fewer show as before');
   const page = fs.readFileSync(path.join(PLUGIN, 'src', 'page.js'), 'utf8');
   assert.ok(page.includes('heldOf('), 'the page keeps the group\'s button when folded');

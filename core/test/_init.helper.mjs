@@ -45,3 +45,7 @@ export function fakeLibrary({ scripts = { validate: 'node check.mjs' }, general 
 }
 export const project = name => { const d = path.join(tmp(), name); fs.mkdirSync(d); return d; };
 export const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Where a program really is, on any system: `command -v` is a shell builtin and Windows has none; `where` lists every match there.
+export const onPath = t => process.platform === 'win32'
+  ? spawnSync('where', [t], { encoding: 'utf8' }).stdout.split(/\r?\n/).map(l => l.trim()).find(Boolean)
+  : execSync(`command -v ${t}`, { encoding: 'utf8' }).trim();

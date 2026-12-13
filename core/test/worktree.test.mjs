@@ -18,7 +18,7 @@ import { toReady } from './_ready.helper.mjs';
 const NOW = '2026-11-04T12:00:00Z';
 const G = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' });
 const clean = () => ({ does_what_was_asked: true, weakens_or_hides_checks: false, unspecified_decisions: [], details: 'fine' });
-const real = p => fs.realpathSync(p);
+const real = p => fs.realpathSync.native(p);
 // A repository with a base commit and two worktrees of it, each on its own branch.
 function repoWithWorktrees() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-')); const d = path.join(root, 'main'); fs.mkdirSync(d); G(d, 'init', '-q', '-b', 'main');

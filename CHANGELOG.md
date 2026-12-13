@@ -2,6 +2,21 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.8.0 (2026-12-12)
+
+You choose a theme by seeing what you will get: the theme sample is now a real application screen that shows each theme's finish, with the navigation at the side or in a top bar. To be released with the default library v0.11.0.
+
+**Working with Buddy**
+- The theme sample shows an application: side navigation, toolbar with search and views, a table with a selected row, a detail panel, a form with an error and a confirmation window, in light and dark.
+- A theme is more than colours. The sample shows its background, shadows, header, selection, buttons, letter and artwork; a theme that sets none looks plain, as before.
+- You can see the navigation at the side or in a top bar before you choose its shape.
+
+**Libraries**
+- A theme may define its finish with named variables and carry its own font inside its file (`core/LIBRARY-GUIDE.md`). The default library v0.11.0 brings ten themes with a finish of their own, templates that show it, and one setting to put the navigation at the side or at the top.
+
+**Fixes**
+- The test suite passes on Windows.
+
 ## 0.7.0 (2026-12-10)
 
 You can see where a milestone stands, from specification to verification, and what it costs in rework; Buddy's instructions are lighter, you try each change while he builds the next, and the libraries declare when a change is ready and done. To be released with the default library v0.10.1.

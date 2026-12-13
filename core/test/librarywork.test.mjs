@@ -30,7 +30,7 @@ test('AC2: the library folder is named once for the project, kept out of git, an
   assert.equal(libraryFolder(d), null);
   assert.throws(() => setLibraryFolder(d, path.join(l, 'nope')), /not a folder/);
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'plain-')); assert.throws(() => setLibraryFolder(d, plain), /not a git repository/);
-  assert.equal(setLibraryFolder(d, l), fs.realpathSync(l)); assert.equal(libraryFolder(d), fs.realpathSync(l));
+  assert.equal(setLibraryFolder(d, l), fs.realpathSync.native(l)); assert.equal(libraryFolder(d), fs.realpathSync.native(l));
   assert.equal(G(d, 'status', '--porcelain', '--untracked-files=all').split('\n').filter(x => /\.buddy|config/.test(x)).length, 0, 'nothing to commit');
 });
 
@@ -40,7 +40,7 @@ test('AC1: the library commits trailered with the piece reach the reviewer\'s pr
   let call; const r = run(d, id, { review: capture(CLAUDE_ONLY, c => { call = c; }) });
   assert.match(call.o.input, /## Work of this change in the companion library/); assert.match(call.o.input, /RULE-THIS-PIECE/);
   assert.doesNotMatch(call.o.input, /RULE-OTHER-PIECE/);
-  const i = call.args.indexOf('--add-dir'); assert.ok(i >= 0, call.args.join(' ')); assert.equal(call.args[i + 1], fs.realpathSync(l));
+  const i = call.args.indexOf('--add-dir'); assert.ok(i >= 0, call.args.join(' ')); assert.equal(call.args[i + 1], fs.realpathSync.native(l));
   assert.ok(call.args[i + 2].startsWith('--'), 'the folder list ends before the next option');
   assert.equal(r.evidence.review_input.library.commits.length, 1);
 });
@@ -49,7 +49,7 @@ test('AC1: in Antigravity the reviewer gets the folder too (--add-dir)', () => {
   const { d, id } = setup(); const l = library(id); setLibraryFolder(d, l);
   let call; run(d, id, { review: capture(AGY, c => { call = c; }) });
   const prompt = call.args.find(a => a.startsWith('-p=')); assert.match(prompt, /RULE-THIS-PIECE/);
-  const i = call.args.indexOf('--add-dir'); assert.ok(i >= 0); assert.equal(call.args[i + 1], fs.realpathSync(l));
+  const i = call.args.indexOf('--add-dir'); assert.ok(i >= 0); assert.equal(call.args[i + 1], fs.realpathSync.native(l));
 });
 
 test('a library with no commit for the piece, or no folder named, changes nothing', () => {
@@ -71,7 +71,7 @@ test('a library diff past the cap is cut and the prompt says so', () => {
 test('buddy library --local names the folder and --show says it', () => {
   const { d } = setup(); const l = library('x'); const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'library.mjs');
   const out = execFileSync('node', [bin, '--local', l], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'h-')) } });
-  assert.match(out, /companion library/); assert.equal(libraryFolder(d), fs.realpathSync(l));
+  assert.match(out, /companion library/); assert.equal(libraryFolder(d), fs.realpathSync.native(l));
   const show = execFileSync('node', [bin, '--show'], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'h-')) } });
-  assert.ok(show.includes(`companion library, read by every checkpoint's reviewer: ${fs.realpathSync(l)}`), show);
+  assert.ok(show.includes(`companion library, read by every checkpoint's reviewer: ${fs.realpathSync.native(l)}`), show);
 });

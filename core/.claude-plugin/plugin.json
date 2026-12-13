@@ -1,6 +1,6 @@
 {
   "name": "buddy",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "The Product Owner's companion for getting software that gives value to the business, efficiently: business questions first, evidence from programs, an independent reviewer, and the human decides only what needs a human.",
   "agents": [
     "./.claude-plugin/agents/dev.md",

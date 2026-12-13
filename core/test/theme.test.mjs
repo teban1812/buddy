@@ -199,3 +199,115 @@ test('CLI: buddy verify theme --sample generates theme-sample.html linking all C
     assert.equal(rEmpty.status, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// look-theme-sample AC1 (AC4 of polish-app-look): the sample is an application screen.
+test('theme sample shows an application screen with a theme and a light or dark choice, linking nothing but the themes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-screen-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'harbour.css'), '/* Harbour: calm blue. */\n' + PASSING_CSS);
+    const out = path.join(dir, 'sample.html');
+    generateThemeSample(dir, out);
+    const html = fs.readFileSync(out, 'utf8');
+    for (const part of [/<nav aria-label=/, /aria-current="page"/, /type="search"/, /role="group" aria-label="View"/, /aria-pressed="true"/,
+      /<table/, /<tr[^>]*class="selected"/, /aria-label="Selected order"/, /aria-invalid="true" aria-describedby="customer-error"/, /id="customer-error"[^>]*role="alert"/,
+      /<dialog[^>]*aria-labelledby=/, /showModal\(\)/, /id="theme-pick"/, /data-desc="[^"]*calm blue/, /id="mode-toggle" aria-pressed="false"/]) assert.match(html, part);
+    for (const state of ['Pending', 'Shipped', 'Delayed']) assert.ok(html.includes(`data-status="${state}"`), state);
+    // A theme that lacks the optional variables still paints: each use of them carries a fallback.
+    for (const v of ['--success', '--warning', '--destructive-foreground']) {
+      assert.ok(html.includes(`var(${v},`), v);
+      assert.ok(!html.includes(`var(${v})`), `${v} without fallback`);
+    }
+    // Self-contained: the only linked file is the theme's CSS, and nothing is fetched.
+    assert.deepEqual([...html.matchAll(/<link [^>]*href="([^"]*)"/g)].map(m => m[1]), ['harbour.css']);
+    assert.doesNotMatch(html, /\ssrc=|@import|url\(|https?:/);
+    // Keyboard: every clickable thing is a native control (a row is selected through the button in it).
+    assert.doesNotMatch(html, /<(div|span|td|li)[^>]*\s(onclick|tabindex)=/);
+    assert.equal([...html.matchAll(/<tr[^>]*data-status=[^>]*><td><button /g)].length, [...html.matchAll(/<tr[^>]*data-status=/g)].length);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// give-themes-character AC1: what makes a theme look like itself beyond colour is a variable the sample reads; a theme without it keeps the look it had.
+test('theme sample takes each finishing trait from the theme, with a fallback for a theme that has none', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-traits-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'harbour.css'), PASSING_CSS);
+    const out = path.join(dir, 'sample.html');
+    generateThemeSample(dir, out);
+    const html = fs.readFileSync(out, 'utf8');
+    const traits = [
+      'font-sans', 'font-heading', 'text-size', 'heading-size', 'heading-weight', 'heading-tracking',
+      'radius', 'card-radius', 'control-radius', 'control-height', 'control-padding', 'item-radius', 'mark-radius', 'dot-radius',
+      'page-background', 'header-background', 'header-backdrop', 'header-border', 'header-shadow', 'nav-background',
+      'card-background', 'card-border', 'card-shadow', 'dialog-radius', 'dialog-shadow',
+      'button-background', 'button-shadow', 'button-weight', 'primary-background', 'primary-shadow', 'field-background', 'field-shadow',
+      'current-background', 'current-foreground', 'current-shadow', 'current-weight', 'current-icon',
+      'tabs-background', 'tab-selected-background', 'tab-selected-foreground', 'tab-selected-shadow', 'th-case', 'th-tracking', 'row-stripe', 'row-hover',
+      'selected-background', 'selected-foreground', 'selected-shadow', 'chip-background', 'chip-padding', 'focus-outline', 'focus-offset',
+    ];
+    for (const t of traits) {
+      assert.ok(html.includes(`var(--${t},`), `--${t} is not read`);
+      assert.ok(!html.includes(`var(--${t})`), `--${t} is read without a fallback`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// a theme's decorative artwork shows in empty states and at the navigation's foot; without it, nothing is drawn.
+test('theme sample draws a theme\'s artwork in empty states and at the foot of the navigation, and nothing without it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-art-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'harbour.css'), PASSING_CSS);
+    const out = path.join(dir, 'sample.html');
+    generateThemeSample(dir, out);
+    const html = fs.readFileSync(out, 'utf8');
+    assert.match(html, /\.empty::before\{content:var\(--empty-art,none\)/);
+    assert.match(html, /nav\{[^}]*background:var\(--nav-foot-art,none\) left bottom no-repeat,var\(--nav-background,/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('theme sample colours a field\'s placeholder from the theme, not the browser', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-placeholder-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'harbour.css'), PASSING_CSS);
+    const out = path.join(dir, 'sample.html');
+    generateThemeSample(dir, out);
+    assert.match(fs.readFileSync(out, 'utf8'), /::placeholder\{color:var\(--muted-foreground\);opacity:1\}/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// give-themes-character AC2: a theme is one file, its font inside it.
+test('a theme that embeds its font is measured by its colours and linked as one file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-font-'));
+  try {
+    const file = path.join(dir, 'harbour.css');
+    fs.writeFileSync(file, `/* Harbour: calm blue. */\n@font-face { font-family: "Inter"; src: url(data:font/woff2;base64,d09GMgAB/AA+) format("woff2"); }\n${PASSING_CSS}`);
+    const r = measureTheme(fs.readFileSync(file, 'utf8'), 'harbour.css');
+    assert.deepEqual(r.failures, []);
+    assert.ok(r.pairs.some(p => p.mode === 'dark'));
+    const out = path.join(dir, 'sample.html');
+    assert.equal(generateThemeSample(dir, out).themes[0].name, 'Harbour');
+    assert.doesNotMatch(fs.readFileSync(out, 'utf8'), /url\(|https?:/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// navigation-default-and-sample AC1 (AC3 of choose-navigation-shape): the owner sees either navigation shape on the same screen.
+test('theme sample lets the owner choose the side navigation or a top bar, born at the side, the top bar with no column and no artwork', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-shape-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'harbour.css'), PASSING_CSS);
+    const out = path.join(dir, 'sample.html');
+    generateThemeSample(dir, out);
+    const html = fs.readFileSync(out, 'utf8');
+    // A native control, so the keyboard reaches it; its first option, the side, is what the page shows as it opens.
+    assert.match(html, /<label[^>]*>Navigation <select id="shape-pick"[^>]*><option value="side">Side<\/option><option value="top">Top bar<\/option><\/select><\/label>/);
+    assert.match(html, /<body>/);
+    // In the top bar the navigation is read where it is seen: it moves before the header, and back.
+    assert.match(html, /\$\('shape-pick'\)\.addEventListener\('change'[\s\S]*?classList\.toggle\('top', top\)[\s\S]*?document\.body\.prepend\(nav\)[\s\S]*?\$\('screen-head'\)\.after\(nav\)/);
+    assert.match(html, /<header id="screen-head">/);
+    assert.match(html, /body\.top\{grid-template:"nav nav" auto "head head" auto "main detail" 1fr\//);
+    const bar = /body\.top nav\{([^}]*)\}/.exec(html)?.[1] ?? '';
+    assert.match(bar, /flex-direction:row;flex-wrap:wrap/);
+    assert.match(bar, /background:var\(--nav-background,var\(--sidebar,var\(--card\)\)\)/);
+    assert.doesNotMatch(bar, /nav-foot-art/);
+    assert.match(html, /body\.top nav::after\{[^}]*background:var\(--nav-bar-art,none\)/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

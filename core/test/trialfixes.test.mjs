@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { readRules } from '../src/rules.mjs';
 import { startSlice, startMilestone, moveSlice, readSlice, acceptCard, changeDirOf } from '../src/slicestore.mjs';
@@ -106,7 +107,7 @@ test('AC8: accepting the last change of a milestone being built says its review 
 });
 
 // What lives in Buddy's judgment, pinned in his instructions (buddy.md is read whole by every session; the skills when their stage comes)
-const text = (...p) => fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', ...p), 'utf8');
+const text = (...p) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', ...p), 'utf8');
 const BUDDY = () => text('agents', 'buddy.md'); const VIBE = () => text('skills', 'vibe', 'SKILL.md'); const TRY = () => text('skills', 'try-while-building', 'SKILL.md');
 test('AC2: a question only when a wrong answer is hard to undo; the rest as at most five assumptions, each with what changes if otherwise, defaults included', () => {
   const b = BUDDY();

@@ -29,14 +29,14 @@ test('AC1: a delivered change gets a separate copy of the project beside it, at 
   const { top, d } = app({ name: 'shop', scripts: { start: 'node server.js' }, dependencies: { x: '1' } }); const launched = [];
   const launch = (cmd, cwd, log) => { launched.push({ cmd, cwd, log }); return 4242; };
   const t = tryCopy(d, { launch });
-  assert.equal(t.dir, path.join(fs.realpathSync(top), 'shop-try')); assert.ok(path.relative(fs.realpathSync(d), t.dir).startsWith('..'), 'outside the working copy');
+  assert.equal(path.normalize(t.dir), path.join(fs.realpathSync.native(top), 'shop-try')); assert.ok(path.relative(fs.realpathSync.native(d), t.dir).startsWith('..'), 'outside the working copy');
   assert.equal(G(t.dir, 'rev-parse', 'HEAD').trim(), G(d, 'rev-parse', 'HEAD').trim());
   assert.deepEqual(launched[0], { cmd: 'npm install --no-audit --no-fund && npm start', cwd: t.dir, log: path.join(t.dir, '.buddy', 'try.log') });
   assert.equal(fs.readFileSync(path.join(t.dir, '.buddy', 'try.pid'), 'utf8'), '4242');
   assert.match(tryCopyText(t), /^TRY COPY: .*shop-try at [0-9a-f]{7}, started with npm start, with no sample data \(no seed script\): tell the owner what to enter for each criterion that needs data; where to open it is in .*try\.log$/);
   // the next delivered change moves the same copy to its commit; the owner's copy and Buddy's stay apart
   fs.writeFileSync(path.join(d, 'README.md'), 'two\n'); G(d, 'commit', '-qam', 'second'); const t2 = tryCopy(d, { launch: () => 4243 });
-  assert.equal(t2.dir, t.dir); assert.equal(G(t.dir, 'rev-parse', 'HEAD').trim(), G(d, 'rev-parse', 'HEAD').trim()); assert.equal(fs.readFileSync(path.join(t.dir, 'README.md'), 'utf8'), 'two\n');
+  assert.equal(t2.dir, t.dir); assert.equal(G(t.dir, 'rev-parse', 'HEAD').trim(), G(d, 'rev-parse', 'HEAD').trim()); assert.equal(fs.readFileSync(path.join(t.dir, 'README.md'), 'utf8').replace(/\r\n/g, '\n'), 'two\n');
   assert.equal(G(d, 'status', '--porcelain'), '', 'the working copy is untouched');
   G(d, 'worktree', 'remove', '--force', t.dir);
 });

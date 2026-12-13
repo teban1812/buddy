@@ -214,7 +214,7 @@ test('choose-profile-after-discovery AC2: discover recommends a profile from wha
 test('show-and-measure-themes AC1, AC2, AC7: discover shows themes via library sample or verify theme --sample and measures the owner\'s theme', () => {
   const d = inRef('design.md', '### The design directives', '### The wireframes');
   for (const s of ['choose by looking at it, not by reading its description', 'sample page in `docs/design/themes/`', 'buddy verify theme --sample',
-    'docs/discovery/theme-sample.html', 'without copying them', 'a form, a table with states, buttons and an alert in light and dark',
+    'docs/discovery/theme-sample.html', 'without copying them', 'a table with a selected row and states', 'a form with an error and a dialog', 'light or dark',
     'buddy verify theme docs/design/themes/<name>.css', 'below WCAG AA with its ratio']) assert.ok(d.includes(s), s);
 });
 test('show-and-measure-themes AC3, AC4: wireframes settle navigation shape (side or top bar with --sidebar-*) and recommend skipping wireframe for clear known patterns', () => {

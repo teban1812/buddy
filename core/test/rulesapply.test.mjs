@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readRules, applies, pick, readyMissing, definitionWarnings, CAP } from '../src/rules.mjs';
 import { startSlice, moveSlice, readSlice } from '../src/slicestore.mjs';
 import { withWays } from './_ready.helper.mjs';
@@ -144,7 +145,7 @@ test('AC4: on the summary to accept, each rule that applied with what the review
 });
 
 // AC5, AC6: the default library, when its folder is beside this repository (it is its own repository): a short definition of ready and of done, every rule tagged
-const LIB = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', '..', 'buddy-default-library');
+const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'buddy-default-library');
 test('AC5, AC6: the default library ships short definitions whose items say scope, when, who checks and whether mandatory, asks the four questions, and tags its rules', { skip: fs.existsSync(path.join(LIB, 'standards')) ? false : 'the default library is not beside this repository' }, () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'deflib-')); fs.mkdirSync(path.join(d, 'docs')); for (const f of ['general', 'cloudflare-better-auth']) fs.cpSync(path.join(LIB, 'standards', f), path.join(d, 'docs', 'standards', f), { recursive: true });   // as a project is born: the general ones and one profile's
   const r = readRules(d); assert.deepEqual(definitionWarnings(r), []);

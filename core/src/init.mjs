@@ -47,31 +47,38 @@ export const VALIDATE_TIMEOUT_MS = 10 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 5 * 60 * 1000;
 
 // The CI pipelines a template may bring, one per host where the project's repository can live (R112): the project keeps
-// only the chosen host's. A template's file belongs to a host by its path in the template; it brings a pipeline when it
+// only the chosen host's, and with a pipeline for one host only it is kept without asking. A template's file belongs to a host by its path in the template; it brings a pipeline when it
 // has a file under .github/workflows/ or an azure-pipelines.yml at its root.
 export const HOSTS = {
   github: { name: 'GitHub Actions', owns: rel => rel.startsWith('.github/'), pipeline: rel => rel.startsWith('.github/workflows/') },
   azure: { name: 'Azure Pipelines', owns: rel => rel === 'azure-pipelines.yml', pipeline: rel => rel === 'azure-pipelines.yml' },
 };
 export const HOST_CHOICES = [...Object.keys(HOSTS), 'none'];
-export const HOST_MISSING = "the base application brings a pipeline that runs the project's checks on every push, and it needs to know where the repository will live: "
+export const HOST_MISSING = "the base application brings pipelines for more than one host that run the project's checks on every push, and it needs to know where the repository will live: "
   + 'run init again with --host github (GitHub Actions), --host azure (Azure Pipelines) or --host none (no pipeline). Nothing was written';
 const slash = rel => rel.split(path.sep).join('/');
 const hostOf = rel => Object.keys(HOSTS).find(h => HOSTS[h].owns(slash(rel))) || null;
 
+// The hosts the template's files bring a pipeline for.
+const pipelineHosts = files => Object.keys(HOSTS).filter(h => files.some(f => HOSTS[h].pipeline(slash(f.rel))));
+
 // The template's files without the other hosts' pipelines, and what the project is born with: { files, pipeline } where
-// pipeline is null when the template brings none, else { host, files } (files empty when the chosen host's is missing).
+// pipeline is null when the template brings none, else { host, files, only } (files empty when the chosen host's is missing;
+// only when no host was given and the template's one pipeline was kept). With two or more and no host it throws.
 export function pipelineFor(files, host) {
-  const offers = files.some(f => Object.values(HOSTS).some(h => h.pipeline(slash(f.rel))));
-  if (!offers) return { files, pipeline: null };
-  const kept = files.filter(f => { const h = hostOf(f.rel); return !h || h === host; });
-  return { files: kept, pipeline: { host, files: host === 'none' ? [] : kept.filter(f => HOSTS[host].pipeline(slash(f.rel))).map(f => slash(f.rel)) } };
+  const offered = pipelineHosts(files);
+  if (!offered.length) return { files, pipeline: null };
+  if (!host && offered.length > 1) throw new Error(HOST_MISSING);
+  const to = host || offered[0];
+  const kept = files.filter(f => { const h = hostOf(f.rel); return !h || h === to; });
+  return { files: kept, pipeline: { host: to, only: !host, files: to === 'none' ? [] : kept.filter(f => HOSTS[to].pipeline(slash(f.rel))).map(f => slash(f.rel)) } };
 }
 
 // The pipeline in words: the line of the report and the line of docs/standards/ORIGIN.md.
 export function pipelineWords(p) {
   if (!p.files.length) return p.host === 'none' ? 'no pipeline: the project was born without one'
     : `no pipeline: the template has no ${HOSTS[p.host].name} file, so the project was born without one`;
+  if (p.only) return `the project was born with the ${HOSTS[p.host].name} pipeline (${p.files.join(', ')}), the only one the base application brings, so it was not asked where the repository will live; it runs the checks on every push once the repository is there`;
   return `the project runs its checks on every push in ${HOSTS[p.host].name} (${p.files.join(', ')})`;
 }
 
@@ -472,8 +479,18 @@ export function listProfiles({ library = null, version = null, profile = null, e
       const renamed = renamedProfileError(lib.shown, profile, about); if (renamed) throw renamed;
       throw new Error(`the library ${lib.shown} has no profile "${profile}"; its profiles: ${about.profiles.map(p => p.name).join(', ') || 'none'}`);
     }
-    return { lib, commit: got.commit, inGit: got.inGit, ...about, questions: readQuestions(got.dir, profile || GENERAL), steps: profile ? readSteps(got.dir, profile) : [], normative: profile ? readNormative(got.dir) : [], prompts: profile ? readPrompts(got.dir, profile) : [], prerequisites: profile ? readPrerequisites(got.dir, profile) : null };
+    const tpl = profile && path.join(got.dir, 'templates', profile);
+    const hosts = tpl && isDirectory(tpl) ? pipelineHosts(templateFiles(tpl, projectNames('app'), skipOf(got))) : [];
+    return { lib, commit: got.commit, inGit: got.inGit, ...about, hosts, questions: readQuestions(got.dir, profile || GENERAL), steps: profile ? readSteps(got.dir, profile) : [], normative: profile ? readNormative(got.dir) : [], prompts: profile ? readPrompts(got.dir, profile) : [], prerequisites: profile ? readPrerequisites(got.dir, profile) : null };
   } finally { got.cleanup(); }
+}
+
+// For --questions: whether to ask the owner where the repository will live, from the pipelines the base application brings.
+export function hostsReport(hosts) {
+  const names = hosts.map(h => HOSTS[h].name).join(' and ');
+  if (!hosts.length) return [];
+  return [hosts.length > 1 ? `Pipeline: the base application brings ${names}: ask where the repository will live, and give it with --host (github, azure or none).`
+    : `Pipeline: the base application brings only ${names}: the project is born with it, so do not ask where the repository will live (--host none only if the owner asks for no pipeline).`, ''];
 }
 
 export function profilesReport({ lib, commit, inGit, name, described, profiles, contract = 1, contractDeclared = false, defaultProfile = null, questions = [] }) {
@@ -499,7 +516,7 @@ export function libraryOriginNote(lib, got, date = todayStr(), copied = [GENERAL
     `- Standards copied: ${copied.length ? copied.map(n => `\`docs/standards/${n}/\` from the library's \`standards/${n}/\``).join(', ') : lib.profile ? 'none: the library has no general standards and none for this profile' : 'none: the library has no general standards'}`,
     `- Version requested: ${version}`,
     `- Commit: ${got.commit ? `\`${got.commit}\`` : got.inGit ? 'none (the library had no commits yet)' : 'none (the library folder is not in git, so it was copied as it was, without node_modules, bin, obj, dist and .git; keep it under version control to tell its versions apart)'}`];
-  if (pipeline) lines.push('- Repository host: `' + pipeline.host + '`; ' + pipelineWords(pipeline));
+  if (pipeline) lines.push((pipeline.only ? '- Pipeline: ' : '- Repository host: `' + pipeline.host + '`; ') + pipelineWords(pipeline));
   if (lib.local && !lib.version && got.inGit) lines.push(`- Uncommitted changes in the library: ${got.uncommitted == null ? 'could not tell' : got.uncommitted ? 'yes, and they were NOT included: only the committed state was copied' : 'none'}`);
   if (themes.length) lines.push(`- Themes copied: ${themes.map(n => `\`docs/design/themes/${n}\``).join(', ')} from the library's \`themes/\`; the project's own from then on.`);
   if (!copied.includes(GENERAL)) lines.push(`- The library has no general standards (no \`standards/${GENERAL}/\` folder)${lib.profile ? ': only the profile\'s were copied' : ''}.`);
@@ -604,7 +621,7 @@ const bornWithoutProfile = dest => { try { return /^- Profile: none\b/m.test(fs.
 // Returns { root, actions: [{ what, done: 'created'|'copied'|'kept'|'used'|'skipped', note }], born, existing, pipeline };
 // `born` is true when the base application was copied, so its setup and validate should run once (firstChecks); `existing`
 // lists what made the folder an existing project when a library was read (then no template is copied); `pipeline` is set
-// when the template brings pipelines (pipelineFor), and then `host` is required. Validates before writing.
+// when the template brings pipelines (pipelineFor); `host` is required when it brings them for more than one host. Validates before writing.
 export function initProject({ repo = process.cwd(), standards = null, library = null, version = null, profile = null, noProfile = false, noLibrary = false, noTemplate = false, host = null, answers = null, now = todayStr(), env = process.env, config = undefined } = {}) {
   const root = path.resolve(repo); const actions = [];
   // The owner's answers to the library's questions (contract 2): { "<question id>": "<answer>" }, read before anything is written.
@@ -671,7 +688,6 @@ export function initProject({ repo = process.cwd(), standards = null, library = 
         steps = readSteps(got.dir, lib.profile); normative = readNormative(got.dir); prompts = readPrompts(got.dir, lib.profile);
         if (names && isDir(tpl)) {
           plan = templateFiles(tpl, names, skipOf(got));
-          if (pipelineFor(plan, 'none').pipeline && !host) throw new Error(HOST_MISSING);
           ({ files: plan, pipeline } = pipelineFor(plan, host));
         }
       }

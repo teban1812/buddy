@@ -50,6 +50,9 @@ function storyFromIndex(repo, dir, { slice, index }) {
   };
   const story = pick(all, slice);
   story.decisions = story.decisions.map(({ rel: _r, ...d }) => d);
+  // what nobody specified, from the latest check of the change and of each of its pieces: the summary to accept only counts the cheap ones
+  story.unasked = [story.slice.id, ...x.changes.filter(r => r.change === story.slice.id).map(r => r.id)]
+    .flatMap(id => x.evidence.filter(e => e.slice === id).sort((a, b) => String(a.when).localeCompare(String(b.when))).at(-1)?.unspecified ?? []);
   return story;
 }
 

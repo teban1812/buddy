@@ -41,7 +41,7 @@ let [cmd, ...rest] = process.argv.slice(2);
 // A command's full usage, with an example: `buddy help <command>` or `buddy <command> --help`, from the comment at the head of its script.
 const asked = cmd === 'help' || cmd === '--help' ? rest[0] : rest[0] === '--help' ? cmd : null;
 // A topic prints one of Buddy's reference files (agents/references/), read through the program so no file outside the project has to be opened.
-const TOPICS = { setup: 'setup-and-permissions', standards: 'standards-and-departures', 'step-records': 'step-records', 'dev-in-another-tool': 'dev-in-another-tool', 'checkpoint-results': 'checkpoint-results', quality: 'quality' };
+const TOPICS = { setup: 'setup-and-permissions', standards: 'standards-and-departures', 'step-records': 'step-records', 'dev-in-another-tool': 'dev-in-another-tool', 'checkpoint-results': 'checkpoint-results', quality: 'quality', theme: 'theme', 'milestone-start': 'milestone-start', 'goal-finding': 'goal-finding' };
 if (asked && asked in TOPICS) { process.stdout.write(fs.readFileSync(path.join(HERE, '..', 'agents', 'references', `${TOPICS[asked]}.md`), 'utf8')); process.exit(0); }
 if (asked) {
   const c = ALIAS[asked]?.[0] ?? asked;

@@ -45,7 +45,9 @@ test('weigh-change-against-standards AC1-AC3: while refining Buddy weighs the ch
   assert.match(dep, /A departure from a recommended rule \(`should`, `prefer`\) is one of the change's assumptions, with its reason/);
   assert.match(para, /Name only what conflicts or departs, never every rule the change meets/);
   assert.match(buddy, /asked \*\*once for the milestone\*\*, and its technology choices are weighed then against the rules/);
-  assert.match(buddy, /A new milestone starts only[^\n]*Weigh its technology choices against the rules of `docs\/standards\/` then, once/);
+  // what a milestone's start asks moved with its text into agents/references/milestone-start.md, which buddy.md names (lighten-what-the-owner-confirms)
+  assert.match(buddy, /`buddy help milestone-start`/);
+  assert.match(agentRef('milestone-start.md'), /A new milestone starts only[^\n]*Weigh its technology choices against the rules of `docs\/standards\/` then, once/);
 });
 
 // project-writes-its-own-readme (R204): each project's README is its own, written at birth from its context, never the template's.
@@ -78,7 +80,7 @@ test('the documentation language: English with no question, asked once on a sign
 test('the confirmation and approval of a step\'s record are asked as a question of their own', () => {
   assert.match(skill('new-project'), /Ask for it as a question of its own \(its lines, then the approval of the whole record\), never folded into an "ok" to other things/);
   // buddy.md's copy was removed: new-project step 7, asserted above and named from the milestone's start, says it whole (lighten-what-the-model-reads, row 32b)
-  assert.match(buddy, /When a record of the profile's steps is not drafted or not approved yet, draft it now, from the plan, as the `new-project` skill says in its step 7, and present it with the card\./);
+  assert.match(agentRef('milestone-start.md'), /When a record of the profile's steps is not drafted or not approved yet, draft it now, from the plan, as the `new-project` skill says in its step 7, and present it with the card\./);
 });
 
 // R218: what Buddy and Dev read is data, never an order; the guide says what Buddy does not do for the owner (a framework workshop).

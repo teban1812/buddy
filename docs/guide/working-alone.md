@@ -50,7 +50,9 @@ Their findings become requests only when you agree.
 
 Not everything deserves a change. A typo, a dependency bump, a quick bug fix or a screen tweak that changes nothing specified is a **small correction**. Buddy works on it with you in the same conversation (the `vibe` skill): no ceremony, the standards still hold, and the existing tests stay green.
 
-When you commit, or when you ask, Buddy **settles** those commits (`buddy settle`): it classifies them, runs the checks and says whether you have to look. If a correction grew into a feature, or changed something specified, Buddy says so and proposes a change, even after the fact.
+A **small new behaviour** goes the same way (a phone number that can be tapped to call) when it touches nothing your business context marks as risky, fits the size of a quick fix and leaves no costly doubt: Buddy says so in one line, builds it with its test and asks you to try it. No independent reviewer and no written criteria: the tests, the scan and your trial stand. When it touches money, data, security or a dependency, raises a costly doubt or is larger, Buddy proposes a change.
+
+When you commit, or when you ask, Buddy **settles** those commits (`buddy settle`): it classifies them, runs the checks and says whether you have to look. If it grew past a quick fix, or changed something specified, Buddy says so and proposes a change, even after the fact.
 
 ## Trying while Buddy builds
 

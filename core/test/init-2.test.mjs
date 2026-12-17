@@ -80,6 +80,25 @@ test('init without --host, when the template brings pipelines, is refused before
   assert.equal(run(['init', '--library', lib, '--profile', 'x', '--no-template'], project('bare')).status, 0);   // no template copied, no --host
   assert.equal(run(['init', '--list-profiles', '--library', lib], tmp()).status, 0);   // listing the profiles needs no --host
 });
+test('a template with a pipeline for one host only keeps it without --host, and the report says it was not asked; --host none still leaves it out', () => {
+  for (const [only, file, name] of [['azure-pipelines', 'azure-pipelines.yml', 'Azure Pipelines'], ['.github', '.github/workflows/validate.yml', 'GitHub Actions']]) {
+    const { lib } = fakeLibrary({ scripts: null, pipelines: only }); const d = project('shop');
+    const r = run(['init', '--library', lib, '--profile', 'x'], d); assert.equal(r.status, 0, r.stderr);
+    assert.ok(fs.existsSync(path.join(d, file)), file);
+    const says = `born with the ${name} pipeline (${file}), the only one the base application brings, so it was not asked where the repository will live`;
+    assert.ok(r.stdout.includes(says), r.stdout);
+    const note = fs.readFileSync(path.join(d, 'docs/standards/ORIGIN.md'), 'utf8');
+    assert.ok(note.includes(`- Pipeline: the project was ${says}`), note); assert.doesNotMatch(note, /Repository host/);
+    const n = project('quiet'); const rn = run(['init', '--library', lib, '--profile', 'x', '--host', 'none'], n); assert.equal(rn.status, 0, rn.stderr);
+    assert.ok(!fs.existsSync(path.join(n, file))); assert.ok(rn.stdout.includes('No pipeline: the project was born without one.'), rn.stdout);
+  }
+});
+test('init --questions says whether to ask where the repository will live: only when the template brings pipelines for two hosts', () => {
+  const ask = pipelines => { const { lib } = fakeLibrary({ scripts: null, pipelines }); const r = run(['init', '--questions', '--profile', 'x', '--library', lib], tmp()); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  assert.match(ask(true), /Pipeline: .*GitHub Actions and Azure Pipelines: ask where the repository will live/);
+  assert.match(ask('azure-pipelines'), /Pipeline: .*only Azure Pipelines: .*do not ask where the repository will live/);
+  assert.doesNotMatch(ask(false), /Pipeline:/);
+});
 // --- which library (R104): option, BUDDY_LIBRARY, the user's configuration, the default; its latest version; its profiles ---
 test('the library comes from --library, else BUDDY_LIBRARY, else the user\'s configuration, else the default; the version travels with its source', () => {
   const env = { BUDDY_LIBRARY: 'https://env.example/lib.git#v3.0.0' }; const config = { library: { source: 'https://conf.example/lib.git', version: 'v2.0.0' } };

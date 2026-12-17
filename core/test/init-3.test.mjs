@@ -190,5 +190,7 @@ test('AC1, AC2: Buddy\'s instructions draft the step after reading the requireme
   const guide = fs.readFileSync(fileURLToPath(new URL('../LIBRARY-GUIDE.md', import.meta.url)), 'utf8');
   assert.match(guide, /A record kept in the project's repository is approved by the Product Owner, and only by him, before development/);
   // draft-step-record-after-the-plan (R202): not at birth; once the first milestone's plan says what will be built, presented with its card
-  assert.match(sec, /\*\*Not at birth\*\*: a step's record answers how the product is built, so draft it once it is clear what will be built/); assert.match(md, /draft it now, from the plan, as the `new-project` skill says in its step 7, and present it with the card/); assert.match(guide, /once the first milestone's plan says what will be built \(not at birth\)/);
+  // what a milestone's start asks moved with its text into agents/references/milestone-start.md, which buddy.md names (lighten-what-the-owner-confirms)
+  assert.match(md, /`buddy help milestone-start`/);
+  assert.match(sec, /\*\*Not at birth\*\*: a step's record answers how the product is built, so draft it once it is clear what will be built/); assert.match(fs.readFileSync(fileURLToPath(new URL('../agents/references/milestone-start.md', import.meta.url)), 'utf8'), /draft it now, from the plan, as the `new-project` skill says in its step 7, and present it with the card/); assert.match(guide, /once the first milestone's plan says what will be built \(not at birth\)/);
 });

@@ -179,6 +179,8 @@ test('an approved checkpoint never shows a check as failed; a failed check never
 import { acceptCard, assumeAdd, assumeSet, reclassifyDecision } from '../src/slicestore.mjs';
 import { pieceExceptions, latestEvidence, withReclassified, unspecifiedOf } from '../src/evidence.mjs';
 import { toReady, withWays } from './_ready.helper.mjs';
+import { loadStory } from '../src/story.mjs';
+import { summaryText, renderView } from '../src/view.mjs';
 const said = list => () => ({ ...clean(), unspecified_decisions: list });
 test('a costly decision nobody specified is a reason in the owner\'s terms; a cheap one is not, and waits on the accept card (R114, R136)', () => {
   const { d, id } = setup();
@@ -187,8 +189,12 @@ test('a costly decision nobody specified is a reason in the owner\'s terms; a ch
   assert.match(r.text, /- \(costly\) Deleted books cannot be recovered\n- The list shows 20 books per page\n- Titles are sorted ignoring case/);
   const card = acceptCard(d, id);
   assert.match(card, /Costly decisions nobody specified, exceptions for you to decide \(1\):\n  1\. Deleted books cannot be recovered/);
-  assert.match(card, /Decisions nobody announced, taken while building \(2\): confirm them, or ask to change one:\n  2\. The list shows 20 books per page\n  3\. Titles are sorted ignoring case/);
-  assert.doesNotMatch(card, /Nothing was assumed/); assert.match(card, /Reply "ok" to confirm all/);
+  // only the costly ones are asked; the cheap ones are counted in one line and stay in the change's record and view
+  assert.match(card, /Cheap to change, decided while building: 2\. Recorded in the change's view; nothing to confirm\./);
+  assert.doesNotMatch(card, /20 books|ignoring case|Reply "ok"|Nothing was assumed/); assert.match(card, /Nothing else to confirm\. Try it, then accept\./);
+  const story = loadStory(path.dirname(readSlice(d, id).file));
+  assert.match(summaryText(story), /Decided while building \(3\):\n  - \(costly\) Deleted books cannot be recovered\n  - The list shows 20 books per page\n/);
+  assert.match(renderView(story), /The list shows 20 books per page/);
   // reclassifying: the costly one becomes cheap (the owner's call) and leaves the exceptions; a cheap one becomes costly (Buddy may raise one)
   const dir = path.join(path.dirname(readSlice(d, id).file), 'evidence');
   // Buddy may not lower one to cheap; the owner may, and the card says so (R139)
@@ -203,7 +209,7 @@ test('a costly decision nobody specified is a reason in the owner\'s terms; a ch
   // the record keeps it, naming the evidence; the evidence is byte for byte what the checkpoint wrote (R140)
   assert.deepEqual(readSlice(d, id).data.reclassified.map(({ at, ...x }) => x), [{ evidence: path.basename(evFile), n: 1, costly: false, by: 'owner' }, { evidence: path.basename(evFile), n: 1, costly: false, by: 'owner' }]);
   assert.ok(fs.readFileSync(evFile).equals(bytes), 'the evidence file is unchanged'); assert.equal(latestEvidence(dir, id).reclassified, undefined);
-  assert.doesNotMatch(acceptCard(d, id), /Costly decisions/); assert.match(acceptCard(d, id), /taken while building \(3\)[^\n]*\n  1\. Deleted books cannot be recovered   \(you lowered it to cheap\)\n  2\. The list shows 20 books per page\n/);
+  assert.doesNotMatch(acceptCard(d, id), /Costly decisions|cannot be recovered/); assert.match(acceptCard(d, id), /decided while building: 3 \(1 you lowered to cheap\)\./);
   assert.equal(reclassifyDecision(d, id, 3, 'costly').by, 'buddy'); assert.deepEqual(pieceExceptions({}, latest()), ['costly decision nobody specified: Titles are sorted ignoring case']);
   assert.ok(fs.readFileSync(evFile).equals(bytes), 'the evidence file is still unchanged');
   assert.throws(() => reclassifyDecision(d, id, 9, 'cheap', { by: 'owner' }), /no decision 9 .*there are: 1 \(Deleted/); assert.throws(() => reclassifyDecision(d, id, 1, 'pricey'), /costly or cheap/);
@@ -224,10 +230,11 @@ test('a checkpoint that reuses the review reads its reclassifications from the r
   assert.deepEqual(unspecifiedOf(withReclassified(old, name, [{ evidence: name, n: 1, costly: true, by: 'buddy', at: '2026-11-02T00:00:00Z' }])).map(x => x.costly), [true, false]);
   assert.deepEqual(unspecifiedOf(withReclassified(old, 'evidence-other.json', [{ evidence: name, n: 2, costly: true, by: 'buddy', at: '2026-11-02T00:00:00Z' }])).map(x => x.costly), [false, false]);
 });
-test('with only cheap decisions nobody specified the checkpoint approves, and the card never says nothing was assumed', () => {
+test('with only cheap decisions nobody specified the checkpoint approves, and the card asks to confirm none and says how many are recorded', () => {
   const { d, id } = setup(); const r = run(d, id, { review: said(['The list shows 20 books per page']) });
   assert.equal(r.decision, 'APPROVE'); const card = acceptCard(d, id);
-  assert.match(card, /Decisions nobody announced, taken while building \(1\)/); assert.doesNotMatch(card, /Nothing was assumed/);
+  assert.match(card, /decided while building: 1\. Recorded in the change's view; nothing to confirm\./); assert.match(card, /Nothing to confirm\. Try it, then accept\./);
+  assert.doesNotMatch(card, /20 books|Reply "ok"|Nothing was assumed/);
   const e = setup(); run(e.d, e.id); assert.match(acceptCard(e.d, e.id), /Nothing was assumed on your behalf\. Try it, then accept\./);
 });
 test('the assumptions confirmed before building reach the reviewer, and the card shows them apart (R136)', () => {
@@ -237,6 +244,6 @@ test('the assumptions confirmed before building reach the reviewer, and the card
   const card = acceptCard(d, id);
   assert.match(card, /What you confirmed before building \(1\):\n  A1  A book belongs to one reader/);
   assert.match(card, /Announced before building and not confirmed by you yet \(1\):\n  A2  English only; if it is otherwise: translations are a new change/);
-  assert.match(card, /Decisions nobody announced, taken while building \(1\)/);
-  assert.ok(card.indexOf('What you confirmed') < card.indexOf('Decisions nobody announced'));
+  assert.match(card, /decided while building: 1\./);
+  assert.ok(card.indexOf('What you confirmed') < card.indexOf('decided while building'));
 });

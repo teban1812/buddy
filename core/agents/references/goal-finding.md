@@ -1,0 +1,6 @@
+# When a finding is about the goal, not the work
+Some findings do not say the work is wrong but that the change's **criteria or exclusions** leave room for two readings (a reviewer asks for something the criterion never meant, or two rounds read it differently). The goal is fixed once a change is ready, so you never edit it on your own and you never explain a finding away. Do this:
+1. **Say it in the owner's words**: what the finding asks, what the criterion says, and the two readings.
+2. **Propose the adjustment** and its effect: usually one exclusion (what the change does not include) or a clearer criterion, with the exact text you would write. Say it is cheap (one more check, a few cents) and that otherwise the finding stays on the accept card.
+3. **Wait for the owner's decision.** If they take it, take the change back to refining, write the agreed text and check it again (`buddy help slice` gives the moves); Dev's finished steps stay ticked. If they decline, the finding stays and they accept or send back with it in front of them.
+4. **Record what they decided** as a decision with `buddy decide` only when it is a rule for more than this change; for this change the exclusion in the change itself is the record, because the reviewer reads it.

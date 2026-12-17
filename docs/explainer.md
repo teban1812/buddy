@@ -185,7 +185,7 @@ Version 0.3.0 was tested by running a real business project through Buddy: an in
 
 ## Where Buddy stands today
 
-The current version is **0.8.0**, tested on real projects, on Windows, macOS and Linux — accompanying all **three acts**: Discovery & Specification, Development, and Verification & Testing — and now showing where each milestone stands, what rework costs, letting you try each change while he builds the next, and showing you each theme as your application will wear it. Buddy stays small on purpose: an automated test stops him from growing past his size budget. For the full release history and what each version brings, see [CHANGELOG.md](../CHANGELOG.md), the single source of release notes.
+The current version is **0.8.1**, tested on real projects, on Windows, macOS and Linux — accompanying all **three acts**: Discovery & Specification, Development, and Verification & Testing — and now showing where each milestone stands, what rework costs, letting you try each change while he builds the next, and showing you each theme as your application will wear it. Buddy stays small on purpose: an automated test stops him from growing past his size budget. For the full release history and what each version brings, see [CHANGELOG.md](../CHANGELOG.md), the single source of release notes.
 
 ## Start today
 

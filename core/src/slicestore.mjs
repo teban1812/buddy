@@ -739,10 +739,10 @@ function featureCard(repo, s, pieces, index) {
   if (dv.length) o.push(...departureLines(dv, { goBack: 'its piece goes to rework' }));
   if (!exc.length && !dv.length) o.push('The checks found no exception in its pieces.', '');
   apart(o, pieces.filter(x => x.data.status === 'delivered').flatMap(x => apartOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(a => `${a}   (${x.data.title} [${x.data.id}])`)));
-  // the costly decisions nobody specified are among the exceptions above; the cheap ones wait here for the owner (R136)
+  // the costly decisions nobody specified are among the exceptions above; the cheap ones are only counted (lighten-what-the-owner-confirms)
   const un = pieces.filter(x => x.data.status === 'delivered').flatMap(x => unspecifiedOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(d => ({ ...d, of: x })));
   const cheap = un.filter(d => !d.costly); const unasked = announced(o, [s, ...pieces.filter(x => x.data.status !== 'abandoned')]);
-  closing(o, { left, cheap, unasked, costly: un.length - cheap.length, piece: 'its piece', cheapLine: d => `  ${d.n}. ${d.text}${lowered(d)}   (${d.of.data.title} [${d.of.data.id}])`, nothing: 'Try it, then accept: accepting the change accepts every delivered piece of it.' });
+  closing(o, { left, cheap, unasked, costly: un.length - cheap.length, piece: 'its piece', nothing: 'Try it, then accept: accepting the change accepts every delivered piece of it.' });
   return o.join('\n') + '\n';
 }
 
@@ -773,7 +773,7 @@ export function acceptCard(repo, id, { index } = {}) {
   const self = (s.data.ready_met || []).filter(m => m.by === 'buddy');   // the ready rules Buddy checked himself (fix-what-the-trial-found, AC1)
   if (self.length) o.push(`Ready before building, checked by Buddy himself (${self.length}):`, ...self.map(m => `  ${m.id}  ${m.checked}`), '');
   const unasked = announced(o, [s]);
-  closing(o, { left, cheap: un.filter(d => !d.costly), unasked, costly: costly.length, piece: 'the slice', cheapLine: d => `  ${d.n}. ${d.text}${lowered(d)}`, nothing: 'Try it, then accept.' });
+  closing(o, { left, cheap: un.filter(d => !d.costly), unasked, costly: costly.length, piece: 'the slice', nothing: 'Try it, then accept.' });
   return o.join('\n') + '\n';
 }
 
@@ -789,9 +789,6 @@ function rulesLines(o, ev) {
 // What the checks said apart (R155): unstable tests to fix and screens the reviewer could not compare; findings to know, not exceptions.
 function apart(o, list) { if (list.length) o.push(`Found by the checks, not exceptions by themselves (${list.length}):`, ...list.map(x => `  ${x}`), ''); }
 
-// a decision the owner lowered from costly to cheap says so on the card (R139)
-const lowered = d => (d.lowered ? '   (you lowered it to cheap)' : '');
-
 // The assumptions announced before building (R136), apart from what nobody announced: the ones the owner confirmed, and the ones they never
 // confirmed (to confirm now). The corrected ones are criteria or exclusions by now. Returns the unconfirmed ones.
 function announced(o, recs) {
@@ -802,13 +799,15 @@ function announced(o, recs) {
   if (unasked.length) o.push(`Announced before building and not confirmed by you yet (${unasked.length}):`, ...unasked.map(a => `${line(a)}; if it is otherwise: ${a.if_otherwise}`), '');
   return unasked;
 }
-// What was assumed on the owner's behalf and waits for them (R59, R136): the assumed defaults of the questions, then the decisions nobody
-// announced (the cheap ones the reviewer found). "Nothing was assumed" only when none of them is left, none announced is unconfirmed and no costly one.
-function closing(o, { left, cheap, unasked, costly, piece, cheapLine, nothing }) {
+// What was assumed on the owner's behalf and waits for them (R59, R136): the assumed defaults of the questions and the assumptions
+// announced and not confirmed. The cheap decisions nobody announced are only counted, with those the owner lowered to cheap (R139):
+// he confirms the costly ones alone. "Nothing was assumed" only when there is no decision nobody announced, cheap or costly.
+function closing(o, { left, cheap, unasked, costly, piece, nothing }) {
   if (left.length) o.push(`To accept, confirm what was assumed on your behalf (${left.length}):`, ...left.map((a, i) => `  ${i + 1}. ${a.text}   [${a.id}]`), '');
-  if (cheap.length) o.push(`Decisions nobody announced, taken while building (${cheap.length}): confirm them, or ask to change one:`, ...cheap.map(cheapLine), '');
-  if (left.length || cheap.length || unasked.length) o.push(`Reply "ok" to confirm all, or say which to change (${piece} then goes to rework).`);
-  else o.push(`${costly ? 'Nothing else was assumed on your behalf.' : 'Nothing was assumed on your behalf.'} ${nothing}`);
+  const low = cheap.filter(d => d.lowered).length;
+  if (cheap.length) o.push(`Cheap to change, decided while building: ${cheap.length}${low ? ` (${low} you lowered to cheap)` : ''}. Recorded in the change's view; nothing to confirm.`, '');
+  if (left.length || unasked.length) o.push(`Reply "ok" to confirm all, or say which to change (${piece} then goes to rework).`);
+  else o.push(`${costly ? 'Nothing else to confirm.' : cheap.length ? 'Nothing to confirm.' : 'Nothing was assumed on your behalf.'} ${nothing}`);
 }
 
 export const stepsOf = s => parseSteps(s.body).steps;

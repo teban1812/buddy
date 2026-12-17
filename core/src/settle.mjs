@@ -63,17 +63,16 @@ export function settle({ repo = process.cwd(), since, now = () => new Date(), va
   const logic = files.filter(f => LOGIC.test(f.file) && !isTestFile(f.file) && !isDoc(f.file)); const tests = files.filter(f => isTestFile(f.file));
   const behaving = commits.filter(c => ['fix', 'feat', 'perf', 'refactor'].includes(c.type) && c.files.some(f => logic.some(l => l.file === f)));
   if (logic.length && !tests.length && behaving.length) deviations.push(`behaviour changed without a test: ${logic.map(f => f.file).slice(0, 4).join(', ')}${fromText(behaving.map(c => c.hash.slice(0, 7)))}`);
-  const feats = commits.filter(c => c.type === 'feat').map(c => c.hash.slice(0, 7));
   const product = files.filter(f => isProductCode(f.file)); const productLines = product.reduce((n, f) => n + f.add + f.del, 0);
   const big = productLines > QUICK_FIX_LINES || product.length > QUICK_FIX_FILES;
-  const grew = feats.length > 0 || big;
-  // what made it grow: its feature commits, else (it is large) the commits by the lines of product code each changed, the largest first
+  const grew = big;   // only the size says it grew: a small new behaviour is a quick fix too (D-2026-12-17-5b94)
+  // what made it grow: the commits by the lines of product code each changed, the largest first
   const size = h => aggregate([steps.find(x => x.origin === h)]).filter(f => isProductCode(f.file)).reduce((n, f) => n + f.add + f.del, 0);
-  const grewFrom = !grew ? [] : feats.length ? feats : [...subject.keys()].filter(h => size(h) > 0).sort((a, b) => size(b) - size(a));
+  const grewFrom = !grew ? [] : [...subject.keys()].filter(h => size(h) > 0).sort((a, b) => size(b) - size(a));
   const needsOwner = v.status !== 0 || deviations.length > 0 || grew;
   const record = { when: now().toISOString().slice(0, 19) + 'Z', from, upto: head, commits: commits.map(c => ({ hash: c.hash.slice(0, 7), subject: c.subject })), stat: shortstat(files), files: files.map(f => f.file), lines,
     product_lines: productLines, product_files: product.length,
-    validate_exit: v.status, kind: grew ? 'grew' : 'small-correction', ...(grew ? { grew_from: grewFrom, grew_why: fromText(grewFrom).trim(), grew_big: big } : {}), deviations, needs_owner: needsOwner };
+    validate_exit: v.status, kind: grew ? 'grew' : 'small-correction', ...(grew ? { grew_from: grewFrom, grew_why: fromText(grewFrom).trim(), grew_big: true } : {}), deviations, needs_owner: needsOwner };
   // Red checks settle nothing (R157): no record and no mark, so the next settle reads the same commits and runs the checks again.
   if (v.status !== 0) return { settled: false, from, upto: head, record, text: settleText(record) };
   ensureBuddyDir(repo, 'settled');
@@ -86,7 +85,7 @@ export function settleText(r) {
   const green = r.validate_exit === 0;
   const o = [`${green ? 'SETTLED' : 'NOT SETTLED'}  ${r.commits.length} commit(s) made without a change${r.from ? ` since ${String(r.from).slice(0, 7)}` : ''}: ${r.stat || 'no file changes'}`];
   o.push(green ? '  The checks pass.' : `  The checks FAIL (validate exit ${r.validate_exit}), so nothing was marked settled: fix what fails and run buddy settle again, and it checks these commits again.`);
-  if (r.kind === 'grew') o.push(`  This grew past a quick fix: it adds a feature or is large${r.grew_why ? ` ${r.grew_why}` : ''}. It should become a change, even after the fact.`);
+  if (r.kind === 'grew') o.push(`  This grew past a quick fix: it is large${r.grew_why ? ` ${r.grew_why}` : ''}. It should become a change, even after the fact.`);
   if (r.grew_big) o.push(`  Its size: ${r.product_lines} lines of product code in ${r.product_files} file(s), more than a quick fix (up to ${QUICK_FIX_LINES} lines and ${QUICK_FIX_FILES} files; tests, docs, lock files and generated files do not count).`);
   for (const d of r.deviations) o.push(`  Needs your look: ${d}.`);
   if (!r.needs_owner) o.push('  Nothing deviated; it shows in the digest and asks nothing of you.');

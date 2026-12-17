@@ -32,7 +32,7 @@ flowchart LR
 - The **checkpoint** checks each slice: the project's tests, a scan for signs of cheating (a deleted test, a skipped check), an acceptance guard, and a review by an independent read-only agent. A clean slice asks nothing of you. Each slice counts its own review rounds: only after its third round with findings still open does it come to you.
 - **Review, QA, UAT and acceptance** are yours. At the end of a milestone Buddy runs the review script, compares screens with the prototype, runs the pre-test QA and security check, prepares UAT guides if a client will test, and brings you a summary of what was built and verified. You accept it, or send it back.
 
-A change of no milestone lives in the backlog; Buddy can place one before or after another when you reorder it. Small corrections (a typo, a quick bug fix) are not changes at all: see [Working alone](working-alone.md#work-outside-a-change).
+A change of no milestone lives in the backlog; Buddy can place one before or after another when you reorder it. Small corrections (a typo, a quick bug fix) and small new behaviour with nothing risky are not changes at all: see [Working alone](working-alone.md#work-outside-a-change).
 
 ## Who does what
 
@@ -48,7 +48,7 @@ A change of no milestone lives in the backlog; Buddy can place one before or aft
 
 ## The cycle of a change (Act 1 → Act 2 → Act 3)
 
-1. **Specify (Act 1).** You ask for something. Buddy says whether it is a feature, a planned fix or a small correction. He proposes criteria and exclusions, offers a positive and negative example for any criterion that could be read two ways, identifies where each criterion's data comes from, asks the costly questions and announces his assumptions. Before the change is made ready, he writes how you will try each criterion and weighs the change against the library's **Definition of Ready**. Once ready, its goal is fixed.
+1. **Specify (Act 1).** You ask for something. Buddy says whether it is a feature, a planned fix or a small one (a correction, or a small new behaviour with nothing risky) that needs no change. He proposes criteria and exclusions, offers a positive and negative example for any criterion that could be read two ways, identifies where each criterion's data comes from, asks the costly questions and announces his assumptions. Before the change is made ready, he writes how you will try each criterion and weighs the change against the library's **Definition of Ready**. Once ready, its goal is fixed.
 2. **Build and check (Act 2).** Dev builds the change, slice by slice, writing a test for each key example. Each slice goes through the checkpoint (automated checks + independent reviewer against the standards and **Definition of Done**). Delivered changes wait for you while Buddy moves on to the next one.
 3. **Verify and accept (Act 3).** You try each change and accept it or send it back. When the milestone is ready, Buddy runs the [milestone review](review-and-uat.md): full suite, screens beside the prototype, owner demonstration, pre-test QA and security check, UAT plan and printable client guides, results, retest and client sign-off.
 

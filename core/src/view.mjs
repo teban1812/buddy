@@ -30,6 +30,7 @@ export function summaryText(story, { merge } = {}) {
   if (o.built?.length) out.push('Built:', ...o.built.map(x => `  - ${x}`));
   if (o.left_out?.length) out.push('Left out:', ...o.left_out.map(x => `  - ${x}`));
   if (o.size) out.push(`Size: ${o.size}`);
+  const un = story.unasked || []; if (un.length) out.push(`Decided while building (${un.length}):`, ...un.map(d => `  - ${d.costly ? '(costly) ' : ''}${d.text}`));
   out.push(need.length ? `Needs you (${need.length}):` : 'Nothing needs you.', ...need.map(n => `  - [${n.kind}] ${n.text}`));
   return out.join('\n');
 }
@@ -47,6 +48,7 @@ export function renderView(story, { evidence, commits = [], context, merge } = {
   }).join('')}${(b.assumed_defaults || []).length ? `<div class="card"><b>Assumed defaults</b><ul>${b.assumed_defaults.map(d => `<li>${esc(d.text)} <span class="pill o-${d.status === 'assumed' ? 'assumed' : 'human'}">${esc(d.status)}</span></li>`).join('')}</ul></div>` : ''}`).join('') || '<p class="k">No questions were asked.</p>';
   const dec = story.decisions.map(({ data: d, body }) => `<div class="card ${String(d.status).startsWith('superseded') ? 'struck' : ''}"><div class="row"><b>${esc(d.title)}</b><span class="pill">${esc(d.status)}</span> ${badge(d.decided_by)}<span class="k">${esc(d.id)} · ${esc(d.date)}</span></div>
     <ul>${(d.rules || []).map(r => `<li>${esc(r.text)} ${badge(r.origin)}${r.cite ? ` <span class="k">${esc(r.cite)}</span>` : ''}</li>`).join('')}</ul>${d.supersedes?.length ? `<p class="k">Replaces ${esc(d.supersedes.map(x => named(story.decisions.find(y => y.data.id === x)?.data.title, x)).join(', '))}</p>` : ''}</div>`).join('') || '<div class="card"><span class="pill bad">none</span> No decision record for this change.</div>';
+  const un = (story.unasked || []).length ? `<div class="card"><b>Decided while building</b><ul>${story.unasked.map(d => `<li>${esc(d.text)}${d.costly ? ' <span class="pill sev-needs-human">costly</span>' : ''}</li>`).join('')}</ul></div>` : '';
   const fnd = story.findings.map(f => `<div class="card"><div class="row"><span class="pill sev-${esc(f.severity)}">${esc(f.severity)}</span><b>${esc(f.summary)}</b></div><p class="k">${esc(f.source)} · ${esc(f.class)} · ${esc(f.status)}${f.disposition ? ` · ${esc(f.disposition.by)} ${esc(f.disposition.at)}: ${esc(f.disposition.reason)}` : ''}</p></div>`).join('') || '<p class="k">No findings.</p>';
   const ev = evidence ? `<div class="card"><table><tr><td>validate</td><td class="${evidence.validate_exit === 0 ? 'okc' : 'badc'}">${evidence.validate_exit === 0 ? 'green' : 'red'}</td></tr><tr><td>diff</td><td>${esc(evidence.diff_stat)}</td></tr><tr><td>reviewer</td><td>${esc(evidence.review?.details ?? '')}</td></tr></table><details><summary>raw evidence</summary><pre>${esc(JSON.stringify(evidence, null, 1))}</pre></details></div>` : '<p class="k">No evidence file supplied.</p>';
   const cm = commits.length ? `<div class="card"><table>${commits.map(c => `<tr><td class="k">${esc(c.h)}</td><td>${esc(c.s)}</td></tr>`).join('')}</table></div>` : '<p class="k">No commit trail supplied.</p>';
@@ -67,7 +69,7 @@ table{width:100%;border-collapse:collapse;font-size:13.5px}td{padding:4px 6px;bo
 ${(s.criteria || []).length || (story.steps || []).length ? `<h2>Criteria and steps</h2><div class="card">${(s.criteria || []).length ? `<b>Acceptance criteria</b><ul>${s.criteria.map(c => `<li><span class="k">${esc(c.id)}</span> ${esc(c.text)}</li>`).join('')}</ul>` : ''}${(story.steps || []).length ? `<b>Steps (${story.steps.filter(x => x.done).length} of ${story.steps.length} done)</b><ul>${story.steps.map(x => `<li class="${x.done ? 'chosen' : ''}" style="margin-left:${(x.depth - 1) * 16}px;list-style:none">${x.done ? '☑' : '☐'} <span class="k">${esc(x.num)}</span> ${esc(x.text)}</li>`).join('')}</ul>` : ''}</div>` : ''}
 <h2>Needs you</h2>${need.length ? `<div class="card need"><ul>${need.map(n => `<li><span class="pill ${n.kind === 'assumed' ? 'o-assumed' : 'sev-' + esc(n.severity)}">${esc(n.kind)}</span> ${esc(n.text)}</li>`).join('')}</ul></div>` : '<div class="card"><span class="pill o-human">nothing</span> Nothing needs you.</div>'}
 <h2>Questions and answers</h2>${qa}
-<h2>Decisions</h2>${dec}
+<h2>Decisions</h2>${dec}${un}
 <h2>Findings</h2>${fnd}
 <h2>Evidence</h2>${ev}
 <h2>Commit trail</h2>${cm}

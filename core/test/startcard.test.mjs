@@ -73,5 +73,7 @@ test('the CLI marks a change as needing no assumption, and refuses it in plain w
 });
 test("Buddy's instructions: before presenting a milestone's card, study every change and announce its assumptions or mark it none, so the owner confirms them all at once", () => {
   const md = fs.readFileSync(fileURLToPath(new URL('../agents/buddy.md', import.meta.url)), 'utf8');
-  assert.match(md, /Before presenting it, study every change of it and announce its assumptions .*or mark one that needs none \(`buddy slice assume <name> none`\), so the owner confirms them all at once; the card names each change not studied yet\. Then present that milestone with `buddy milestone card <milestone>`/);
+  // what a milestone's start asks moved with its text into agents/references/milestone-start.md, which buddy.md names (lighten-what-the-owner-confirms)
+  assert.match(md, /`buddy help milestone-start`/);
+  assert.match(fs.readFileSync(fileURLToPath(new URL('../agents/references/milestone-start.md', import.meta.url)), 'utf8'), /Before presenting it, study every change of it and announce its assumptions .*or mark one that needs none \(`buddy slice assume <name> none`\), so the owner confirms them all at once; the card names each change not studied yet\. Then present that milestone with `buddy milestone card <milestone>`/);
 });

@@ -1,3 +1,4 @@
+import { agentRef } from './_instructions.helper.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -53,7 +54,9 @@ test('AC2: five or fewer are all shown, with no line of more', () => {
 // AC2 and AC3 in Buddy's instructions (read whole by every session)
 const BUDDY = () => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'agents', 'buddy.md'), 'utf8');
 test('AC2: at a milestone\'s start Buddy announces at most five assumptions at once, the costliest first, and says how many more are in the changes', () => {
-  assert.match(BUDDY(), /Announce at most five at once, the costliest to correct first across all its changes, each with what changes for the owner if it is otherwise, say how many more are recorded in the changes/);
+  // what a milestone's start asks moved with its text into agents/references/milestone-start.md, which buddy.md names (lighten-what-the-owner-confirms)
+  assert.match(BUDDY(), /`buddy help milestone-start`/);
+  assert.match(agentRef('milestone-start.md'), /Announce at most five at once, the costliest to correct first across all its changes, each with what changes for the owner if it is otherwise, say how many more are recorded in the changes/);
 });
 test('AC3, the example: told "at most 8 cakes a day, otherwise another date", Buddy does not ask what happens at the ninth', () => {
   assert.match(BUDDY(), /Never ask what the owner already stated in the conversation, even in the same message, nor what the context, standards, records or earlier answers settle: told "at most 8 cakes a day, otherwise another date", do not ask what happens at the ninth\./);

@@ -2,7 +2,7 @@
 
 Buddy runs these for you; you rarely type them. They are here so you recognise them when he tells you what he is doing. `buddy <command>` is short for `node "<plugin folder>/bin/buddy.mjs" <command>`.
 
-`buddy help` lists every command. `buddy help <command>` (or `buddy <command> --help`) prints all of one command's options, with an example; `buddy help <topic>` prints a reference Buddy reads at one moment (setup, standards, step-records, dev-in-another-tool, checkpoint-results, quality). The [core reference](../../core/README.md) explains each in more depth.
+`buddy help` lists every command. `buddy help <command>` (or `buddy <command> --help`) prints all of one command's options, with an example; `buddy help <topic>` prints a reference Buddy reads at one moment (setup, standards, step-records, dev-in-another-tool, checkpoint-results, quality, theme, milestone-start, goal-finding). The [core reference](../../core/README.md) explains each in more depth.
 
 ## Once, on your machine
 
@@ -64,9 +64,9 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | Command | What it is for |
 | :-- | :-- |
 | `buddy milestone review` | The script to try a milestone's changes, one by one, with the quality goals UAT measures; Buddy reads it to you as part of the milestone's review, after checking the screens beside the prototype. |
-| `buddy slice accept-card` | The summary you see before accepting a change or a milestone (for a milestone, it also shows the client UAT sign-off record in `docs/review/<milestone>/uat-sign-off.md`, or states plainly that client testing is missing without refusing acceptance). |
+| `buddy slice accept-card` | The summary you see before accepting a change or a milestone (for a milestone, it also shows the client UAT sign-off record in `docs/review/<milestone>/uat-sign-off.md`, or states plainly that client testing is missing without refusing acceptance). Of the decisions nobody specified, it asks you about the costly ones only; the cheap ones are counted in one line. |
 | `buddy slice divergence` | Departures from the prototype, declared by Dev. An improvement (the same flow a better way, with what changes for you if you prefer the prototype's way) is reported to you in the summary to accept and stays if you accept the change without saying anything; you may reject it. A divergence (it changes a flow, removes a function or contradicts a fixed text) waits for your decision. The independent reviewer judges each one; an improvement it doubts reaches you as an exception that needs your approval. |
-| `buddy view` | The story of a change, as a page or a short summary. |
+| `buddy view` | The story of a change, as a page or a short summary, with every decision taken while building that nobody specified. |
 
 ## Looking around
 
@@ -82,5 +82,5 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 
 | Command | What it is for |
 | :-- | :-- |
-| `buddy settle` | Check the commits made without a change (small corrections) and say whether you have to look. |
+| `buddy settle` | Check the commits made without a change (small corrections and small new behaviour) and say whether you have to look. |
 | `buddy feedback` | Note what got in the way, one line to your field log. |

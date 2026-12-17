@@ -22,3 +22,9 @@ test('Buddy tells a feature from a planned fix from a small correction, and a sm
   for (const must of ['A new feature', 'A planned fix', 'A small correction', 'no change at all', '`vibe` skill', 'buddy settle', 'inside that change']) assert.ok(sec.includes(must), must);
   assert.match(sec, /never make them pick from a menu/);
 });
+test('a small new behaviour with nothing risky goes as a quick fix, a risky one as a change (D-2026-12-17-5b94)', () => {
+  const sec = buddy.slice(buddy.indexOf('## What the owner asks'), buddy.indexOf('## Milestones'));
+  for (const must of ['small new behaviour', 'money, data, security or a dependency', 'costly doubt', 'quick-fix size', 'ask them to try it']) assert.ok(sec.includes(must), must);
+  assert.match(skill, /A small new behaviour is a `feat:` commit with no `Slice:` and no `Buddy-Fix:`/);
+  assert.match(skill, /money, data, security or a dependency/);
+});

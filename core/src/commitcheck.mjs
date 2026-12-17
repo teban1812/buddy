@@ -48,7 +48,7 @@ export function checkCommitMessage(raw, { cwd = process.cwd(), requireExisting =
   const trailers = parseTrailers(lines.join('\n'));
   if (type === 'feat') {
     const t = last(trailers, 'Slice');
-    if (!t) warnings.push('a feat commit names its slice: add a trailer "Slice: <slice name>" (a new behaviour is a slice; if this is a correction use fix:)');
+    if (!t) warnings.push('a feat commit names its slice: add a trailer "Slice: <slice name>" (a small new behaviour done as a quick fix names none; if this is a correction use fix:)');
     else if (!SLICE_ID.test(t.value)) warnings.push(`"Slice: ${t.value}" is not a slice name (lowercase letters, digits and single hyphens)`);
     else if (requireExisting && ['docs/buddy/backlog', 'docs/buddy/milestones'].some(d => fs.existsSync(path.join(cwd, d)))) {
       const found = findSlice(cwd, t.value);

@@ -2,6 +2,19 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.8.1 (2026-12-17)
+
+Less ceremony: small things go faster, and you are asked to confirm less.
+
+**Working with Buddy**
+- A small new behaviour that touches nothing risky (money, personal data, security, a new dependency) is done directly, without opening a change. The checks still run, you try it, and it appears in what changed. Nothing checks afterwards that it stayed away from those areas: that rests on Buddy's judgement beforehand.
+- The summary to accept asks you only about the costly decisions nobody specified; the cheap ones are counted and kept in the change's view.
+- A project can be born without a remote and connect one later. Buddy asks where it will live when you accept your first change and before a test environment.
+- You are offered your library's colour themes however the project was started.
+
+**Fixes**
+- A project whose library brings a single pipeline keeps it without asking which host you use.
+
 ## 0.8.0 (2026-12-12)
 
 You choose a theme by seeing what you will get: the theme sample is now a real application screen that shows each theme's finish, with the navigation at the side or in a top bar. To be released with the default library v0.11.0.

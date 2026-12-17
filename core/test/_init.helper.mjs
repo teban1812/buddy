@@ -24,7 +24,7 @@ export const EMPTY_TEMPLATE = {
   'templates/empty/README.md': '# BuddyApp\n', 'templates/empty/.gitignore': 'node_modules/\n', 'templates/empty/.editorconfig': 'root = true\n',
   'templates/empty/package.json': JSON.stringify({ name: 'buddy-app', private: true, scripts: { validate: 'node -e "console.log(\'nothing is checked yet\')"' } }, null, 2) + '\n',
 };
-// The pipelines of templates/x, one per host (unless pipelines: false); the empty template brings none.
+// The pipelines of templates/x, one per host (unless pipelines: false, or a part of one host's path to bring only that one); the empty template brings none.
 export const PIPELINES = { 'templates/x/.github/workflows/validate.yml': 'name: buddy-app\non: push\n', 'templates/x/azure-pipelines.yml': "trigger: ['*']\n# buddy-app\n" };
 export function fakeLibrary({ scripts = { validate: 'node check.mjs' }, general = true, pipelines = true } = {}) {
   const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'lib-')); g(lib, 'init -q');
@@ -36,7 +36,7 @@ export function fakeLibrary({ scripts = { validate: 'node check.mjs' }, general 
     'templates/x/check.mjs': "import fs from 'node:fs';\nif (!fs.readFileSync('src/BuddyApp.Api/Program.cs', 'utf8').includes('namespace BuddyApp.Api;')) process.exit(1);\n",
     'templates/x/src/BuddyApp.Api/Program.cs': 'namespace BuddyApp.Api;\n// served at /buddy-app\n',
     'templates/x/README.md': '# BuddyApp v1\n', 'templates/x/assets/logo.bin': BIN,
-    ...(pipelines ? PIPELINES : {}),
+    ...(pipelines === true ? PIPELINES : pipelines ? Object.fromEntries(Object.entries(PIPELINES).filter(([f]) => f.includes(pipelines))) : {}),
   });
   g(lib, 'add -A'); g(lib, 'commit -q -m v1'); g(lib, 'tag v1');
   const v1 = g(lib, 'rev-parse HEAD').trim();

@@ -29,7 +29,8 @@
 // A library says in its library.json which contract it follows; one that needs a newer Buddy is refused, saying so.
 //   --host        where the project's repository will live: github (the project keeps the base application's GitHub
 //                 Actions pipeline), azure (its Azure Pipelines one) or none (no pipeline). Required when the base
-//                 application brings pipelines; not needed for a folder that already holds a project or with --no-template
+//                 application brings pipelines for both hosts; with one only, that one is kept without it (none leaves it
+//                 out); not needed for a folder that already holds a project or with --no-template
 //   --no-template only the standards, not the base application
 //   --standards   a plain folder of standards instead of a library (no base application)
 //   --no-library  no standards and no base application
@@ -47,7 +48,7 @@
 import { fileURLToPath } from 'node:url';
 import { missingPanelReport } from '../src/tools.mjs';
 import { usageOf } from '../src/proc.mjs';
-import { initProject, initReport, initPermissions, firstChecks, listProfiles, profilesReport, questionsReport, stepsReport, normativeReport, promptsReport, prerequisitesReport } from '../src/init.mjs';
+import { initProject, initReport, initPermissions, firstChecks, listProfiles, profilesReport, hostsReport, questionsReport, stepsReport, normativeReport, promptsReport, prerequisitesReport } from '../src/init.mjs';
 
 const USAGE = usageOf(fileURLToPath(import.meta.url), { short: true });
 
@@ -77,7 +78,7 @@ try {
   if (o.questions) {
     if (!o.profile || ['standards', 'repo', 'noProfile', 'host', 'answers', 'noTemplate', 'noLibrary'].some(k => o[k])) { console.error(`error: --questions needs --profile and goes only with --library and --version; it creates nothing\n${USAGE}`); process.exit(2); }
     const got = listProfiles(o);
-    console.log([...questionsReport(got.questions, `Questions of the profile ${o.profile}`), '', ...prerequisitesReport(got.prerequisites, o.profile), '', ...stepsReport(got.steps, `Steps of the profile ${o.profile}, run after the requirements are read`), '', ...normativeReport(got.normative), '', ...promptsReport(got.prompts, `Saved prompts of the profile ${o.profile}, copied to .agents/skills/ (with a wrapper in .claude/skills/ for Claude Code)`)].join('\n'));
+    console.log([...questionsReport(got.questions, `Questions of the profile ${o.profile}`), '', ...hostsReport(got.hosts), ...prerequisitesReport(got.prerequisites, o.profile), '', ...stepsReport(got.steps, `Steps of the profile ${o.profile}, run after the requirements are read`), '', ...normativeReport(got.normative), '', ...promptsReport(got.prompts, `Saved prompts of the profile ${o.profile}, copied to .agents/skills/ (with a wrapper in .claude/skills/ for Claude Code)`)].join('\n'));
     process.exit(0);
   }
   const res = initProject(o);

@@ -46,10 +46,15 @@ test('behaviour changed without a test, a failing check, a deleted test or somet
   const s5 = G(d, 'rev-parse', 'HEAD').trim(); commit(d, 'docs: change what was specified', { 'docs/context.md': 'new purpose\n' });
   assert.match(settle({ repo: d, since: s5, validate: ok }).record.deviations.join(), /something specified was changed: docs\/context\.md/);
 });
-test('a feature, or a big one, has grown past a quick fix and should become a change', () => {
+// small-behaviour-as-quick-fix (D-2026-12-17-5b94): a small new behaviour is a quick fix; only the size says it grew.
+test('a small new behaviour with its test is a quick fix, without its test it needs a look, and a big one has grown past it', () => {
   const d = repo(); const since = G(d, 'rev-parse', 'HEAD').trim();
   commit(d, 'feat: a new screen', { 'src/screen.js': 'export const s = 1;\n', 'src/screen.test.js': "import assert from 'node:assert';\nassert.ok(true);\n" });
-  const r = settle({ repo: d, since, validate: ok }); assert.equal(r.record.kind, 'grew'); assert.equal(r.record.needs_owner, true); assert.match(r.text, /should become a change/);
+  const r = settle({ repo: d, since, validate: ok }); assert.equal(r.record.kind, 'small-correction', r.text); assert.equal(r.record.needs_owner, false); assert.deepEqual(r.record.deviations, []); assert.match(r.text, /Nothing deviated/);
+  const s1 = G(d, 'rev-parse', 'HEAD').trim(); commit(d, 'feat: a tappable phone number', { 'src/phone.js': 'export const tel = 1;\n' });
+  const bare = settle({ repo: d, since: s1, validate: ok }).record; assert.equal(bare.kind, 'small-correction'); assert.match(bare.deviations.join(), /behaviour changed without a test: src\/phone\.js/);
+  const s3 = G(d, 'rev-parse', 'HEAD').trim(); commit(d, 'feat: a large screen', { 'src/large.js': 'line\n'.repeat(250), 'src/large.test.js': "import assert from 'node:assert';\nassert.ok(true);\n" });
+  const big = settle({ repo: d, since: s3, validate: ok }); assert.equal(big.record.kind, 'grew'); assert.equal(big.record.needs_owner, true); assert.match(big.text, /should become a change/);
   const s2 = G(d, 'rev-parse', 'HEAD').trim(); commit(d, 'refactor: many lines', { 'src/big.js': 'line\n'.repeat(250) });
   assert.equal(settle({ repo: d, since: s2, validate: ok }).record.kind, 'grew');
 });
@@ -58,7 +63,7 @@ test('the digest lists what was settled since the owner last looked, and which o
   commit(d, 'docs: reword', { 'README.md': 'z\n' }); settle({ repo: d, since, validate: ok });
   const s2 = G(d, 'rev-parse', 'HEAD').trim(); commit(d, 'fix: no test', { 'src/a.js': 'export const a = 9;\n' }); settle({ repo: d, since: s2, validate: ok });
   const dg = digest(d, '2099-01-01T00:00:00Z', { since: '2000-01-01T00:00:00Z' }); assert.equal(dg.settled.length, 2); assert.equal(dg.settled.filter(x => x.needs_owner).length, 1);
-  const text = digestText(dg); assert.match(text, /Quick fixes settled \(2, 1 need your look\)/); assert.match(text, /nothing deviated/); assert.match(text, /behaviour changed without a test/);
+  const text = digestText(dg); assert.match(text, /Quick fixes settled \(2, 1 need your look\)/); assert.match(text, /nothing deviated, the checks pass/); assert.match(text, /behaviour changed without a test/); assert.match(text, /docs: reword/);
   assert.equal(digest(d, '2099-01-01T00:00:00Z', { since: '2098-01-01T00:00:00Z' }).settled.length, 0, 'earlier settles are not news');
   assert.equal(settledRecords(d).length, 2);
 });
@@ -90,9 +95,10 @@ test('each warning, and what made it grow, names the commit it comes from', () =
   const dev = r.record.deviations.join('\n');
   assert.ok(dev.includes(`something specified was changed: docs/context.md (from ${spec.slice(0, 7)} "docs: change the context")`), dev);
   assert.ok(dev.includes(`behaviour changed without a test: src/a.js, src/screen.js (from ${code.slice(0, 7)} "fix: wrong value", ${feat.slice(0, 7)} "feat: a new screen")`), dev);
-  assert.deepEqual(r.record.grew_from, [feat.slice(0, 7)]); assert.ok(r.text.includes(`grew past a quick fix: it adds a feature or is large (from ${feat.slice(0, 7)} "feat: a new screen")`), r.text);
+  assert.equal(r.record.kind, 'small-correction', r.text);
   const s2 = G(d, 'rev-parse', 'HEAD').trim(); const big = commit(d, 'refactor: many lines', { 'src/big.js': 'line\n'.repeat(250) }); const small = commit(d, 'style: one line', { 'src/a.js': 'export const a = 3;\n' });
   const g = settle({ repo: d, since: s2, validate: ok }); assert.deepEqual(g.record.grew_from, [big.slice(0, 7), small.slice(0, 7)], 'the largest first');
+  assert.ok(g.text.includes(`grew past a quick fix: it is large (from ${big.slice(0, 7)} "refactor: many lines"`), g.text);
 });
 
 // settle-only-on-green (R157): red checks settle nothing, and the size of a quick fix counts product code only.

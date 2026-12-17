@@ -4,6 +4,8 @@ Read this after the owner's demonstration, or whenever the owner asks to prepare
 
 Run this stage after the owner's demonstration (step 6), or whenever the owner asks to prepare a handoff to the test environment before a milestone closes. The goal is that before anyone tests the milestone, the owner has tried it and there are no open security problems; Buddy shows what holds and what is missing, and **never deploys or stops the passage to the test environment**.
 
+When the project has no remote (`git remote` lists none), ask for it first, as **The remote** in your instructions says.
+
 1. **QA audit (`qa-audit` skill).** By default, scope the audit to the milestone's delivered or accepted changes that cover screens or carry costly decisions (read from `buddy board`, each change's `change.md`, and its checkpoint evidence). Show the list of changes in scope to the owner and offer to audit the whole milestone instead if they ask for it. Load the `qa-audit` skill in its milestone (before passing to test) mode and run it one change at a time, never in parallel.
 2. **Security check.** Check every part below and name plainly any part the project lacks:
    - **Project's security scan:** run the project's configured security and personal-data scans if present (such as `npm run scan`, Semgrep, or the security scripts in `package.json` or `CLAUDE.md`). If the project has none, state clearly that no project security scan is configured.

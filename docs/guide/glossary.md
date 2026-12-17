@@ -58,7 +58,7 @@ The words Buddy uses, in alphabetical order.
 
 **Slice.** A piece of a large change, built and checked on its own, with its own review rounds. You still accept the change once.
 
-**Theme.** A file with a look (colours in light and dark and, in some, its own letter, corners, shadows and way of marking what is selected) in `docs/design/themes/`, from the library or made from your own visual proposal. You choose one during discovery; the wireframes, the prototype and the app use it.
+**Theme.** A file with a look (colours in light and dark and, in some, its own letter, corners, shadows and way of marking what is selected) in `docs/design/themes/`, from the library or made from your own visual proposal. You choose one during discovery, or, when your project skipped it, before the first screen is built; the wireframes, the prototype and the app use it.
 
 **Step.** A checklist a profile brings (a security checklist, say), copied to `docs/steps/`. Buddy drafts its record from your requirements; you confirm each line and approve the whole. Until then no change can be built. (A change also has numbered steps that Dev ticks as he builds.)
 

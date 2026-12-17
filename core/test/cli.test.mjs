@@ -36,14 +36,14 @@ test('buddy help <command> prints the full usage of every command in the list, w
 // Buddy's own references are read through the program, so a session never has to open a file outside the project (a sandbox or a prompt may refuse it).
 test('buddy help <topic> prints each of Buddy\'s reference files, and buddy.md names each topic, never the file', () => {
   const md = fs.readFileSync(fileURLToPath(new URL('../agents/buddy.md', import.meta.url)), 'utf8');
-  const topics = { setup: 'setup-and-permissions', standards: 'standards-and-departures', 'step-records': 'step-records', 'dev-in-another-tool': 'dev-in-another-tool', 'checkpoint-results': 'checkpoint-results', quality: 'quality' };
+  const topics = { setup: 'setup-and-permissions', standards: 'standards-and-departures', 'step-records': 'step-records', 'dev-in-another-tool': 'dev-in-another-tool', 'checkpoint-results': 'checkpoint-results', quality: 'quality', theme: 'theme', 'milestone-start': 'milestone-start', 'goal-finding': 'goal-finding' };
   for (const [t, f] of Object.entries(topics)) {
     const h = run(['help', t]); assert.equal(h.status, 0, t);
     assert.equal(h.stdout, fs.readFileSync(fileURLToPath(new URL(`../agents/references/${f}.md`, import.meta.url)), 'utf8'), t);
   }
   const files = fs.readdirSync(fileURLToPath(new URL('../agents/references/', import.meta.url))).map(f => f.replace(/\.md$/, ''));
   assert.deepEqual(files.sort(), Object.values(topics).sort(), 'every reference file has a topic');
-  for (const t of ['setup', 'standards', 'step-records', 'dev-in-another-tool', 'checkpoint-results']) assert.ok(md.includes(`\`buddy help ${t}\``), t);
+  for (const t of ['setup', 'standards', 'step-records', 'dev-in-another-tool', 'checkpoint-results', 'milestone-start', 'goal-finding']) assert.ok(md.includes(`\`buddy help ${t}\``), t);
   assert.doesNotMatch(md, /agents\/references/);
 });
 const EXAMPLES = fileURLToPath(new URL('../../docs/design/examples', import.meta.url));

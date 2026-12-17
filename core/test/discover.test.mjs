@@ -232,3 +232,14 @@ test('show-and-measure-themes AC6: LIBRARY-GUIDE states non-colour traits go in 
   for (const s of ['traits that are not colours', 'design.md', 'one row per theme', 'embed its fonts', 'when their licence allows it', 'never fetches them',
     'sample HTML page under `themes/`', 'buddy verify theme --sample', 'buddy verify theme themes/<name>.css']) assert.ok(t.includes(s), s);
 });
+
+// offer-themes-on-every-path: a project that skips discovery is asked for the theme too, before its first screen, and Dev's first screens wear it.
+test('offer-themes-on-every-path AC1-AC3: the theme is asked before the first screen on any path, recorded and applied; no question with a prototype, an earlier choice or no themes', () => {
+  const step2 = read('agents', 'buddy.md').split('\n').filter(l => /Before the first screen is built/.test(l)).join('\n');
+  for (const s of ['docs/design/themes/', 'whatever path', 'no prototype', '`buddy help theme`']) assert.ok(step2.includes(s), s);
+  const theme = read('agents', 'references', 'theme.md');
+  for (const s of ['Ask nothing when', 'docs/inputs/prototype/', 'already chose', 'no `docs/design/themes/`', 'screens already exist', 'buddy verify theme --sample --out .buddy/theme-sample.html',
+    'which one', 'your call', 'the one you propose', 'buddy context add --section "Constraints"']) assert.ok(theme.includes(s), s);
+  const dev = read('agents', 'dev.md');
+  for (const s of ['docs/context.md', 'docs/design/themes/<name>.css', 'theme file', 'whole']) assert.ok(dev.includes(s), s);
+});

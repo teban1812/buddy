@@ -35,7 +35,7 @@ Whether you are starting from an empty folder or bringing Buddy into an existing
 
 - **Stop agents from overbuilding or cheating:** programs verify tests, scan diffs for deleted or weakened checks, and hand each slice to a read-only independent reviewer.
 - **Join existing repositories safely:** Buddy explores your stack, tests and CI first, leaves existing code untouched, and applies new `must` rules only to new code (untouched legacy code is treated as aspirational).
-- **Low ceremony for low risk:** typos, dependency bumps and quick tweaks stay in **vibe mode** (`buddy settle` checks them afterwards) instead of dragging in a full change.
+- **Low ceremony for low risk:** typos, dependency bumps, quick tweaks and small new behaviour with nothing risky stay in **vibe mode** (`buddy settle` checks them afterwards) instead of dragging in a full change.
 - **Fast start in Claude Code or Antigravity:** install once, talk in plain language, switch tools mid-project without losing anything.
 
 Start here: [Overview](docs/guide/overview.md) · [Getting started](docs/guide/getting-started.md) · [Working alone](docs/guide/working-alone.md).

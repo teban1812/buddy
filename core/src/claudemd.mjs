@@ -11,7 +11,7 @@ This project is built with Buddy, the Product Owner's companion. Read in this or
 3. \`docs/inputs/\`: what the owner handed over (a PRD, a prototype). Read it, never change it.
 4. \`docs/buddy/\`: the changes, the milestones and the evidence of each check. Change them only with Buddy's commands, never by hand.
 
-Commits: Conventional Commits (\`feat\`, \`fix\`, \`chore\`, ...). Name the files you commit; never \`git add -A\` or a whole folder. A \`feat\` names its change in a \`Slice: <name>\` trailer and a \`fix\` says why in a \`Buddy-Fix: <reason>\` trailer.
+Commits: Conventional Commits (\`feat\`, \`fix\`, \`chore\`, ...). Name the files you commit; never \`git add -A\` or a whole folder. A \`feat\` of a change names it in a \`Slice: <name>\` trailer and a \`fix\` says why in a \`Buddy-Fix: <reason>\` trailer.
 ${END}
 `;
 

@@ -2,6 +2,14 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.8.3 (2026-12-20)
+
+A security scan that has gone stale is now visible.
+
+**Working with Buddy**
+- The board and the digest say when the last security scan ran and, when it is older than its validity period (7 days, or the number you write on a line of the context that mentions the security scan), that it should be run again. A project that never ran one says so once.
+- A library may bring a weekly pipeline for its projects (`azure-pipelines-weekly.yml` beside `azure-pipelines.yml`): it belongs to the Azure host, so a project born for GitHub or without a host no longer keeps it.
+
 ## 0.8.2 (2026-12-19)
 
 The checkpoint no longer delivers work it did not see, and a passing run no longer expires on its own.

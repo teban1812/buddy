@@ -51,7 +51,7 @@ const FETCH_TIMEOUT_MS = 5 * 60 * 1000;
 // has a file under .github/workflows/ or an azure-pipelines.yml at its root.
 export const HOSTS = {
   github: { name: 'GitHub Actions', owns: rel => rel.startsWith('.github/'), pipeline: rel => rel.startsWith('.github/workflows/') },
-  azure: { name: 'Azure Pipelines', owns: rel => rel === 'azure-pipelines.yml', pipeline: rel => rel === 'azure-pipelines.yml' },
+  azure: { name: 'Azure Pipelines', owns: rel => rel === 'azure-pipelines.yml' || rel === 'azure-pipelines-weekly.yml', pipeline: rel => rel === 'azure-pipelines.yml' },
 };
 export const HOST_CHOICES = [...Object.keys(HOSTS), 'none'];
 export const HOST_MISSING = "the base application brings pipelines for more than one host that run the project's checks on every push, and it needs to know where the repository will live: "

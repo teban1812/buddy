@@ -253,6 +253,13 @@ export function untriedLimit(repo) {
   for (const l of text.split('\n')) { const m = /(to be tried|por probar|sin probar)/i.test(l) && /\b(\d+)\b/.exec(l); if (m && Number(m[1]) > 0) return Number(m[1]); }
   return 5;
 }
+// How many days a security scan stays valid (warn-when-the-last-security-scan-has-run): 7, or the number on the line of the business context that speaks of the
+// security scan (`buddy context add --section Constraints --text "A security scan is valid for 14 days"`).
+export function scanDays(repo) {
+  let text = ''; try { text = fs.readFileSync(path.join(repo, 'docs', 'context.md'), 'utf8'); } catch { return 7; }
+  for (const l of text.split('\n')) { const m = /(security scan|escaneo de seguridad)/i.test(l) && /\b(\d+)\b/.exec(l); if (m && Number(m[1]) > 0) return Number(m[1]); }
+  return 7;
+}
 export function docLanguage(repo) {
   let text = ''; try { text = fs.readFileSync(path.join(repo, 'docs', 'context.md'), 'utf8'); } catch { return 'en'; }
   for (const l of text.split('\n')) { if (!/documentaci[oó]n|documentation/i.test(l)) continue;

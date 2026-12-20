@@ -52,9 +52,9 @@ test('a folder that already holds a project gets the standards but no template, 
 test('init --host keeps only that host\'s pipeline of the template, says so in plain words and records it', () => {
   const { lib } = fakeLibrary({ scripts: null });
   const cases = {
-    github: { has: ['.github/workflows/validate.yml'], not: ['azure-pipelines.yml'], says: 'The project runs its checks on every push in GitHub Actions (.github/workflows/validate.yml).' },
-    azure: { has: ['azure-pipelines.yml'], not: ['.github'], says: 'The project runs its checks on every push in Azure Pipelines (azure-pipelines.yml).' },
-    none: { has: [], not: ['.github', 'azure-pipelines.yml'], says: 'No pipeline: the project was born without one.' },
+    github: { has: ['.github/workflows/validate.yml'], not: ['azure-pipelines.yml', 'azure-pipelines-weekly.yml'], says: 'The project runs its checks on every push in GitHub Actions (.github/workflows/validate.yml).' },
+    azure: { has: ['azure-pipelines.yml', 'azure-pipelines-weekly.yml'], not: ['.github'], says: 'The project runs its checks on every push in Azure Pipelines (azure-pipelines.yml).' },
+    none: { has: [], not: ['.github', 'azure-pipelines.yml', 'azure-pipelines-weekly.yml'], says: 'No pipeline: the project was born without one.' },
   };
   for (const [host, c] of Object.entries(cases)) {
     const d = project(`shop-${host}`); const r = run(['init', '--library', lib, '--profile', 'x', '--host', host], d); assert.equal(r.status, 0, r.stderr);

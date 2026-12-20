@@ -3,7 +3,7 @@
 // The board and what is waiting for the owner, computed from the records only. `now` is a parameter so the same files give the same bytes.
 // example: buddy board --json
 import fs from 'node:fs';
-import { loadBoard, boardText, boardHtml, panelLanguage } from '../src/board.mjs';
+import { loadBoard, boardText, boardHtml, panelLanguage, sayScanOnce } from '../src/board.mjs';
 import { boardMeasures, libraryNewsText, buddyNewsText } from '../src/digest.mjs';
 import { refreshIndex } from '../src/index.mjs';
 import { bringTools, bringReport } from '../src/toolfiles.mjs';
@@ -17,5 +17,6 @@ if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(now)) { console.error('--now 
 const repo = o.repo || process.cwd(); const { index } = refreshIndex(repo);   // the index of the records, rebuilt from what changed and left up to date (R138, R148)
 const b = loadBoard(repo, now, { index, panelLang: panelLanguage() });
 if (!o.out) { b.buddy = buddyNews(repo, buddyVersion(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url))), now); b.library = libraryNews(repo, now); }   // a newer version of the project's library, asked at most once a day (update-from-library)
+if (!o.out && !o.json) sayScanOnce(repo, b);   // a project that never ran a security scan is told once
 if (o.out) { fs.writeFileSync(o.out, boardHtml(b, boardMeasures(repo, b, index))); console.log(`wrote ${o.out}`); } else if (o.json) console.log(JSON.stringify(b, null, 1));
 else console.log(boardText(b).trimEnd() + buddyNewsText(b.buddy) + libraryNewsText(b.library) + bringReport(bringTools(repo)) + missingPanelReport());   // picking the project up: a tool found here whose files are missing gets them (never over what exists)

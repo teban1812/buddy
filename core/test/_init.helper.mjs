@@ -25,7 +25,7 @@ export const EMPTY_TEMPLATE = {
   'templates/empty/package.json': JSON.stringify({ name: 'buddy-app', private: true, scripts: { validate: 'node -e "console.log(\'nothing is checked yet\')"' } }, null, 2) + '\n',
 };
 // The pipelines of templates/x, one per host (unless pipelines: false, or a part of one host's path to bring only that one); the empty template brings none.
-export const PIPELINES = { 'templates/x/.github/workflows/validate.yml': 'name: buddy-app\non: push\n', 'templates/x/azure-pipelines.yml': "trigger: ['*']\n# buddy-app\n" };
+export const PIPELINES = { 'templates/x/.github/workflows/validate.yml': 'name: buddy-app\non: push\n', 'templates/x/azure-pipelines.yml': "trigger: ['*']\n# buddy-app\n", 'templates/x/azure-pipelines-weekly.yml': "trigger: none\n# buddy-app weekly\n" };
 export function fakeLibrary({ scripts = { validate: 'node check.mjs' }, general = true, pipelines = true } = {}) {
   const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'lib-')); g(lib, 'init -q');
   if (general) put(lib, { 'standards/general/team.md': '---\nlifecycle: evergreen\n---\n# team\n' });

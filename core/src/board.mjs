@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildIndex, refreshIndex } from './index.mjs';
-import { BUDDY_LOCAL } from './gitdir.mjs';
-import { readContext, docLanguage, untriedLimit, riskState, stepRecords, stepWaitingText } from './context.mjs';
+import { BUDDY_LOCAL, buddyDir, ensureBuddyDir } from './gitdir.mjs';
+import { readContext, docLanguage, untriedLimit, scanDays, riskState, stepRecords, stepWaitingText } from './context.mjs';
 import { branchState } from './proc.mjs';
 import { workers as workersOf } from './workers.mjs';
 import { latestEvidence, pieceExceptions, openNotes, ESCALATED, TIMED_OUT, checkTimes, checkTimesText, TIME_WORDS } from './evidence.mjs';
@@ -166,7 +166,7 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   // discovery ends once a milestone is planned (its brief confirmed): its stage is no longer shown (fix-what-the-trial-found, AC4)
   const discovery = current.length || x.milestones.length ? null : discoveryStage(repo);
   // The departures from must rules the owner decided with an ADR (R312), listed for the Standards Owner; they never wait for anyone.
-  return { now, panelLang, docLang: docLanguage(repo), project: path.basename(path.resolve(repo)), current, discovery, next, milestones, backlog_stages: stageCounts(rows, rows.filter(r => !r.milestone && !r.change)), backlog_rework: reworkOf(rows.filter(r => !r.milestone && !r.change), null), untried: { count: rows.filter(r => !r.change && r.status === 'delivered').length, limit: untriedLimit(repo) }, archived, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions, departures: departures(repo, x.decision_records) };
+  return { now, panelLang, docLang: docLanguage(repo), project: path.basename(path.resolve(repo)), current, discovery, next, milestones, backlog_stages: stageCounts(rows, rows.filter(r => !r.milestone && !r.change)), backlog_rework: reworkOf(rows.filter(r => !r.milestone && !r.change), null), scan: scanState(repo, x.evidence, now), untried: { count: rows.filter(r => !r.change && r.status === 'delivered').length, limit: untriedLimit(repo) }, archived, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions, departures: departures(repo, x.decision_records) };
 }
 
 // Several acceptances of one milestone are one line (R164): how many wait, since when, and the one way to see and answer them (the review of the
@@ -212,11 +212,23 @@ export const titleText = r => (r.priority ? `[${r.priority[0].toUpperCase()}${r.
 export const waitsText = r => [r.waits_for?.length ? `waits for: ${r.waits_for.map(o => `${o.title} [${o.id}]`).join(', ')}` : null,
   ...(r.abandoned_deps || []).map(o => `its dependency ${o.title} [${o.id}] was abandoned`)].filter(Boolean).join(' · ') || null;
 
+// The last security scan is the latest check of any change (its evidence says `scan`); { last, days: whole days since, limit, never }. A project without one says so
+// once: the board and digest commands set `never` when they print (sayScanOnce) and leave .buddy/no-scan-said.
+const SAID = repo => path.join(buddyDir(repo), 'no-scan-said');
+export function scanState(repo, evidence, now) {
+  const last = evidence.filter(e => e.checks?.scan && e.when).map(e => e.when).sort().pop() ?? null;
+  return { last, days: last ? Math.floor((Date.parse(now) - Date.parse(last)) / 864e5) : null, limit: scanDays(repo), never: false };
+}
+export function sayScanOnce(repo, b) {   // called by the commands that print: marks `never` for this print only, and remembers it was said
+  if (b.scan && !b.scan.last && !fs.existsSync(SAID(repo))) { b.scan.never = true; ensureBuddyDir(repo); fs.writeFileSync(SAID(repo), 'said\n'); }
+}
+export const scanText = s => (!s ? null : s.never ? 'No security scan has run in this project yet: run one (this is said once)' : s.last && s.days > s.limit ? `The last security scan is ${s.days} days old (it is valid for ${s.limit}): run it again` : null);
 export function boardText(b) {
   const cur = b.current || [];
   const out = [`BOARD  ${b.now.slice(0, 16).replace('T', ' ')} UTC`, '', ...(cur.length > 1 ? [`Now (${cur.length})`, ...cur.map(c => `  - ${currentText(c)}`)] : [nowLine(b)]), nextLine(b), '', (b.view ?? b.waiting).length ? `Waiting for you (${(b.view ?? b.waiting).length})` : 'Nothing is waiting for you.'];
   for (const w of b.view ?? b.waiting) { out.push(`  - ${waitLine(w, b.now)}`); for (const u of w.under || []) out.push(`      - ${waitLine(u, b.now)}`); }
   if (b.untried?.count) out.push('', untriedText(b.untried));
+  if (scanText(b.scan)) out.push('', scanText(b.scan));
   if (b.requests) out.push('', requestTotalsText(b.requests));
   if (b.decisions) out.push('', decisionsLine(b.decisions));
   if (b.departures?.length) out.push('', departuresHead(b.departures), ...b.departures.map(x => `  - ${departureText(x)}`));

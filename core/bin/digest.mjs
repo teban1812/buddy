@@ -4,6 +4,7 @@
 // "how are things going?". It reads only; with --mark it then records `now` as the last look (.buddy/last-looked). Without --since it starts from that mark.
 // example: buddy digest --mark
 import { digest, digestText, writeMark } from '../src/digest.mjs';
+import { sayScanOnce } from '../src/board.mjs';
 import { refreshIndex } from '../src/index.mjs';
 import { libraryNews, buddyNews } from '../src/libupdate.mjs';
 import { buddyVersion } from '../src/feedback.mjs';
@@ -16,6 +17,7 @@ try {
   const d = digest(repo, now, { index, since: o.since, staleMinutes: o['stale-minutes'] ? Number(o['stale-minutes']) : undefined });
   d.library = libraryNews(repo, now);   // a newer version of the project's library, asked at most once a day (update-from-library)
   d.buddy = buddyNews(repo, buddyVersion(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url))), now);   // behind the latest published release, asked at most once a day
+  if (!o.json) sayScanOnce(repo, d);
   console.log(o.json ? JSON.stringify(d, null, 1) : digestText(d).trimEnd());
   if (o.mark) writeMark(repo, now);
 } catch (e) { console.error(`refused: ${e.message}`); process.exit(1); }

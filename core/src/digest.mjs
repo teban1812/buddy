@@ -4,7 +4,7 @@
 // Without an activity log (Q76) it reports the present state of what changed (by the slice's `updated`), not each transition.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadBoard, ago, pulseText, nowLine, nextLine, effState, stagesText, reworkText, untriedText } from './board.mjs';
+import { loadBoard, ago, pulseText, nowLine, nextLine, effState, stagesText, reworkText, untriedText, scanText } from './board.mjs';
 import { workers } from './workers.mjs';
 import { buildIndex } from './index.mjs';
 import { requestTotalsText, readRequests, mapChanges, mapChangesText, REQUESTS } from './requests.mjs';
@@ -108,7 +108,7 @@ export function digest(repo, now, { since, staleMinutes, index } = {}) {
     ...b.slices.filter(r => !r.change && after(r.updated) && r.check_times?.measured).map(r => ({ id: r.id, title: r.title, times: r.check_times }))];
   // where each milestone not accepted stands, and the changes of no milestone, in the board's own four counts (show-three-stages-from-records, AC3)
   const stages = [...b.milestones.filter(m => m.status !== 'accepted' && m.stages.total).map(m => ({ id: m.id, title: m.title, stages: m.stages, rework: m.rework })), ...(b.backlog_stages.total ? [{ id: null, stages: b.backlog_stages, rework: b.backlog_rework }] : [])];   // with each one's rework (show-rework-as-cost)
-  return { now, since: from ?? null, first: !from, current: b.current, next: b.next, waiting: b.waiting, view: b.view, untried: b.untried, stages, requests: b.requests ?? null, requests_changed, changed, checkpoints, check_times, workers_finished: finished, stalled, settled, minutes, work_mix, routes, departures: b.departures };
+  return { now, since: from ?? null, first: !from, current: b.current, next: b.next, waiting: b.waiting, view: b.view, untried: b.untried, scan: b.scan, stages, requests: b.requests ?? null, requests_changed, changed, checkpoints, check_times, workers_finished: finished, stalled, settled, minutes, work_mix, routes, departures: b.departures };
 }
 
 // A newer version of the project's library (update-from-library, src/libupdate.mjs): what changed in what the project follows, in plain words.
@@ -130,6 +130,7 @@ export function digestText(d) {
   const o = [`DIGEST  ${t16(d.now)} UTC · ${d.first ? 'first look: everything is new' : `since ${t16(d.since)} UTC`}`, '', nowLine(d), nextLine(d), ''];
   const view = d.view ?? d.waiting;
   o.push(view.length ? `Waiting for you (${view.length})` : 'Nothing is waiting for you.', ...view.flatMap(w => [`  - ${w.text}`, ...(w.under || []).map(u => `      - ${u.text}`)]), ...(d.untried?.count ? [untriedText(d.untried)] : []));
+  if (scanText(d.scan)) o.push('', scanText(d.scan));
   if (d.requests) o.push('', requestTotalsText(d.requests));
   if (d.requests_changed) o.push(...(d.requests ? [] : ['']), mapChangesText(d.requests_changed));
   if (d.departures?.length) o.push('', departuresHead(d.departures), ...d.departures.map(x => `  - ${departureText(x)}`));   // every one, not only since the last look (R312)

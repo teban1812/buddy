@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tryCopy, tryCopyText } from '../src/proc.mjs';
+import { tryCopy, tryCopyText, freePort, portBusy } from '../src/proc.mjs';
 import { startSlice, startMilestone } from '../src/slicestore.mjs';
 import { loadBoard, boardText, boardHtml, untriedText, UNTRIED_WORDS } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
@@ -18,6 +18,9 @@ const CORE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const G = (d, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: d, encoding: 'utf8', stdio: 'pipe' });
 const goal = { criteria: ['Works'], excludes: ['Nothing beyond the criteria above'] };
 const NOW = '2026-12-09T10:00:00Z';
+
+const logOf = f => fs.readFileSync(f, 'utf8').replace(/^TRY COPY: .*\n/m, '');   // the address line the copy writes first is tested apart
+const PORTS = (...free) => ({ free: () => free.shift() ?? 4999, busy: n => n === 3000 });
 
 function app(pkg) {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'try-')); const d = path.join(top, 'shop'); fs.mkdirSync(d); G(d, 'init', '-q', '-b', 'main');
@@ -60,13 +63,13 @@ test('AC1: the run started last time is stopped only when the saved process is s
   const { d } = app({ name: 'shop', scripts: { start: 'node server.js' } }); const t = tryCopy(d, { launch: () => 1 }); const pidFile = path.join(t.dir, '.buddy', 'try.pid');
   fs.writeFileSync(pidFile, String(process.pid));   // a number that now belongs to another process: this test's own
   tryCopy(d, { launch: () => 1 }); assert.ok(process.kill(process.pid, 0), 'still running');
-  assert.equal(fs.readFileSync(t.log, 'utf8'), `the process ${process.pid} saved last time is no longer the test copy, so it was not stopped\n`);
+  assert.equal(logOf(t.log), `the process ${process.pid} saved last time is no longer the test copy, so it was not stopped\n`);
   fs.writeFileSync(pidFile, String(process.pid)); tryCopy(d, { launch: () => 1, commandOf: () => null });
   assert.match(fs.readFileSync(t.log, 'utf8'), /could not be checked, so it was not stopped/);
   if (process.platform !== 'win32') {   // the copy's own run, started in its folder, is stopped
     const own = spawn('sh', ['-c', `cd "${t.dir}" && sleep 30; exit $?`], { detached: true, stdio: 'ignore' }); fs.writeFileSync(pidFile, String(own.pid));
     const stat = () => spawnSync('ps', ['-o', 'stat=', '-p', String(own.pid)], { encoding: 'utf8' }).stdout.trim(); assert.match(stat(), /^[^Z]/, 'running before');
-    tryCopy(d, { launch: () => 1 }); assert.equal(fs.readFileSync(t.log, 'utf8'), ''); spawnSync('sleep', ['0.3']); assert.match(stat(), /^(Z.*)?$/, 'stopped');
+    tryCopy(d, { launch: () => 1 }); assert.equal(logOf(t.log), ''); spawnSync('sleep', ['0.3']); assert.match(stat(), /^(Z.*)?$/, 'stopped');
   }
   G(d, 'worktree', 'remove', '--force', t.dir);
 });
@@ -121,4 +124,27 @@ test('AC1-AC3 and X1: Buddy\'s instructions load the skill that guides the owner
   const s = fs.readFileSync(path.join(CORE, 'skills', 'try-while-building', 'SKILL.md'), 'utf8');
   assert.match(s, /^---\nname: try-while-building\ndescription: /);
   for (const t of [/criterion by criterion/, /test copy/, /go on with everything/, /never what the owner asks for/, /small groups/, /accepts it or sends it back/, /no sample data/]) assert.match(s, t);
+});
+
+test('AC3: the copy asks for free ports (PORT and the start script\'s own *_PORT), its log says the address, and development\'s ports are not taken', () => {
+  const { d } = app({ name: 'shop', scripts: { start: 'node server.js --api $API_PORT' } }); const seen = [];
+  const t = tryCopy(d, { launch: (c, cwd, log, env) => { seen.push(env); return 1; }, ports: PORTS(41001, 41002) });
+  assert.deepEqual(seen, [{ PORT: '41001', API_PORT: '41002' }]); assert.equal(t.opens, 'http://localhost:41001');
+  assert.match(fs.readFileSync(t.log, 'utf8'), /^TRY COPY: open http:\/\/localhost:41001; it asks for PORT=41001, API_PORT=41002\n/);
+  G(d, 'worktree', 'remove', '--force', t.dir);
+});
+test('AC3, A2: a port the start command keeps for itself that is busy stops the copy, and the log says which', () => {
+  const { d } = app({ name: 'shop', scripts: { start: 'vite --port 3000' } });
+  const t = tryCopy(d, { launch: () => assert.fail('not started while the port is busy'), ports: PORTS(41003) });
+  assert.equal(t.started, false); assert.deepEqual(t.busy, ['3000']); assert.match(tryCopyText(t), /not started, port 3000 is busy/);
+  assert.match(fs.readFileSync(t.log, 'utf8'), /its start command keeps port 3000[\s\S]*not started: port 3000 kept by the start command is busy/);
+  const free = tryCopy(d, { launch: () => 9, ports: { free: () => 41004, busy: () => false } }); assert.equal(free.started, true); assert.equal(free.opens, 'http://localhost:3000');
+  G(d, 'worktree', 'remove', '--force', t.dir);
+});
+test('AC3: the real probes give a port nobody uses and see a busy one, on one loopback address or on both', async () => {
+  const { createServer } = await import('node:net'); const n = freePort(); assert.ok(n > 0 && !portBusy(n));
+  for (const host of ['127.0.0.1', undefined]) {   // 127.0.0.1 only, then dual-stack (answers on 127.0.0.1 and ::1 both)
+    const srv = createServer().listen(n, host); await new Promise(r => srv.on('listening', r));
+    assert.equal(portBusy(n), true, `busy with a server on ${host ?? 'both addresses'}`); await new Promise(r => srv.close(r));
+  }
 });

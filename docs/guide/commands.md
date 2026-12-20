@@ -57,7 +57,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy resume` | Where a slice stands, to pick up after a cut. |
 | `buddy step` | Plan a change's steps, tick one as done (Dev), or drop one a decision voided, with its reason (`step drop`). |
 | `buddy checkpoint` | Check a slice: tests, scan, independent review. |
-| `buddy suite` | Run the project's whole test suite once; closing a milestone rests on it for two days (`--deep` runs the deep checks, when the project has them). |
+| `buddy suite` | Run the project's whole test suite once; closing a milestone rests on it while the code and the tools stay the same (`--deep` runs the deep checks, when the project has them). |
 
 ## Accepting
 
@@ -72,8 +72,8 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 
 | Command | What it is for |
 | :-- | :-- |
-| `buddy board` | Every milestone and change by state, and what waits for you; `--out .buddy/board.html` writes the page that refreshes itself. |
-| `buddy digest` | What changed since you last looked. |
+| `buddy board` | Every milestone and change by state, and what waits for you; `--out .buddy/board.html` writes the page that refreshes itself. It also says in one line when your Buddy is behind the latest published one. |
+| `buddy digest` | What changed since you last looked (and, in one line, when your Buddy is behind the latest published one). |
 | `buddy status` | The changes in order, with their steps done. |
 | `buddy minutes` | How often each change asked you something, and how long it waited for you (archived milestones are left out unless you name one). |
 | `buddy find` | Find a change, a criterion, a request or a decision by its words. |

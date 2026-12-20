@@ -152,7 +152,7 @@ flowchart LR
 | **Acceptance guard** | No commit of the piece changed the state or the acceptance of a record. |
 | **Independent reviewer** | A read-only agent that gets the criteria, key examples, exclusions, standards, Definition of Done, context and screens. It checks every edited existing test, reports any key example without a test, and marks each unspecified decision as costly or not; only you can downgrade a costly one. |
 | **Prototype deviations** | What Dev reported as different from the screens; you rule on each one when you accept. |
-| **Full suite** | Before closing a milestone, the whole suite passes on the current code. One run covers acceptance for two days. |
+| **Full suite** | Before closing a milestone, the whole suite passes on the current code. One run covers acceptance while the code and tools stay the same. |
 
 Each line of evidence says *passed*, *failed*, *not run* or *not applicable*, and anything that did not run is never shown as passed. After three unresolved rounds on one piece, you decide. Before every commit, a plugin hook checks the message and scans for secrets (and default templates scan for personal data before commit and in CI).
 

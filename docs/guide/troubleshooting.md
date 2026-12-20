@@ -52,11 +52,11 @@ Problems people have really met with Buddy, and their fixes. If yours is not her
 
 ## The checkpoint finds no work in a slice
 
-**What you see**: the checkpoint says the slice has no commits, or measures nothing, though Dev committed.
+**What you see**: the checkpoint says the check found no commit of the piece, and the piece stays in building (it is not delivered and no test copy starts), though Dev committed.
 
 **Why**: the checkpoint finds a slice's commits by the `Slice: <name>` line at the end of the commit message. git reads it only in the message's last paragraph; in its own paragraph above `Co-Authored-By:` it is not read.
 
-**Fix**: ask Buddy to have Dev amend the message so `Slice:` and `Co-Authored-By:` are together in the last paragraph, one per line, then run the checkpoint again.
+**Fix**: ask Buddy to have Dev amend the message so `Slice:` and `Co-Authored-By:` are together in the last paragraph, one per line, then run the checkpoint again. Dev's commit check now refuses a message built that way, so it should only happen with a commit made outside Buddy.
 
 ## The board's page does not change
 

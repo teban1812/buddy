@@ -139,3 +139,8 @@ test('with the real gitleaks: a secret committed earlier does not block a new co
   assert.equal(first.status, 2, 'the first commit of a repository is scanned too'); assert.match(first.stderr, /files this command adds/);
 });
 
+
+test('a Slice line apart from Co-Authored-By is refused, since git does not read it as a trailer; together they pass', () => {
+  const apart = ok('feat: the thing\n\nSlice: the-thing\n\nCo-Authored-By: t <t@t>'); assert.equal(apart.ok, false); assert.match(apart.errors.join(), /"Slice: the-thing" is not in the last paragraph/);
+  assert.equal(ok('feat: the thing\n\nSlice: the-thing\nCo-Authored-By: t <t@t>').ok, true);
+});

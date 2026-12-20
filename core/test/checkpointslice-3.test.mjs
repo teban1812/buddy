@@ -11,7 +11,7 @@ import { createBatch, writeBatchFile, assumeDefaults } from '../src/queue.mjs';
 import { EXAMPLES, WORKSHOP, G, clean, setup, withHowto, run, files, commitAll, other, edit, counting, runs, again } from './_checkpointslice.helper.mjs';
 
 // reuse-checks-on-unchanged-content (R75): the same code and tests as an earlier green evidence are not checked again.
-import { codeHash, currentEnvironment, sharedValidate, suiteGreen, SHARE_MAX_AGE_MS } from '../src/evidence.mjs';
+import { codeHash, currentEnvironment, sharedValidate, suiteGreen } from '../src/evidence.mjs';
 import { runSuite } from '../src/suite.mjs';
 test('the code fingerprint covers code and tests, committed or not, and leaves out records and documents', () => {
   const { d } = setup(); const h0 = codeHash(d);
@@ -43,7 +43,7 @@ test('the reviewer runs again on the same code when the earlier one had findings
   const rv = () => verdicts[asked++];
   run(d, id, { review: rv }); again(d, id); const second = run(d, id, { review: rv, id: 'b' });
   assert.equal(asked, 2); assert.equal(runs(d), 1); assert.ok(second.evidence.validate_reused); assert.equal(second.evidence.review_reused, undefined);
-  again(d, id); run(d, id, { review: rv, id: 'c' }); assert.equal(asked, 3, 'no verdict: asked again');
+  run(d, id, { review: rv, id: 'c' }); assert.equal(asked, 3, 'no verdict: asked again');   // a review with no verdict leaves the piece in building: no way back to it is needed
   const red = setup(); counting(red.d, '; process.exit(1)');
   // a red validate leaves the piece in building and runs once more each time (R155): checked again directly, two runs per checkpoint
   run(red.d, red.id); const r2 = run(red.d, red.id, { id: 'b' }); assert.equal(runs(red.d), 4); assert.equal(r2.evidence.validate_reused, undefined);

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmp, run, g, put, project } from './_init.helper.mjs';
-import { readPin, libraryNews, libraryDifference } from '../src/libupdate.mjs';
+import { readPin, libraryNews, libraryDifference, buddyNews } from '../src/libupdate.mjs';
+import { buddyNewsText } from '../src/digest.mjs';
 
 // update-from-library: a project told when its library publishes a new version, and moved to it (or kept) when the owner decides. Local libraries
 // with version tags in temporary folders only: never the network, never the user's own home.
@@ -231,4 +232,13 @@ test('AC4: with the baseline, Semgrep passes on the older code that breaks the n
   const old = scan(); assert.equal(old.status, 0, old.stdout + old.stderr);
   put(d, { 'src/new.js': 'eval(more);\n' }); g(d, 'add src/new.js');
   const fresh = scan(); assert.equal(fresh.status, 1, fresh.stdout + fresh.stderr); assert.match(fresh.stdout, /new\.js/); assert.doesNotMatch(fresh.stdout, /old\.js/);
+});
+
+test('AC4 (stop-delivering-a-change-whose-check-saw): behind the latest published Buddy says so in one line; up to date or without internet it is silent; asked once a day', () => {
+  const d = tmp(); g(d, 'init', '-q'); let asked = 0; const newest = v => () => { asked++; if (v instanceof Error) throw v; return v; };
+  const n = buddyNews(d, '0.8.1', '2026-12-19T10:00:00Z', newest('v0.9.0')); assert.deepEqual(n, { running: '0.8.1', latest: '0.9.0' });
+  assert.equal(buddyNewsText(n), '\nYou run Buddy 0.8.1; the latest is 0.9.0: you are behind (update the Buddy plugin)');
+  assert.deepEqual(buddyNews(d, '0.8.1', '2026-12-19T20:00:00Z', newest('v1.0.0')), n); assert.equal(asked, 1, 'not asked again the same day');
+  assert.equal(buddyNews(d, '0.9.0', '2026-12-19T20:00:00Z', newest('v1.0.0')), null, 'the latest version: no line'); assert.equal(buddyNewsText(null), '');
+  const e = tmp(); g(e, 'init', '-q'); assert.equal(buddyNews(e, '0.8.1', '2026-12-19T10:00:00Z', newest(new Error('offline'))), null, 'no internet: silent');
 });

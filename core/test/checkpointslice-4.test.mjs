@@ -9,7 +9,7 @@ import { checkpoint } from '../src/checkpoint.mjs';
 import { howtoSet, startSlice, startMilestone, moveChangeTo, moveSlice, stepAddTo, stepSetIn, readSlice, acceptCard } from '../src/slicestore.mjs';
 import { createBatch, writeBatchFile, assumeDefaults } from '../src/queue.mjs';
 import { EXAMPLES, WORKSHOP, G, clean, setup, withHowto, run, files, commitAll, other, edit, counting, runs, again, editedTest, judged } from './_checkpointslice.helper.mjs';
-import { codeHash, currentEnvironment, sharedValidate, suiteGreen, SHARE_MAX_AGE_MS } from '../src/evidence.mjs';
+import { codeHash, currentEnvironment, sharedValidate, suiteGreen } from '../src/evidence.mjs';
 import { runSuite } from '../src/suite.mjs';
 
 // commit-project-at-birth (R144): the first slice of a repository whose first commit is the slice's own is measured from the empty tree.
@@ -105,20 +105,16 @@ test('a file edited within a second of being committed, to the same size, is see
 });
 
 // share-test-results (the owner chose on 2026-11-05): a green from another change is reused only while it is recent and was got with the same tools.
-test('a green from another change is reused only if it is under 2 days old and was got with the same system and Node version', () => {
+test('a green from another change is reused only if it was got with the same system and Node version, however old it is', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-')); const now = new Date('2026-11-05T12:00:00Z'); const env = { platform: 'linux', node: 'v22.1.0' };
   const put = (name, over) => { const f = path.join(dir, `evidence-${name}.json`); fs.writeFileSync(f, JSON.stringify({ when: '2026-11-05T10:00:00.000Z', code_hash: 'abc', validate_exit: 0, tests: 'full', environment: env, ...over })); return f; };
   const find = (files, extra = {}) => { const refusals = []; const r = sharedValidate(dir, files, 'abc', 'full', { now, environment: env, refusals, ...extra }); return { r, refusals }; };
   const fresh = put('fresh', {}); const a = find([fresh]); assert.ok(a.r); assert.deepEqual(a.refusals, []);
-  const old = put('old', { when: new Date(now - SHARE_MAX_AGE_MS - 1000).toISOString() }); const b = find([old]); assert.equal(b.r, null); assert.deepEqual(b.refusals, ['a green on the same code is older than 2 days']);
-  assert.ok(find([put('edge', { when: new Date(now - SHARE_MAX_AGE_MS + 1000).toISOString() })]).r, 'just under 2 days is still good');
+  const old = put('old', { when: '2026-01-01T00:00:00.000Z' }); assert.ok(find([old]).r, 'an old green on the same code and tools is still good');
   for (const [name, over, why] of [['other-os', { environment: { platform: 'win32', node: 'v22.1.0' } }, /other tools/], ['other-node', { environment: { platform: 'linux', node: 'v20.0.0' } }, /other tools/], ['no-env', { environment: undefined }, /does not say which tools/]]) {
     const c = find([put(name, over)]); assert.equal(c.r, null, name); assert.match(c.refusals[0], why, name);
   }
   assert.ok(find([old, fresh]).r.file.endsWith('evidence-fresh.json'), 'an old one beside a good one does not stop the good one');
-  // a result that was itself reused counts from the run that really happened, so a chain of reuses cannot keep a green alive
-  const chain = put('chain', { when: '2026-11-05T11:00:00.000Z', environment: env, validate_reused: { from: 'x.json', when: new Date(now - SHARE_MAX_AGE_MS - 1000).toISOString(), slice: null, environment: env } });
-  assert.equal(find([chain]).r, null); assert.match(find([chain]).refusals[0], /older than 2 days/);
   const chainEnv = put('chain-env', { when: '2026-11-05T11:00:00.000Z', environment: env, validate_reused: { from: 'x.json', when: '2026-11-05T09:00:00.000Z', slice: null, environment: { platform: 'win32', node: 'v22.1.0' } } });
   assert.equal(find([chainEnv]).r, null); assert.match(find([chainEnv]).refusals[0], /other tools/);
 });
@@ -139,8 +135,7 @@ test('the suite counts only if it passed on exactly this code, recently and with
   assert.deepEqual(suiteGreen(d, files()), { ok: false, why: 'it has not run on this code' });
   const red = runSuite({ repo: d, validate: () => ({ status: 1, stdout: 'not ok 1', stderr: '' }) }); assert.equal(red.passed, false); assert.match(red.text, /The suite FAILS/);
   assert.equal(suiteGreen(d, files()).ok, false, 'a failing run is evidence, never a green');
-  assert.equal(suiteGreen(d, files(), { now: new Date(Date.now() + 3 * 24 * 3600 * 1000) }).ok, false);
-  const green = runSuite({ repo: d }); assert.equal(suiteGreen(d, files()).ok, true); assert.equal(suiteGreen(d, files(), { now: new Date(Date.now() + 3 * 24 * 3600 * 1000) }).why, 'a green on the same code is older than 2 days');
+   const green = runSuite({ repo: d }); assert.equal(suiteGreen(d, files()).ok, true); assert.equal(suiteGreen(d, files(), { now: new Date(Date.now() + 30 * 24 * 3600 * 1000) }).ok, true, 'time alone never makes a green stale');
   assert.equal(suiteGreen(d, files(), { environment: { platform: 'plan9', node: 'v1' } }).ok, false);
 });
 test('buddy suite runs the project\'s suite from the command and says whether it passed', () => {
@@ -170,8 +165,8 @@ test('the reviewer\'s verdict is reused only if the goal of the change is the sa
   const other = run(d, id, { review: rv, id: 'other' }); assert.equal(asked, 2, 'the goal changed: the reviewer judges again'); assert.equal(other.evidence.review_reused, undefined); assert.ok(other.evidence.validate_reused, 'the code is the same: the suite is not run again'); assert.equal(runs(d), 1);
   assert.notEqual(other.evidence.goal_hash, first.evidence.goal_hash);
 });
-test('a green from an earlier check of the same change is reused only if it is under 2 days old and was got with the same tools', () => {
-  for (const [why, change] of [['older than 2 days', e => { e.when = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(); }], ['other tools', e => { e.environment = { platform: 'plan9', node: 'v1.0.0' }; }], ['no tools said', e => { delete e.environment; }]]) {
+test('a green from an earlier check of the same change is reused only if it was got with the same tools', () => {
+  for (const [why, change] of [['other tools', e => { e.environment = { platform: 'plan9', node: 'v1.0.0' }; }], ['no tools said', e => { delete e.environment; }]]) {
     const { d, id } = setup(); counting(d); const first = run(d, id);
     for (const f of [first.evidenceFile, first.evidenceFile.replace(/\.json$/, '.summary.json')]) { const e = JSON.parse(fs.readFileSync(f, 'utf8')); change(e); fs.writeFileSync(f, JSON.stringify(e)); }
     moveSlice(d, id, 'rework'); moveSlice(d, id, 'building');

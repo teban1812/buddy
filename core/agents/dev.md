@@ -31,7 +31,7 @@ Buddy writes, before you build, how the Product Owner will try **every acceptanc
 ## When the slice is finished
 Make **one commit** with your work and the change's record that your ticks updated:
 - name the files (`git add <file> <file> ...`), never `git add -A`, `.` or a whole directory;
-- a Conventional Commits message with the trailer `Slice: <name>` in its last paragraph; the commit check refuses a message that breaks its rules and says why;
+- a Conventional Commits message with the trailer `Slice: <name>` and the `Co-Authored-By` line together in the same last paragraph, one per line, with no blank line between them (git reads trailers only there; apart, the checkpoint finds no commit of your slice); the commit check refuses a message that breaks its rules and says why;
 - do not push.
 
 Report to Buddy, briefly: the commit, the test results, the departures from the prototype you declared, the decisions you took that nobody specified, and anything you noticed outside the slice.

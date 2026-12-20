@@ -576,7 +576,7 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', met = [], checked
     // Closing a milestone requires the whole test suite (`full` or `deep`) green on the current code (R200, R239).
     if (validateCommand(repo)) {
       const g = suiteGreen(repo, recordInputs(repo).evidence, { need: FULL_TESTS, now: now() });
-      if (!g.ok) throw new Error(`${sn(s)}: the whole test suite has not passed on the code as it is now (${g.why}): run it once with buddy suite, then accept the milestone again. One run serves every acceptance for 2 days with the same tools`);
+      if (!g.ok) throw new Error(`${sn(s)}: the whole test suite has not passed on the code as it is now (${g.why}): run it once with buddy suite, then accept the milestone again. One run serves every acceptance on the same code with the same tools`);
     }
     // its verification (record-milestone-verification-items, AC3): a mandatory item still open stops it, unless the owner departed from it
     ver = verificationOf(repo, s, { now: now() }); const vb = verificationBlocks(ver);
@@ -612,12 +612,12 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', met = [], checked
       throw new Error(`${sn(s)}: the code changed after the last check (${o.e.when}${o.x !== s ? `, of ${sn(o.x)}` : ''}): run the checkpoint again. Changed: ${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}`);
     }
     // And the fast tests (or full suite when validate:full is absent) must be green on the code as it is now (R173, R200, R239): the slice's own
-    // files are as checked, but work elsewhere may have broken what was checked. One run is shared by every acceptance while it is under 2 days old
-    // and got with the same tools; a project with no suite has nothing to ask.
+    // files are as checked, but work elsewhere may have broken what was checked. One run is shared by every acceptance while it was
+    // got with the same tools; a project with no suite has nothing to ask.
     if (evs.length && validateCommand(repo)) {
       const hasFull = hasNpmScript(repo, 'validate:full');
       const g = suiteGreen(repo, recordInputs(repo).evidence, { need: FAST_TESTS, now: now() });
-      if (!g.ok) throw new Error(`${sn(s)}: ${hasFull ? 'the fast tests have' : 'the whole test suite has'} not passed on the code as it is now (${g.why}): run ${hasFull ? 'a checkpoint or ' : 'it once with '}buddy suite, then accept again. One run serves every acceptance for 2 days with the same tools`);
+      if (!g.ok) throw new Error(`${sn(s)}: ${hasFull ? 'the fast tests have' : 'the whole test suite has'} not passed on the code as it is now (${g.why}): run ${hasFull ? 'a checkpoint or ' : 'it once with '}buddy suite, then accept again. One run serves every acceptance on the same code with the same tools`);
     }
   }
   let dor = []; let metNow = [];

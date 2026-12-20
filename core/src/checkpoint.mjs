@@ -251,8 +251,11 @@ export function checkpoint(opts = {}) {
   if (opts.slice) { const s = readSlice(opts.repo || process.cwd(), opts.slice); if (s.data.status !== 'building') throw new Error(`a checkpoint needs a slice that is building; ${s.data.title} [${opts.slice}] is ${s.data.status}`); }
   const trailers = [opts.trailer || []].flat().filter(Boolean);
   const r = checkpointCore({ ...opts, trailers, base: sliceBase(opts.repo || process.cwd(), opts.slice, opts.base, trailers) });
-  if (opts.slice && r.evidence?.checks?.validate === 'failed') {
-    r.slice = { id: opts.slice, status: 'building' }; r.text += `\nSLICE: ${opts.slice}: the piece stays in building: fix what is red and run the checkpoint again`;
+  const e = r.evidence, held = !opts.slice || !e ? null : e.checks.validate === 'failed' ? 'fix what is red and run the checkpoint again'
+    : e.commits && !e.commits.length && !e.files.trim() ? `the check found no commit of this piece${e.slice_lines_not_trailers?.length ? ` (${e.slice_lines_not_trailers[0]})` : ' (its Slice line must be in the last paragraph of the commit message)'}; commit it and run the checkpoint again`
+    : e.checks.reviewer === 'not run' && !e.review.not_run ? `the review gave no verdict (${String(e.review.details || '').slice(0, 160)}); run the checkpoint again` : null;   // a piece is delivered only when its check saw its work and the review ran
+  if (held) {
+    r.slice = { id: opts.slice, status: 'building' }; r.text += `\nSLICE: ${opts.slice}: the piece stays in building: ${held}`;
     if (r.evidence?.size_advice) r.text += `\nADVICE: ${r.evidence.size_advice.text}`;
   } else if (opts.slice) {
     try { moveSlice(opts.repo || process.cwd(), opts.slice, 'delivered', { now: opts.now }); r.slice = { id: opts.slice, status: 'delivered' }; r.text += `\nSLICE: ${opts.slice} is now delivered`; }
@@ -301,7 +304,7 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   const codeHash = codeHashOf(repo, env);
   const ownBlobs = own.files ? blobsForRecord(repo, [...new Set(own.files.map(f => f.file))].filter(isCodeFile).sort(), env, slice ? [slice] : [], own.commits || []) : null;   // what an acceptance of this slice covers (R71)
   // a validate that passed only on its rerun is never reused: the unstable tests it named would go unseen (R155)
-  // (and, like a result from another change, only while it is under 2 days old and was got with the same tools: R176)
+  // (and, like a result from another change, only if it was got with the same tools: R176)
   const need = FAST_TESTS;
   const ranLevel = hasNpmScript(repo, 'validate:full') ? FAST_TESTS : FULL_TESTS;
   const goalHash = sl ? goalHashOf(sl.data) : null;   // the goal the reviewer judged against: a verdict given against other criteria does not stand
@@ -355,7 +358,8 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   // The reviewer costs money and a red validate already needs a human: it runs only when validate is green (it is then not asked, and says so).
   // What the scan flags does not stop it (R216): it judges each skip marker and deleted test. A protected file that changed (the dependency list,
   // for one) is for the owner to approve, and fewer assertions stays a reason; the review runs. --review-anyway runs it whatever is red.
-  const redChecks = !reviewAnyway && v.status !== 0;
+  const noWork = !!(sl && own.commits && !own.commits.length && !own.files.length);   // the review is not asked for an empty diff: nothing of the slice (no commit, no uncommitted work) was found to judge
+  const redChecks = !reviewAnyway && (v.status !== 0 || noWork);
   // Only the files that carry risk must be opened: source and configuration, and the tests the scan flagged. Documentation, records that only moved and the
   // tests the scan did not flag are listed as not reviewed (evidence), not an exception.
   const flaggedTests = new Set([...(sc.deleted_tests || []), ...(sc.modified_existing_tests || []).map(x => x.replace(/ \(-\d+ lines\)$/, ''))]);
@@ -458,7 +462,8 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   reasons.push(...unspecified.filter(x => x.costly).map(costlyReason));
   if (consistency && !consistency.explained) reasons.push(`the reviewer gave a different verdict on identical content than in the previous round, and the investigation did not find why (${consistency.explanation || 'no answer'})`);
   else if (consistency && consistency.finding_holds && !kinds(review)) reasons.push(`the previous round's finding holds, the investigation says (${consistency.cause}): ${consistency.explanation}`.slice(0, 400));
-  if (review.not_run) reasons.push('independent reviewer not run: it waits for validate and the scan to be green (ask for it with --review-anyway)');
+  if (noWork) reasons.push('no commit of this slice was found, so there is no work to check');
+  if (review.not_run && !noWork) reasons.push('independent reviewer not run: it waits for validate and the scan to be green (ask for it with --review-anyway)');
   if (!testsAdded) reasons.push('no tests added');
   if (unconfirmed.length > 3) reasons.push('assumptions not confirmed by the human: ' + unconfirmed.slice(0, 200));
   if (records) reasons.push(...records.changes.map(c => c.reason));

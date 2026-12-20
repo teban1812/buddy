@@ -113,6 +113,19 @@ export function libraryNews(repo, now = new Date().toISOString()) {
   return c.latest && c.latest !== pin.stayed ? { library: pin.library, pinned: c.pinned, latest: c.latest, changes: c.changes } : null;
 }
 
+// Whether the Buddy that runs is behind the latest published release (stop-delivering-a-change-whose-check-saw, AC4): { running, latest }, or null when it is
+// not behind or the answer could not be had (no internet: silent). Asked of the public repository's tags at most once a day, kept in .buddy/buddy-check.json.
+export const BUDDY_REPO = 'https://github.com/teban1812/buddy';
+export function buddyNews(repo, running, now = new Date().toISOString(), newest = () => newestTag({ library: BUDDY_REPO, local: false })) {
+  const file = path.join(buddyDir(repo), 'buddy-check.json'); let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not asked yet */ }
+  if (!(c && Math.abs(Date.parse(now) - Date.parse(c.checked)) < 864e5)) {
+    c = { checked: now, latest: null };
+    try { c.latest = newest(); } catch { /* offline or unreachable: silent, asked again tomorrow */ }
+    if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(file, JSON.stringify(c, null, 1) + '\n'); }
+  }
+  return c.latest && isNewer(c.latest, running) ? { running, latest: c.latest.replace(/^v/, '') } : null;
+}
+
 // The difference git shows between the project's file and what it would become.
 function fileDiff(repo, x) {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-update-')); const was = path.join(t, 'was'), will = path.join(t, 'will');

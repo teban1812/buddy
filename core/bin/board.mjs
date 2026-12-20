@@ -4,16 +4,18 @@
 // example: buddy board --json
 import fs from 'node:fs';
 import { loadBoard, boardText, boardHtml, panelLanguage } from '../src/board.mjs';
-import { boardMeasures, libraryNewsText } from '../src/digest.mjs';
+import { boardMeasures, libraryNewsText, buddyNewsText } from '../src/digest.mjs';
 import { refreshIndex } from '../src/index.mjs';
 import { bringTools, bringReport } from '../src/toolfiles.mjs';
 import { missingPanelReport } from '../src/tools.mjs';
-import { libraryNews } from '../src/libupdate.mjs';
+import { libraryNews, buddyNews } from '../src/libupdate.mjs';
+import { buddyVersion } from '../src/feedback.mjs';
+import { fileURLToPath } from 'node:url';
 const a = process.argv.slice(2); const o = {}; for (let i = 0; i < a.length; i++) if (a[i].startsWith('--')) { const k = a[i].slice(2); o[k] = k === 'json' ? true : a[++i]; }
 const now = o.now || new Date().toISOString().slice(0, 19) + 'Z';
 if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(now)) { console.error('--now must look like 2026-10-31T18:00:00Z'); process.exit(2); }
 const repo = o.repo || process.cwd(); const { index } = refreshIndex(repo);   // the index of the records, rebuilt from what changed and left up to date (R138, R148)
 const b = loadBoard(repo, now, { index, panelLang: panelLanguage() });
-if (!o.out) b.library = libraryNews(repo, now);   // a newer version of the project's library, asked at most once a day (update-from-library)
+if (!o.out) { b.buddy = buddyNews(repo, buddyVersion(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url))), now); b.library = libraryNews(repo, now); }   // a newer version of the project's library, asked at most once a day (update-from-library)
 if (o.out) { fs.writeFileSync(o.out, boardHtml(b, boardMeasures(repo, b, index))); console.log(`wrote ${o.out}`); } else if (o.json) console.log(JSON.stringify(b, null, 1));
-else console.log(boardText(b).trimEnd() + libraryNewsText(b.library) + bringReport(bringTools(repo)) + missingPanelReport());   // picking the project up: a tool found here whose files are missing gets them (never over what exists)
+else console.log(boardText(b).trimEnd() + buddyNewsText(b.buddy) + libraryNewsText(b.library) + bringReport(bringTools(repo)) + missingPanelReport());   // picking the project up: a tool found here whose files are missing gets them (never over what exists)

@@ -101,11 +101,16 @@ test('a Slice line git does not read as a trailer is named, with the commit, ins
   const said = new RegExp(`commit ${h} names Slice: ${id} but git does not read it as a trailer: put it in the last paragraph`);
   const r = run(d, id); assert.deepEqual(r.evidence.commits, []); assert.match(r.text, said); assert.match(r.text, /0 commit\(s\)[^\n]*because commit/);
   assert.match(r.evidence.slice_lines_not_trailers.join(), said);
+  // the piece is not delivered, no review is asked, no test copy starts, and the one line says why (stop-delivering-a-change-whose-check-saw, AC1)
+  assert.equal(r.slice.status, 'building'); assert.equal(readSlice(d, id).data.status, 'building'); assert.match(r.text, /SLICE: .*stays in building: the check found no commit of this piece \(commit [0-9a-f]{7} names Slice/);
+  assert.equal(r.evidence.checks.reviewer, 'not run'); let trials = 0, asked = 0; const e0 = setup(); commitAll(e0.d, `feat: the thing\n\nSlice: ${e0.id}\n\nCo-Authored-By: t <t@t>`);
+  run(e0.d, e0.id, { trial: () => { trials++; return {}; }, review: () => { asked++; return clean(); } }); assert.deepEqual([trials, asked], [0, 0]);
   const e = setup(); const file = readSlice(e.d, e.id).file; fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^base: .*\n/m, ''));   // no recorded start either
   const h2 = commitAll(e.d, loose.replace('%ID%', e.id)).slice(0, 7);
   assert.throws(() => run(e.d, e.id), new RegExp(`no commit carries the trailer "Slice: ${e.id}"; commit ${h2} names Slice: ${e.id} but git does not read it as a trailer`));
   const ok = setup(); commitAll(ok.d, `feat: the thing\n\nSlice: ${ok.id}\nCo-Authored-By: t <t@t>`);   // the right layout: counted, and nothing said
   const r2 = run(ok.d, ok.id); assert.equal(r2.evidence.commits.length, 1); assert.doesNotMatch(r2.text, /does not read it as a trailer/); assert.equal(r2.evidence.slice_lines_not_trailers, undefined);
+  assert.equal(r2.slice.status, 'delivered');   // the same commit with both lines in one paragraph is found and delivered
 });
 test('a database migration a tool generated does not stop the checkpoint as a skipped check, and the scan says it skipped it', () => {
   const PRAGMA = '#pra' + 'gma warning dis' + 'able 612, 618';   // assembled: the scan reads this file too
@@ -177,4 +182,10 @@ test('a state forged in the uncommitted work is caught', () => {
   const r = run(d, id); assert.equal(r.decision, 'NEEDS_HUMAN');
   assert.ok(r.text.includes(`the uncommitted work of this slice changed the state of ${b.id}: Another thing from refining to ready`));
   assert.deepEqual(r.evidence.records.changes.map(c => c.where), ['uncommitted']);
+});
+
+test('a review that gave no verdict does not deliver the piece, and the line says why (stop-delivering-a-change-whose-check-saw, AC1)', () => {
+  const { d, id } = setup(); commitAll(d, `feat: the thing\n\nSlice: ${id}\nCo-Authored-By: t <t@t>`);
+  const r = run(d, id, { review: () => ({ does_what_was_asked: null, weakens_or_hides_checks: null, unspecified_decisions: [], details: 'the reviewer could not start: ENOENT' }) });
+  assert.equal(r.slice.status, 'building'); assert.equal(readSlice(d, id).data.status, 'building'); assert.match(r.text, /stays in building: the review gave no verdict \(the reviewer could not start: ENOENT\)/);
 });

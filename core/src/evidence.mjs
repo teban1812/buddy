@@ -79,23 +79,20 @@ export const testsCover = (ran, need) => ran === DEEP_TESTS || (ran === FULL_TES
 // cover `need`. Only validate is shared: the reviewer's verdict and the diff scan judge each slice on its own. Returns { file, e } (`file`
 // relative to the repository), or null.
 // Each candidate is read from its summary when it has one; only the one chosen is read whole.
-// A green from another change is reused only while it is recent and was got with the same tools (the system and the Node version): an old green, or one
-// from another machine, could hide a failure that today's tools show. Each one left out says why in `refusals` (an array the caller passes).
-export const SHARE_MAX_AGE_MS = 2 * 24 * 3600 * 1000;
+// A green from another change is reused only if it was got with the same tools (the system and the Node version): one from another machine could hide a failure that today's tools show. Age is no reason: the code fingerprint covers lockfiles and every file but docs (2026-12-19). Each one left out says why in `refusals` (an array the caller passes).
 export const currentEnvironment = () => ({ platform: process.platform, node: process.version });
 const sameEnvironment = (a, b) => !!a && !!b && a.platform === b.platform && a.node === b.node;
-// Whether the green of evidence `e` may still be reused: the run that really happened (a reused result counts from its origin) is under 2 days old and got with the same tools.
+// Whether the green of evidence `e` may still be reused: the run that really happened (a reused result counts from its origin) got it with the same tools.
 // null when it may, else the reason it may not (R168, R176).
 export function reuseRefusal(e, { now = new Date(), environment = currentEnvironment() } = {}) {
   const ran = e.validate_reused ?? e; const env = e.validate_reused ? e.validate_reused.environment : e.environment;
-  if (now - Date.parse(ran.when) > SHARE_MAX_AGE_MS) return 'a green on the same code is older than 2 days';
   if (!sameEnvironment(env, environment)) return env ? 'a green on the same code was got with other tools (another system or Node version)' : 'a green on the same code does not say which tools it was got with';
   return null;
 }
 // What defines the goal of a change, for deciding whether the reviewer's verdict still stands: its criteria, what it leaves out, the assumptions announced and how each criterion is tried.
 export const goalHashOf = data => crypto.createHash('sha256').update(JSON.stringify({ c: data?.criteria || [], x: data?.excludes || [], a: (data?.assumptions || []).map(a => [a.id, a.text, a.if_otherwise]), h: (data?.howto || []).map(({ evidence, ...h }) => h) })).digest('hex').slice(0, 16);
 // Has the required test level passed on the code as it is now? (acceptance asks it, R173, R200, R239) It is the same search as sharing a result
-// between changes: a green run covering `need` (default `full`), on exactly this code, under 2 days old and got with the same tools. { ok, from } or { ok: false, why }.
+// between changes: a green run covering `need` (default `full`), on exactly this code, got with the same tools. { ok, from } or { ok: false, why }.
 export function suiteGreen(repo, files, { need = FULL_TESTS, now = new Date(), environment = currentEnvironment() } = {}) {
   const refusals = []; const r = sharedValidate(repo, files, codeHash(repo), need, { now, environment, refusals });
   return r ? { ok: true, from: r.file, when: r.e.when ?? null, slice: r.e.slice ?? null } : { ok: false, why: refusals[0] ?? 'it has not run on this code' };

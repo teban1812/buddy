@@ -21,5 +21,5 @@ export function runSuite({ repo = process.cwd(), now = () => new Date(), validat
   const label = deep ? 'The deep suite' : 'The whole suite';
   const e = { when, decision: 'SUITE', environment: currentEnvironment(), code_hash: codeHash(repo), validate_exit: v.status, validate_tail: tail, tests: level, reasons: passed ? [] : [v.timedOut ? TIMED_OUT : 'validate failed'], checks: { validate: v.missing ? 'not run' : passed ? 'passed' : 'failed' } };
   writeEvidence(file, e);
-  return { passed, file, evidence: e, text: passed ? `${label} passes on the code as it is (${when.slice(0, 16).replace('T', ' ')} UTC). Every acceptance can use it for 2 days with the same tools.` : `${deep ? 'The deep suite' : 'The suite'} FAILS on the code as it is (exit ${v.status}).\n${tail}` };
+  return { passed, file, evidence: e, text: passed ? `${label} passes on the code as it is (${when.slice(0, 16).replace('T', ' ')} UTC). Every acceptance can use it while the code and the tools stay the same.` : `${deep ? 'The deep suite' : 'The suite'} FAILS on the code as it is (exit ${v.status}).\n${tail}` };
 }

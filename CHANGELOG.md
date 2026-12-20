@@ -2,6 +2,16 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.8.2 (2026-12-19)
+
+The checkpoint no longer delivers work it did not see, and a passing run no longer expires on its own.
+
+**Working with Buddy**
+- A change whose check finds no work, or whose review gave no verdict, stays in building and says why in one line; no test copy starts. A commit whose `Slice:` line is apart from its last paragraph is named instead of silently missed, and the commit check refuses it.
+- The test copy asks for free ports instead of taking the project's development ones, writes the address to open it in its log, and does not start while a port the project keeps for itself is busy.
+- The board and the digest say in one line when the Buddy you run is behind the latest published version (asked once a day; silent without internet).
+- A passing test run is reused while the code and the tools are the same, however old it is; before, it expired after two days.
+
 ## 0.8.1 (2026-12-17)
 
 Less ceremony: small things go faster, and you are asked to confirm less.

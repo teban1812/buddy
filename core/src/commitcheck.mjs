@@ -56,6 +56,9 @@ export function checkCommitMessage(raw, { cwd = process.cwd(), requireExisting =
       else if (found === 'abandoned') warnings.push(`slice ${t.value} is abandoned`);
     }
   }
+  // a "Slice: <name>" line git does not read as a trailer (it is not in the last paragraph, e.g. a blank line before Co-Authored-By) leaves the commit out of the slice's checkpoint
+  const named = lines.map(l => /^Slice:[ \t]*(\S+)[ \t]*$/.exec(l)?.[1]).find(n => n && !trailers.some(t => t.key.toLowerCase() === 'slice' && t.value === n));
+  if (named) errors.push(`"Slice: ${named}" is not in the last paragraph, so the checkpoint will not find this commit: put it with Co-Authored-By in the same last paragraph, one per line`);
   if (type === 'fix') {
     const t = last(trailers, 'Buddy-Fix');
     if (!t) errors.push('a fix commit says why it is a correction: add a trailer "Buddy-Fix: <what already states the behaviour it restores>"');

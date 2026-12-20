@@ -121,6 +121,8 @@ export function libraryNewsText(n) {
     '  See the difference and decide: buddy library update'].join('\n');
 }
 
+// One line when the Buddy that runs is behind the latest published release (it only warns; the owner updates)
+export const buddyNewsText = n => (n ? `\nYou run Buddy ${n.running}; the latest is ${n.latest}: you are behind (update the Buddy plugin)` : '');
 const t16 = t => t.slice(0, 16).replace('T', ' ');
 const ROUTE_ORDER = ['feat', 'fix', 'chore', 'refactor', 'docs'];
 const routeRank = k => k === 'quick_fix' ? 999 : (ROUTE_ORDER.indexOf(k) + 1 || 100);
@@ -131,6 +133,7 @@ export function digestText(d) {
   if (d.requests) o.push('', requestTotalsText(d.requests));
   if (d.requests_changed) o.push(...(d.requests ? [] : ['']), mapChangesText(d.requests_changed));
   if (d.departures?.length) o.push('', departuresHead(d.departures), ...d.departures.map(x => `  - ${departureText(x)}`));   // every one, not only since the last look (R312)
+  if (d.buddy) o.push(buddyNewsText(d.buddy));
   if (d.library) o.push(libraryNewsText(d.library));   // a newer version of the library (update-from-library)
   if (d.stalled.length) o.push('', `Possibly stalled (${d.stalled.length})`, ...d.stalled.map(s => `  - ${s.title} [${s.id}]: Dev ${s.dev} last seen ${s.ago} ago`));
   if (d.changed.length) o.push('', `Changed${d.first ? '' : ' since then'} (${d.changed.length})`, ...d.changed.map(c => `  ${c.id}  ${c.status.padEnd(9)} ${[c.title, c.steps.total ? `[${c.steps.done}/${c.steps.total}]` : null, `· ${c.ago} ago`, pulseText(c.pulse)].filter(Boolean).join('  ')}`));

@@ -150,9 +150,9 @@ export function tryCopy(repo, { launch = launchDetached, commandOf = commandLine
   const busy = kept.filter(n => ports.busy(Number(n)));
   const opens = `http://localhost:${kept[0] || env.PORT}`;
   fs.appendFileSync(log, `TRY COPY: open ${opens}; it asks for ${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(', ')}${kept.length ? `; its start command keeps port ${kept.join(', ')}` : ''}\n`);
-  if (busy.length) { fs.appendFileSync(log, `not started: port ${busy.join(', ')} kept by the start command ${busy.length === 1 ? 'is' : 'are'} busy (development may be using ${busy.length === 1 ? 'it' : 'them'}); stop what uses it or read PORT in the start command\n`); return { dir, commit, command, seed, log, started: false, busy, opens }; }
+  if (busy.length) { fs.appendFileSync(log, `not started: port ${busy.join(', ')} kept by the start command ${busy.length === 1 ? 'is' : 'are'} busy (development may be using ${busy.length === 1 ? 'it' : 'them'}); stop what uses it or read PORT in the start command\n`); return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: false, busy, opens }; }
   const started = launch(cmd, dir, log, env); if (started) fs.writeFileSync(pid, String(started));
-  return { dir, commit, command, seed, log, started: !!started, opens };
+  return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: !!started, opens };
 }
 // A port nobody uses, asked of the system (a server that listens on port 0); a port is busy when something answers on it, on either loopback address.
 const nodeOut = code => spawnSync(process.execPath, ['-e', code], { encoding: 'utf8' }).stdout.trim();
@@ -170,7 +170,7 @@ function commandLineOf(pid) {
   return r.error || (r.status && r.stderr.trim()) ? null : r.stdout.trim();
 }
 export const tryCopyText = t => (t.why === 'no start command' ? 'TRY COPY: none: this project has no start command (npm start, or npm run dev:pages); the owner tries it as before'
-  : t.why ? `TRY COPY: not prepared: ${t.why}; the owner tries it as before` : `TRY COPY: ${t.dir} at ${t.commit.slice(0, 7)}, ${t.busy ? `not started, port ${t.busy.join(', ')} is busy` : t.started ? `started with ${t.command}` : `${t.command} did not start`}${t.seed ? `, sample data from npm run ${t.seed}` : ', with no sample data (no seed script): tell the owner what to enter for each criterion that needs data'}; where to open it is in ${t.log}`);
+  : t.why ? `TRY COPY: not prepared: ${t.why}; the owner tries it as before` : `TRY COPY: ${t.dir} at ${t.commit.slice(0, 7)}, ${t.busy ? `not started, port ${t.busy.join(', ')} is busy` : t.started ? `started with ${t.command}` : `${t.command} did not start`}${t.seed ? `, sample data from npm run ${t.seed}` : t.setup ? ', no seed script of its own, its setup may load sample data: look at the copy before telling the owner what to enter' : ', with no sample data (no seed script): tell the owner what to enter for each criterion that needs data'}; where to open it is in ${t.log}`);
 // A command's usage is the comment at the head of its script, its one source: `buddy help <command>` prints it whole, written as `buddy <command>`
 // (the identifiers of Buddy's own construction left out); a refusal prints its first part, the lines before the first empty comment line.
 export function usageOf(file, { short = false } = {}) {
@@ -178,4 +178,12 @@ export function usageOf(file, { short = false } = {}) {
   for (const l of fs.readFileSync(file, 'utf8').split('\n').slice(1)) { if (!l.startsWith('//')) break; head.push(l.replace(/^\/\/ ?/, '')); }
   const end = short && head.includes('') ? head.indexOf('') : head.length; const cmd = path.basename(file, '.mjs');
   return head.slice(0, end).join('\n').replace(new RegExp(`(?:node core/bin/)?\\b${cmd}\\.mjs\\b`, 'g'), `buddy ${cmd}`).replace(/ ?\((?:RQ|R|Q)\d+(?:, (?:RQ|R|Q)\d+)*\)/g, '');
+}
+
+// The first option in `args` that the command's script does not have (its usage and its code name every option it reads), or null; `--help` is always known.
+// A command refuses an option it does not know, never ignores it (link-question-batch-to-slice): a mistyped --slice must not run as if it were not there.
+export function unknownOption(file, args) {
+  const known = new Set(['--help', ...(fs.readFileSync(file, 'utf8').match(/--[a-z][a-z-]*/g) ?? [])]);
+  for (const a of args) { if (a === '--') return null; const m = /^--[A-Za-z][\w-]*/.exec(a); if (m && !known.has(m[0])) return m[0]; }
+  return null;
 }

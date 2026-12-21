@@ -10,7 +10,7 @@ Buddy records these only after you say so in the conversation. The program marks
 | :-- | :-- | :-- |
 | Accept a change | after you tried it | `buddy move <change> accepted --by owner` |
 | Confirm or correct an assumption | before the change is built | `buddy slice assume <change> confirm all --by owner` |
-| Confirm a line of a step's record | after the project is born, or when a change touches the step | `buddy context confirm <record> --line <n> --by owner` |
+| Confirm a line of a step's record | after the project is born, or when a change touches the step | `buddy context confirm <record> --line <n> --says "<its first words>" --by owner` |
 | Approve a step's record whole | after every line is decided or confirmed | `buddy context approve <record> --by owner` |
 | Accept or reject a divergence from the prototype (an improvement stays unless you reject it) | at acceptance | `buddy slice divergence decide <change> <V id> accept --by owner` |
 | Call a decision nobody specified cheap | when the reviewer marked it costly | `buddy slice decision <change> <n> cheap --by owner` |

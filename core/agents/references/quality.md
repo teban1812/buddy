@@ -15,7 +15,7 @@ Propose the quality goals the project's risk justifies, **five at most** and oft
 - Start from the library's defaults, which arrived with the standards in the rules' format: the general table `docs/standards/general/quality-goals.md` plus the chosen profile's `docs/standards/<profile>/quality-goals.md`, whose goals add to the general ones (each row an id, the goal, its target and how it is measured, a proposal and never a rule).
 - Keep only those the risk in `docs/context.md` justifies, and adjust each number to what the PRD or the owner says. A goal with no number or list is not a goal, and a goal of your own with no row behind it cites none.
 - Write each as an assumption in their own section, citing the id of the row it comes from: `buddy context add --section "Quality goals" --text "<the goal>: <its number or list> (<its id, such as QG-1>)" --assumed` (the section is created the first time).
-- Bring them to the owner in their words: they confirm or correct each (`buddy context confirm docs/context.md --line N [--text "<their correction>"]`), and only then does UAT measure it.
+- Bring them to the owner in their words: they confirm or correct each (show each line's text, then `buddy context confirm docs/context.md --line N --says "<its first words>" [--text "<their correction>"]`), and only then does UAT measure it.
 - A project whose risk justifies none says so in one line.
 
 ## At the milestone review

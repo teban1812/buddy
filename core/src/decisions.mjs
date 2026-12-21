@@ -27,6 +27,14 @@ export function orphans(x) {
   return x.decisions.map(d => ({ id: d.id, title: d.title, built: d.built, why: why(d) })).filter(o => o.why);
 }
 
+// A decision's state follows its changes (derive-decision-state): one in the backlog whose named changes all exist and are accepted counts as
+// built, without anyone editing the log. The index is not touched; a deferral, or a change abandoned or missing, is read as written (orphans).
+export function derivedDecisions(x) {
+  const changes = new Map(x.changes.filter(r => !r.change).map(r => [r.id, r]));
+  return x.decisions.map(d => { const names = d.built === 'backlog' ? (d.where || '').split(/\s*,\s*/).filter(Boolean) : [];
+    return names.length && names.every(n => changes.get(n)?.status === 'accepted') ? { ...d, built: 'built' } : d; });
+}
+
 // How many decisions are in each state; "not built yet" is what is decided and waits to be built (not built, or in the backlog).
 export function decisionTotals(ds) {
   const t = { decided: ds.length }; for (const s of BUILT) t[s] = ds.filter(d => d.built === s).length;

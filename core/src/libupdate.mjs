@@ -32,9 +32,14 @@ export function readPin(repo) {
 export function newestTag(pin, timeout = 20000) {
   const r = pin.local ? spawnSync('git', ['tag'], { cwd: pin.library, encoding: 'utf8', timeout })
     : spawnSync('git', ['ls-remote', '--tags', pin.library], { cwd: os.tmpdir(), encoding: 'utf8', timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-  if (r.status !== 0) throw new Error(`could not read the versions of the library ${pin.library}: ${(r.stderr || r.error?.message || '').trim().split('\n').pop() || 'git gave no reason'}`);
+  const git = (r.stderr || r.error?.message || '').trim().split('\n').pop() || 'git gave no reason';
+  if (r.status !== 0) throw Object.assign(new Error(`could not read the versions of the library ${pin.library}: ${git}`), { git });
   return latestTag(r.stdout.split('\n').map(l => (l.includes('\t') ? l.split('\t')[1] : l).trim().replace(/^refs\/tags\//, '').replace(/\^\{\}$/, '')).filter(Boolean));
 }
+// Why the library could not be read, from git's own words (say-when-library-unreadable): null when there is no internet (the host is not found, the time
+// ran out), which is not said; else 'credentials' (it asks for a user name or refuses them), 'missing' (the address does not exist) or 'refused'.
+export const unreadable = said => /could not resolve host|timed? ?out|network is unreachable/i.test(said) ? null
+  : /username|password|authenticat|terminal prompts|permission denied|\b40[13]\b/i.test(said) ? 'credentials' : /not found|does not exist|not a git repository|ENOENT|\b404\b/i.test(said) ? 'missing' : 'refused';
 export const isNewer = (a, b) => { try { return compareVersions(a, b) > 0; } catch { return false; } };
 
 // The files of a fetched library that the project follows: Map(project path -> library file). A file says its lifecycle in its front matter;
@@ -76,7 +81,7 @@ const titleOf = (text, rel) => /^# (.+)$/m.exec(text || '')?.[1].trim() || path.
 
 // What moving from the pinned version to `target` changes in what the project follows: { name, from, to, commit, changes: [{ rel, kind:
 // added|changed|removed, title, drift (the project edited its copy), text (what the file becomes, null when removed) }], rules: the must rules whose
-// id no followed file had or whose text differs from the project's copy of that id (reworded), [{ id, rel, rule, reworded, fixes, program }] }.
+// id no followed file had or whose text differs from the project's copy of that id (reworded) or that the project's copy had in another zone (promoted), [{ id, rel, rule, reworded, promoted, fixes, program }] }.
 export function libraryDifference(repo, pin, target) {
   if (!pin) throw new Error('this project was not born from a library (docs/standards/ORIGIN.md names none), so there is nothing to update');
   if (!pin.version) throw new Error(`the project was born from the library ${pin.library} with no version, so there is no pinned version to compare with; nothing to update`);
@@ -85,31 +90,32 @@ export function libraryDifference(repo, pin, target) {
   try {
     now = fetchLibrary(lib(target));
     const a = followed(was.dir, pin.profile, repo), b = followed(now.dir, pin.profile, repo); const changes = [], rules = [];
-    const known = new Map([...a.values()].flatMap(f => rowsOf(fs.readFileSync(f, 'utf8')).map(r => [r.id, r.rule])));
+    const known = new Map([...a.values()].flatMap(f => rowsOf(fs.readFileSync(f, 'utf8')).map(r => [r.id, r])));
     for (const rel of [...new Set([...a.keys(), ...b.keys()])].sort()) {
       const p = a.has(rel) ? fs.readFileSync(a.get(rel), 'utf8') : null, l = b.has(rel) ? fs.readFileSync(b.get(rel), 'utf8') : null; if (p === l) continue;
       const have = readText(path.join(repo, rel)); const vals = p == null ? (have == null || have === l ? {} : null) : have == null ? null : fillsOf(p, have);
       changes.push({ rel, kind: p == null ? 'added' : l == null ? 'removed' : 'changed', title: titleOf(l ?? p, rel), drift: !vals, text: l == null ? null : l.replace(OPEN_VALUE, (m, n) => vals?.[n] ?? m) });
-      for (const r of rel.endsWith('.md') ? rowsOf(l) : []) if (r.zone === 'must' && (!known.has(r.id) || known.get(r.id) !== r.rule)) rules.push({ id: r.id, rel, rule: r.rule, reworded: known.has(r.id), fixes: /fixes what exists/i.test(r.checked), program: /\bprogram\b/i.test(r.checked) });
+      for (const r of rel.endsWith('.md') ? rowsOf(l) : []) if (r.zone === 'must' && (!known.has(r.id) || known.get(r.id).rule !== r.rule || known.get(r.id).zone !== 'must')) rules.push({ id: r.id, rel, rule: r.rule, reworded: known.has(r.id) && known.get(r.id).rule !== r.rule, promoted: known.has(r.id) && known.get(r.id).rule === r.rule, fixes: /fixes what exists/i.test(r.checked), program: /\bprogram\b/i.test(r.checked) });
     }
     return { name: readProfiles(now.dir).name || path.basename(pin.library).replace(/\.git$/, ''), from: pin.version, to: target, commit: now.commit, changes, rules };
   } finally { was.cleanup(); now?.cleanup(); }
 }
 
 // The notice for the digest and the board: { library, pinned, latest, changes } when the library has a version newer than the pin (and the owner
-// did not decide to stay away from it), else null. The library is asked at most once a day (the answer kept in .buddy/library-check.json, never
-// in git); offline, unreachable or unreadable, it says nothing.
-export function libraryNews(repo, now = new Date().toISOString()) {
+// did not decide to stay away from it); { library, unreadable, said } when it could not be read for a reason other than having no internet (offline,
+// it says nothing); else null. The library is asked at most once a day (the answer kept in .buddy/library-check.json, never in git).
+export function libraryNews(repo, now = new Date().toISOString(), newest = newestTag) {
   const pin = readPin(repo); if (!pin?.version) return null;
   const file = path.join(buddyDir(repo), 'library-check.json'); let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not asked yet */ }
   if (!(c && c.library === pin.library && c.pinned === pin.version && Math.abs(Date.parse(now) - Date.parse(c.checked)) < 864e5)) {
     c = { checked: now, library: pin.library, pinned: pin.version, latest: null, changes: [] };
     try {
-      const latest = newestTag(pin);
+      const latest = newest(pin);
       if (latest && isNewer(latest, pin.version)) c = { ...c, latest, changes: libraryDifference(repo, pin, latest).changes.map(({ text, ...x }) => x) };
-    } catch { /* offline or unreachable: silent, asked again tomorrow */ }
+    } catch (e) { const why = unreadable(e.git ?? e.message); if (why) c = { ...c, unreadable: why, said: e.git ?? e.message }; }   // asked again tomorrow
     if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(file, JSON.stringify(c, null, 1) + '\n'); }
   }
+  if (c.unreadable) return { library: pin.library, unreadable: c.unreadable, said: c.said };
   return c.latest && c.latest !== pin.stayed ? { library: pin.library, pinned: c.pinned, latest: c.latest, changes: c.changes } : null;
 }
 
@@ -137,15 +143,15 @@ function fileDiff(repo, x) {
 
 const BASELINE = '.semgrep-baseline';
 const quote = s => `'${s.replace(/'/g, "'\\''")}'`;
-const ruleLines = rules => (rules.length ? [`New or reworded must rules, binding the code written from the move on (older code not touched treats them as aspirational):`, ...rules.map(r => `  - ${r.id} (${r.rel})${r.reworded ? ' reworded' : ''}: ${r.rule}`)] : []);
+const ruleLines = rules => (rules.length ? [`New or reworded must rules, binding the code written from the move on (older code not touched treats them as aspirational):`, ...rules.map(r => `  - ${r.id} (${r.rel})${r.reworded ? ' reworded' : r.promoted ? ' promoted' : ''}: ${r.rule}`)] : []);
 // What a move does with the new must rules it takes (R320): the line for ORIGIN.md, the baseline for Semgrep, the change proposed for each rule
 // marked "fixes what exists" (shown, never created without the owner) and what to tell the owner.
 function arrival(repo, d, rules, date, files) {
   if (!rules.length) return { note: '', out: [], adr: [] };
   const ids = rules.map(r => r.id).join(', '); const base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout?.trim() || 'none';
   const out = [`New or reworded must rules: ${ids}. They bind the code written from this move on; older code not touched treats them as aspirational.`];
-  // Only a rule whose id is new to the project moves the baseline: a reworded one is recorded as arriving, but moving it would turn the code written since the first move into known debt.
-  if (rules.some(r => r.program && !r.reworded) && fs.existsSync(path.join(repo, '.semgrep')) && base !== 'none') {
+  // Only a rule whose id is new to the project moves the baseline: a reworded or promoted one is recorded as arriving, but moving it would turn the code written since the first move into known debt.
+  if (rules.some(r => r.program && !r.reworded && !r.promoted) && fs.existsSync(path.join(repo, '.semgrep')) && base !== 'none') {
     fs.writeFileSync(path.join(repo, BASELINE), `${base}\n# The commit before the move to ${d.to}: the scan passes this to Semgrep's --baseline-commit, so findings already there are known debt and only new ones fail. Delete this file once the older code is in line.\n`);
     files.push(BASELINE); out.push(`Baseline: ${BASELINE} names ${base}, the commit before the move; Semgrep fails only on findings not already there (delete the file to check everything again). For the personal-data scan, its allowlist is the baseline.`);
   }

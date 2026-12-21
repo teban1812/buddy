@@ -48,7 +48,7 @@ The words Buddy uses, in alphabetical order.
 
 **Profile.** One stack in a library, with its own standards and base application. The default library has `empty`, `dotnet-react`, `cloudflare-own-sign-in` and `cloudflare-better-auth`. You choose one when the project is born.
 
-**Prototype manifest.** The file `docs/inputs/prototype/manifest.md`. It says, for an HTML prototype you handed over, which screens and flows are the contract, which parts are illustrative and which are fake. Buddy drafts it; you confirm it line by line.
+**Prototype manifest.** The file `docs/inputs/prototype/manifest.md`. It says, for an HTML prototype you handed over, which screens and flows are the contract, which parts are illustrative and which are fake. It is Buddy's own reading: you do not approve it, you only correct a line if he got it wrong. Where it contradicts your PRD he asks you which is right, and neither one wins by default.
 
 **Quality goal.** Something measurable the software must reach for your business, with its number or list: how many people at the same time, how fast a page answers, how long it may be down, how long data is kept, accessibility. Five at most, those your project's risk justifies, proposed from the library's defaults: a table of general goals plus one for your kind of application, in the same format as its rules (an id, the goal, its target and how it is measured), each a proposal and never a rule. You confirm them; they live in their own section of `docs/context.md`, each citing its id, and are what UAT measures.
 
@@ -62,6 +62,6 @@ The words Buddy uses, in alphabetical order.
 
 **Step.** A checklist a profile brings (a security checklist, say), copied to `docs/steps/`. Buddy drafts its record from your requirements; you confirm each line and approve the whole. Until then no change can be built. (A change also has numbered steps that Dev ticks as he builds.)
 
-**Usability audit.** A check that real people can do their job with a screen (WCAG 2.2 AA and the ISO 9241-110 principles), by the `ux-audit` skill. On demand, and always on a prototype before its test with users or the confirmation of its screens.
+**Usability audit.** A check that real people can do their job with a screen (WCAG 2.2 AA and the ISO 9241-110 principles), by the `ux-audit` skill. On demand, and always on a prototype before its test with users or before Dev builds from it.
 
 **Wireframe.** A plain page of one key screen, in `docs/discovery/wireframes/`, drawn from the brief and the flows and agreed with you before the prototype. It names the screen the changes will use.

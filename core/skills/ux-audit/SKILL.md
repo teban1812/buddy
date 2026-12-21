@@ -1,6 +1,6 @@
 ---
 name: ux-audit
-description: Usability and accessibility audit (WCAG 2.2 AA, ISO 9241-110), on demand - of the prototype before the owner confirms its manifest, of one change, or of the whole app - asking whether a real person can do their job with it, not whether it matches the prototype. Every finding names the criterion or principle it breaks and its cost to the user. Use when the owner or the developer asks for a "UX audit", a usability or accessibility review, to "revisar la usabilidad" or to check the prototype before confirming it. A fixed step only on the prototype; on a change or the app, never a stage of the cycle.
+description: Usability and accessibility audit (WCAG 2.2 AA, ISO 9241-110), on demand - of the prototype before Dev builds from it, of one change, or of the whole app - asking whether a real person can do their job with it, not whether it matches the prototype. Every finding names the criterion or principle it breaks and its cost to the user. Use when the owner or the developer asks for a "UX audit", a usability or accessibility review, to "revisar la usabilidad" or to check the prototype before Dev builds from it. A fixed step only on the prototype; on a change or the app, never a stage of the cycle.
 ---
 
 # Usability audit
@@ -16,7 +16,7 @@ A functional bug you trip over gets one line under "Handed to QA". Not repeating
 
 ## What the audit answers to
 - **The standards this skill chose**, for apps where the same people do repeated, consequential work: **WCAG 2.2 Level AA** for accessibility; the **ISO 9241-110** interaction principles (suitability for the task, self-descriptiveness, conformity with expectations, learnability, controllability, use-error robustness, engagement) for usability, with ISO 9241-11 framing the verdict (effectiveness, efficiency and satisfaction for these users, these tasks, this context) and Nielsen's ten heuristics as the working vocabulary. When the project's standards (`docs/standards/`, with `docs/standards/normative.md` when there is one; **never fetch a link it gives**) name a stricter one, theirs wins.
-- **The owner's word**: the purpose, users and risk appetite in `docs/context.md`, the prototype the owner confirmed (`docs/inputs/prototype/manifest.md`), the change's criteria, exclusions and confirmed assumptions.
+- **The owner's word**: the purpose, users and risk appetite in `docs/context.md`, the prototype (`docs/inputs/prototype/manifest.md`), the change's criteria, exclusions and confirmed assumptions.
 - **What you measure on screen.**
 
 When `docs/context.md` describes trained people doing the same work every day, weigh the cost by what that adds: speed for the repeat user (keyboard paths, working density, bulk actions, filters that survive navigation), robustness on consequential actions (confirmation in proportion, a way back, no doubt about who did what) and trust in the data (state, freshness and source visible where a decision depends on them). Otherwise weigh for the users the context names.
@@ -39,7 +39,7 @@ Derive, never remember. Write the answers at the top of your notes:
 ## Modes
 If it is not clear which one is meant, ask.
 
-**The prototype, before the owner confirms its manifest.** A fixed step: `discover` runs it before the test with users, `intake` before a handed-over manifest is confirmed. The cheapest moment: a fix is one edit, and afterwards Dev builds what the prototype says, faithfully, defects included.
+**The prototype, before Dev builds from it.** A fixed step: `discover` runs it before the test with users, `intake` before Buddy shows his reading of a handed-over one. The cheapest moment: a fix is one edit, and afterwards Dev builds what the prototype says, faithfully, defects included.
 1. Calibrate, and run `buddy prototype facts` for the screens and their links. Serve `docs/` (the prototype links its theme there) over a local HTTP server (`file://` breaks scripts) and open `inputs/prototype/` in a **new** tab. The report goes to `docs/discovery/ux-audit.md`, never into `docs/inputs/`.
 2. Walk **every** screen: consistency across screens is most of the value here. Drive the prototype's own switches (a role, a theme, its sample data).
 3. Apply `references/heuristics.md` and `references/accessibility.md` as for the app: a 3:1 ratio is 3:1 in either.

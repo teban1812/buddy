@@ -40,7 +40,18 @@ test('confirm: all, a line, or a line with a correction; a confirmed line is not
   const again = confirmManifest(one.text, { lines: [first], date: '2026-11-09' }); assert.deepEqual(again.changed, []); assert.equal(readManifestFrom(again.text)[0].date, '2026-11-02');   // the first confirmation stands
   const fixed = confirmManifest(one.text, { corrections: { [m1[1].line]: '`add` Add a book, with title and author' }, date: '2026-11-03' }); assert.match(fixed.text, /`add` Add a book, with title and author `human 2026-11-03`/);
   const all = confirmManifest(text, { all: true, date: '2026-11-04' }); assert.ok(readManifestFrom(all.text).every(s => s.origin === 'human'));
-  assert.throws(() => confirmManifest(text, { lines: [1] }), /line 1 is not a statement/);
+  assert.throws(() => confirmManifest(text, { lines: [1] }), /line 1 holds no note: the nearest note is line \d+/);
+});
+// show-note-before-confirming: the manifest's lines are numbered as the file shows them, and confirming one by line needs the words the owner saw.
+test('AC3, AC1, AC2: a manifest line is the line the editor shows; without the owner\'s words nothing is marked, with another note\'s words it is refused naming both', () => {
+  const d = project(LIST); assert.equal(run(d, 'draft', '--reading').status, 0); const f = path.join(d, MANIFEST); const text = fs.readFileSync(f, 'utf8');
+  const at = text.split('\n').findIndex(l => l.startsWith('- `add`')) + 1; const screens = readManifestFrom(text).filter(s => s.section === SECTIONS.screens);
+  assert.equal(screens.find(s => s.text.startsWith('`add`')).line, at);
+  assert.match(run(d, 'card').stdout, new RegExp(`\\n +${at}\\. \`add\``));
+  const shown = run(d, 'confirm', '--line', String(at)); assert.equal(shown.status, 1); assert.match(shown.stderr, new RegExp(`line ${at} says "\`add\``)); assert.equal(fs.readFileSync(f, 'utf8'), text);
+  const other = run(d, 'confirm', '--line', String(at), '--says', '`list`'); assert.equal(other.status, 1); assert.match(other.stderr, /says "`add`.*", not "`list`"/); assert.equal(fs.readFileSync(f, 'utf8'), text);
+  const ok = run(d, 'confirm', '--line', String(at), '--says', '`add`'); assert.equal(ok.status, 0, ok.stderr); assert.match(ok.stdout, new RegExp(`line ${at}: "\`add\``));
+  assert.match(fs.readFileSync(f, 'utf8').split('\n')[at - 1], /^- `add`.*`human \d{4}-\d{2}-\d{2}`$/);
 });
 function readManifestFrom(text) { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-')); const f = path.join(d, 'm.md'); fs.writeFileSync(f, text); return readManifest(f).statements; }
 
@@ -57,22 +68,21 @@ test('when the prototype changes, what you confirmed is kept, what disappeared i
   const again = draftManifest(draftOf(changed), { existing: next, date: '2026-11-06' });      // drafting again does not pile up the notes
   fs.writeFileSync(path.join(d, MANIFEST), again); assert.deepEqual(readManifest(path.join(d, MANIFEST)).statements.filter(s => s.section === SECTIONS.gone).map(s => (s.text.match(/was under/g) || []).length), gone.map(() => 1));
 });
-test('check: no manifest, an untagged line, a changed prototype, and the gate on unconfirmed screens', () => {
+test('check: no manifest, an untagged line and a changed prototype; unconfirmed screens are no problem', () => {
   const d = project(LIST); assert.equal(manifestProblems(d).exists, false);
   assert.equal(run(d, 'draft', '--reading').status, 0); const f = path.join(d, MANIFEST);
-  assert.deepEqual(manifestProblems(d).problems, []); assert.equal(manifestProblems(d).unconfirmed.length, 2);
-  assert.equal(run(d, 'check').status, 0); const gated = run(d, 'check', '--require-confirmed'); assert.equal(gated.status, 1); assert.match(gated.stderr, /2 screen\(s\) not confirmed/);
-  assert.equal(run(d, 'confirm', '--all').status, 0); assert.equal(run(d, 'check', '--require-confirmed').status, 0);
+  assert.deepEqual(manifestProblems(d).problems, []); assert.equal(run(d, 'check').status, 0);
   fs.writeFileSync(path.join(d, 'docs/inputs/prototype/index.html'), LIST + '<p>new</p>'); const ch = run(d, 'check'); assert.equal(ch.status, 1); assert.match(ch.stderr, /the prototype changed since the manifest was drafted/);
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8') + '- a line with no tag\n'); assert.match(manifestProblems(d).problems.join('\n'), /no origin tag/);
   assert.ok(verify([path.join(d, 'docs')]).problems.some(p => /no origin tag/.test(p.message)));
 });
 test('the CLI end to end: facts, draft, card, confirm a line with a correction, screens', () => {
   const d = project(LIST); const facts = run(d, 'facts'); assert.equal(facts.status, 0); assert.match(facts.stdout, /index\.html: 3 id\(s\)/); assert.ok(!fs.existsSync(path.join(d, MANIFEST)));   // facts writes nothing
-  const draft = run(d, 'draft', '--reading', '--title', 'The shop'); assert.equal(draft.status, 0); assert.match(draft.stdout, /wrote docs\/inputs\/prototype\/manifest\.md from .*: 2 screen\(s\)/); assert.match(draft.stdout, /Reply "ok" to confirm all/);
+  const draft = run(d, 'draft', '--reading', '--title', 'The shop'); assert.equal(draft.status, 0); assert.match(draft.stdout, /wrote docs\/inputs\/prototype\/manifest\.md from .*: 2 screen\(s\)/); assert.match(draft.stdout, /You do not need to approve it/);
   const stmts = readManifestFrom(fs.readFileSync(path.join(d, MANIFEST), 'utf8')); const line = stmts.find(s => s.text.startsWith('`add`')).line;
-  assert.equal(run(d, 'confirm', '--line', String(line), '--text', '`add` Add a book with its title').status, 0);
-  assert.match(run(d, 'screens').stdout, /list +not confirmed\nadd +confirmed \d{4}-\d{2}-\d{2}/); assert.match(run(d, 'card').stdout, /\[confirmed \d{4}-\d{2}-\d{2}\]/);
+  assert.equal(run(d, 'confirm', '--line', String(line), '--text', '`add` Add a book with its title').status, 1);   // by line, only with the words the owner saw (show-note-before-confirming)
+  assert.equal(run(d, 'confirm', '--line', String(line), '--says', '`add`', '--text', '`add` Add a book with its title').status, 0);
+  assert.match(run(d, 'screens').stdout, /list +Buddy's reading\nadd +confirmed \d{4}-\d{2}-\d{2}/); assert.match(run(d, 'card').stdout, /\[confirmed \d{4}-\d{2}-\d{2}\]/);
   const none = run(fs.mkdtempSync(path.join(os.tmpdir(), 'pm-')), 'facts'); assert.equal(none.status, 1); assert.match(none.stderr, /no HTML found in docs\/inputs\/prototype/);
   assert.equal(run(d, 'confirm').status, 1); assert.equal(run(d, 'nonsense').status, 2);
 });

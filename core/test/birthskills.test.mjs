@@ -23,7 +23,7 @@ test('AC2: new-project loads intake to read the PRD or the prototype instead of 
   assert.match(birth, /read it now by loading the `intake` skill of this plugin/);
   for (const moved of ['buddy requests add', 'prototype facts', 'reading.json', 'MoSCoW']) assert.ok(!birth.includes(moved), moved);
   // the commands of the map of requests moved with their text into intake's references/map-of-requests.md, and the format of reading.json into `buddy help prototype` (lighten-what-the-model-reads)
-  for (const kept of ['buddy requests add', 'buddy requests priority', 'buddy requests depend', 'buddy requests order', 'buddy queue new', 'prototype facts', 'reading.json', 'prototype confirm --all', 'data-buddy-zone="fixed"']) assert.ok(skillWithRefs('intake').includes(kept), kept);
+  for (const kept of ['buddy requests add', 'buddy requests priority', 'buddy requests depend', 'buddy requests order', 'buddy queue new', 'prototype facts', 'reading.json', 'data-buddy-zone="fixed"']) assert.ok(skillWithRefs('intake').includes(kept), kept);
   assert.match(skill('intake'), /`buddy help prototype` gives the format of the reading/);
   assert.match(fs.readFileSync(path.join(CORE, 'bin', 'prototype.mjs'), 'utf8'), /"flows": \[\{ "from", "to", "via", "evidence": \["[^"]+"\] \}\]/, 'R276 AC2: flow evidence in reading.json example is a list');
 });
@@ -74,6 +74,17 @@ test('the documentation language: English with no question, asked once on a sign
   assert.match(skill('new-project'), /rewrite `docs\/context\.md` whole in that language/);
   for (const part of ['the `title` of its header', 'its introduction', 'every section heading', 'each question of the library with its answer, worded as you asked it', '`<key>_section: <the heading you gave that section>`', 'never translated']) assert.ok(birth.includes(part), part);
   assert.match(birth, /refuses a context whose named section is missing or has no line/);
+});
+
+// state-language-and-address-rules (RQ12, RQ13), AC2: a template that sets no form of address makes the birth ask which one; one that sets it, or a language with one form, asks nothing.
+test('the birth asks the form of address when the template sets none, and only then', () => {
+  const birth = skill('new-project'); const at = birth.indexOf('**The form of address.**'); assert.ok(at > 0); const rule = birth.slice(at, birth.indexOf('\n', at));
+  // the example that meets it: Spanish texts, a template that sets none (LNG-2 says so) -> ask once which of tú, vos or usted, and keep it as a line of the context
+  assert.match(rule, /texts the project's users will read are in a language with several forms of address \(Spanish: tú, vos, usted\)/);
+  assert.match(rule, /the library's standards say its template sets none \(LNG-2\)[^\n]*ask once which one to use/); assert.match(rule, /`buddy context add`/);
+  // the examples that do not: English (one form), or a template or a context that already sets one -> ask nothing
+  assert.match(rule, /English, or a template or a context that already sets one: ask nothing/);
+  assert.match(rule, /never two forms in the same project/);
 });
 
 // R205: the owner's signature on a step's record is asked apart, never folded into an "ok" to other things (the repeated map pilot).

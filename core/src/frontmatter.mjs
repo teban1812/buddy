@@ -112,7 +112,8 @@ export function parseYaml(text, offset = 0) {
 export function parseDocument(text) {
   const norm = text.replace(/\r\n/g, '\n');
   const m = /^---\n([\s\S]*?)\n---[ \t]*(?:\n([\s\S]*))?$/.exec(norm);
-  if (!m) return { data: null, body: norm, error: 'no front matter (file must start with a --- block)' };
-  try { return { data: parseYaml(m[1], 1), body: m[2] ?? '', error: null }; }
-  catch (e) { return { data: null, body: m[2] ?? '', error: e.message }; }
+  if (!m) return { data: null, body: norm, start: 0, error: 'no front matter (file must start with a --- block)' };
+  const start = m[1].split('\n').length + 2;   // the lines before the body: the header and its two --- lines
+  try { return { data: parseYaml(m[1], 1), body: m[2] ?? '', start, error: null }; }
+  catch (e) { return { data: null, body: m[2] ?? '', start, error: e.message }; }
 }

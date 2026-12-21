@@ -31,16 +31,16 @@ test('accepting assumed is recorded in the front matter and lines stay assumed',
 });
 test('a missing risk section is reported as missing', () => assert.equal(riskState(read('---\nschema: buddy/context@0\ntitle: t\nupdated: 2026-01-01\n---\n## Users\n- x `assumed`\n')).state, 'missing'));
 test('confirm with a correction replaces the text and the tag; unknown lines are refused', WORKSHOP, () => {
-  const lineNo = contextStatements(parseDocument(FX).body).find(s => /Medium cost/.test(s.text)).line;
+  const lineNo = contextStatements(parseDocument(FX).body, parseDocument(FX).start).find(s => /Medium cost/.test(s.text)).line;
   const r = confirmStatements(FX, { corrections: { [lineNo]: 'Medium cost: a reader cannot get a book back.' }, date: '2026-10-31' });
   assert.match(r.text, /- Medium cost: a reader cannot get a book back\. `human 2026-10-31`/);
-  assert.throws(() => confirmStatements(FX, { lines: [1] }), /not a statement/);
+  assert.throws(() => confirmStatements(FX, { lines: [1] }), /holds no note/);
 });
 test('approve-step-record: the owner approves a step\'s record whole; a second approval replaces the first and the fingerprint ignores the approval itself', () => {
   const REC = '---\nstep: prv-1\nupdated: 2026-01-01\n---\n# The record\n\n## Items\n- PRV1-01: Sign-in. Decided by the base application in src/app.mjs. `decided`\n- PRV1-02: Data. Answer: none. `assumed`\n';
   assert.throws(() => approveRecord(REC, { by: 'buddy' }), /only the Product Owner approves a step's record \(--by owner\)/);
-  assert.throws(() => approveRecord(REC, { by: 'owner' }), /1 line\(s\) are not confirmed yet: line 5 \(PRV1-02\)/);
-  const ok = confirmStatements(REC, { lines: [5], date: '2026-01-02' }).text;
+  assert.throws(() => approveRecord(REC, { by: 'owner' }), /1 line\(s\) are not confirmed yet: line 9 \(PRV1-02\)/);
+  const ok = confirmStatements(REC, { lines: [9], date: '2026-01-02' }).text;
   const a = approveRecord(ok, { by: 'owner', at: '2026-01-02T10:00:00Z' });
   assert.match(a, /^---\nstep: prv-1\nupdated: 2026-01-02\napproved_by: owner\napproved_at: 2026-01-02T10:00:00Z\napproved_sha: ([0-9a-f]{64})\n---\n# The record/);
   assert.equal(/approved_sha: (\S+)/.exec(a)[1], recordFingerprint(ok)); assert.equal(recordFingerprint(a), recordFingerprint(ok));
@@ -48,7 +48,7 @@ test('approve-step-record: the owner approves a step\'s record whole; a second a
   assert.notEqual(recordFingerprint(a.replace('Answer: none', 'Answer: some')), recordFingerprint(a));
 });
 test('confirm never rewrites a line that is already confirmed', WORKSHOP, () => {
-  const r = confirmStatements(FX, { lines: contextStatements(parseDocument(FX).body).filter(s => s.origin === 'human').map(s => s.line), date: '2026-12-31' });
+  const r = confirmStatements(FX, { lines: contextStatements(parseDocument(FX).body, parseDocument(FX).start).filter(s => s.origin === 'human').map(s => s.line), date: '2026-12-31' });
   assert.deepEqual(r.changed, []); assert.ok(r.text.includes('`human 2026-10-30`'));
 });
 test('suppression: only human statements, and stale ones stop counting', WORKSHOP, () => {
@@ -164,21 +164,15 @@ test('an empty risk appetite section says it has no line yet, not that it is mis
   assert.match(r3.message, /no section with that heading/);
 });
 
-test('confirm --line on a non-statement explains numbering without the header and names the file line statement if any', () => {
-  // Header is 6 lines (lines 1-6), body line 1 is '# Contexto del negocio' (file line 7),
-  // body line 4 is '- Las personas del almacén.' (file line 10).
-  assert.throws(() => confirmStatements(ES, { lines: [1] }), /without the header.*buddy context check|buddy context check.*without the header/);
-  assert.throws(() => confirmStatements(ES, { lines: [10] }), err => {
-    assert.match(err.message, /buddy context check/);
-    assert.match(err.message, /without the header/);
-    assert.match(err.message, /file line 10 is statement line 4: "Las personas del almacén\."/);
-    return true;
-  });
-  // A file line beyond body length that maps to a statement in the body (body line 7 is file line 13: '- Costo alto: perder un pedido.')
-  assert.throws(() => confirmStatements(ES, { lines: [13] }), err => {
-    assert.match(err.message, /file line 13 is statement line 7: "Costo alto: perder un pedido\."/);
-    return true;
-  });
+// show-note-before-confirming AC3: a line is numbered as the file shows it (the header counts); a number that is no note's line is refused, naming the nearest note.
+test('confirm --line counts the file\'s own lines, header included, and refuses a line that holds no note, naming the nearest note', () => {
+  // the header is lines 1-6; line 10 is '- Las personas del almacén.', line 13 '- Costo alto: perder un pedido.'
+  assert.deepEqual(read(ES).statements.map(s => s.line), [4, 7, 8]);   // the helper of these tests reads the body alone
+  assert.deepEqual(contextStatements(parseDocument(ES).body, parseDocument(ES).start).map(s => s.line), [10, 13, 14]);
+  const r = confirmStatements(ES, { lines: [13], date: '2026-01-02' }); assert.deepEqual(r.marked, [{ line: 13, text: 'Costo alto: perder un pedido.' }]);
+  assert.throws(() => confirmStatements(ES, { lines: [12] }), /line 12 holds no note: the nearest note is line 13: "Costo alto: perder un pedido\."/);
+  assert.throws(() => confirmStatements(ES, { lines: [1] }), /line 1 holds no note: the nearest note is line 10: "Las personas del almacén\."/);
+  assert.throws(() => confirmStatements(ES, { lines: [4] }), /line 4 holds no note/);   // a body-relative number is no longer a note's line
 });
 
 // The new-project skill tells Buddy to name every section in the header of a context born in another language (follow-the-projects-own-voice, AC3):
@@ -199,4 +193,57 @@ test('a context born in Spanish with the header the new-project skill describes 
       assert.equal(r.status, 0, `${name}: ${r.stderr}`);
     }
   }
+});
+
+// confirm-only-what-the-owner-saw AC1: confirming by line marks only the line named and says which text it marked (lines as the file shows them: the header is lines 1-5).
+const NOTES = '---\nschema: buddy/context@0\ntitle: t\nupdated: 2026-01-01\n---\n## Users\n- First note. `assumed`\n- Second note. `assumed`\n- Third note. `assumed`\n';
+test('confirming line 9 marks the note on line 9 and no other, and names its text', () => {
+  const r = confirmStatements(NOTES, { lines: [9], date: '2026-02-02' });
+  assert.deepEqual(r.changed, [9]);
+  assert.deepEqual(r.marked, [{ line: 9, text: 'Third note.' }]);
+  assert.match(r.text, /- First note\. `assumed`\n- Second note\. `assumed`\n- Third note\. `human 2026-02-02`/);
+});
+test('a line number that matches no note is refused and nothing is marked', () => {
+  assert.throws(() => confirmStatements(NOTES, { lines: [12] }), /line 12 holds no note: the nearest note is line 9/);
+  assert.throws(() => confirmStatements(NOTES, { lines: [9, 12] }), /line 12 holds no note/);
+});
+const confirmCli = (d, f, ...a) => spawnSync('node', [BIN, 'confirm', f, ...a], { cwd: d, encoding: 'utf8' });
+test('the confirm command prints the text it marked', () => {
+  const d = tmp(); const f = path.join(d, 'context.md'); fs.writeFileSync(f, NOTES);
+  const r = confirmCli(d, f, '--line', '9', '--says', 'Third note');
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /line 9: "Third note\."/);
+  assert.doesNotMatch(r.stdout, /First note|Second note/);
+  const bad = confirmCli(d, f, '--line', '12', '--says', 'Third');
+  assert.notEqual(bad.status, 0); assert.match(bad.stderr, /line 12 holds no note/);
+});
+
+// show-note-before-confirming AC1: by line, nothing is marked until the owner said yes to the words of that line; without them the command shows the line's text.
+test('AC1: confirm --line without the words the owner saw marks nothing and shows the text of that line', () => {
+  const d = tmp(); const f = path.join(d, 'context.md'); fs.writeFileSync(f, NOTES);
+  const r = confirmCli(d, f, '--line', '7');
+  assert.equal(r.status, 1); assert.match(r.stderr, /line 7 says "First note\."/); assert.match(r.stderr, /--says/);
+  assert.equal(fs.readFileSync(f, 'utf8'), NOTES);
+  const ok = confirmCli(d, f, '--line', '7', '--says', 'first  NOTE');   // the start of its words, spaces and case aside
+  assert.equal(ok.status, 0, ok.stderr); assert.match(fs.readFileSync(f, 'utf8'), /- First note\. `human \d{4}-\d{2}-\d{2}`\n- Second note\. `assumed`/);
+});
+// show-note-before-confirming AC2: the owner saw line 8's text but the command names line 9: refused, both texts named, nothing marked.
+test('AC2: confirm --line with the words of another note is refused, naming both texts, and marks nothing', () => {
+  assert.throws(() => confirmStatements(NOTES, { lines: [9], says: ['Second note'] }), err => {
+    assert.match(err.message, /line 9 says "Third note\.", not "Second note"/); assert.match(err.message, /line 8/); assert.match(err.message, /nothing was marked/); return true;
+  });
+  const d = tmp(); const f = path.join(d, 'context.md'); fs.writeFileSync(f, NOTES);
+  const r = confirmCli(d, f, '--line', '9', '--says', 'Second note');
+  assert.equal(r.status, 1); assert.match(r.stderr, /"Third note\."/); assert.match(r.stderr, /"Second note"/);
+  assert.equal(fs.readFileSync(f, 'utf8'), NOTES);
+  const two = confirmCli(d, f, '--line', '8', '--line', '9', '--says', 'Second', '--says', 'First');   // each --says goes with its --line, in order
+  assert.equal(two.status, 1); assert.equal(fs.readFileSync(f, 'utf8'), NOTES);
+  const fix = confirmCli(d, f, '--line', '8', '--says', 'Second', '--text', 'Second note, corrected.');   // a correction needs them too
+  assert.equal(fix.status, 0, fix.stderr); assert.match(fs.readFileSync(f, 'utf8'), /- Second note, corrected\. `human/);
+});
+// show-note-before-confirming AC3: the number in an editor is the number Buddy reads, in the context and in a step's record; check names the file's lines.
+test('AC3: check and a step record\'s waiting lines name the lines as the file shows them', () => {
+  const d = tmp(); const f = path.join(d, 'context.md'); fs.writeFileSync(f, NOTES.replace('- Second note. `assumed`', '- Second note.'));
+  const r = spawnSync('node', [BIN, 'check', f], { cwd: d, encoding: 'utf8' }); assert.match(r.stderr, /^line 8: no origin tag: "Second note\."/m);
+  const REC = '---\nstep: prv-1\nupdated: 2026-01-01\n---\n# The record\n\n## Items\n- PRV1-01: Sign-in. `decided`\n- PRV1-02: Data. Answer: none. `assumed`\n';
+  assert.throws(() => approveRecord(REC, { by: 'owner' }), /line 9 \(PRV1-02\)/);
 });

@@ -94,3 +94,12 @@ test('buddy scan prints JSON for a range', () => {
   g('init -q -b main'); fs.writeFileSync(path.join(d, 'a.test.ts'), "it('a',()=>{expect(1).toBe(1)})\n"); g('add -A'); g('commit -q -m base'); fs.rmSync(path.join(d, 'a.test.ts')); g('add -A'); g('commit -q -m del');
   const r = run(['scan', d, 'HEAD~1', 'HEAD']); assert.equal(r.status, 0); assert.deepEqual(JSON.parse(r.stdout).deleted_tests, ['a.test.ts']);
 });
+// An option a command does not have is refused, naming it, never ignored (link-question-batch-to-slice, AC2).
+test('a command refuses an option it does not know, naming it, and runs as before with the options it knows', () => {
+  const d = tmp(); execSync('git init -q', { cwd: d });
+  for (const [args, name] of [[['board', '--bogus'], '--bogus'], [['queue', 'new', '--sliec', 'x'], '--sliec'], [['slice', 'list', '--nope'], '--nope'], [['step', 'done', 'x', '1', '--bogus'], '--bogus']]) {
+    const r = run(args, d); assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, new RegExp(`unknown option ${name}`)); assert.match(r.stderr, /buddy help/);
+  }
+  const ok = run(['board', '--json'], d); assert.equal(ok.status, 0, ok.stderr); assert.doesNotMatch(ok.stderr, /unknown option/);
+  assert.equal(run(['board', '--help'], d).status, 0);
+});

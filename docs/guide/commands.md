@@ -2,7 +2,7 @@
 
 Buddy runs these for you; you rarely type them. They are here so you recognise them when he tells you what he is doing. `buddy <command>` is short for `node "<plugin folder>/bin/buddy.mjs" <command>`.
 
-`buddy help` lists every command. `buddy help <command>` (or `buddy <command> --help`) prints all of one command's options, with an example; `buddy help <topic>` prints a reference Buddy reads at one moment (setup, standards, step-records, dev-in-another-tool, checkpoint-results, quality, theme, milestone-start, goal-finding). The [core reference](../../core/README.md) explains each in more depth.
+`buddy help` lists every command. `buddy help <command>` (or `buddy <command> --help`) prints all of one command's options, with an example (a command refuses an option it does not have, naming it, instead of running as if it were not there, so a mistyped option such as `--sliec` stops the command and does not go unnoticed); `buddy help <topic>` prints a reference Buddy reads at one moment (setup, standards, step-records, dev-in-another-tool, checkpoint-results, quality, theme, milestone-start, goal-finding). The [core reference](../../core/README.md) explains each in more depth.
 
 ## Once, on your machine
 
@@ -26,7 +26,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy library update` | When Buddy tells you at the start of a session, or the board or the digest says, that your library has a new version: see what it changes in what your project follows (its general standards, the profile's quality goals and Definition of Done, step checklists, saved prompts, normative index), then move to it (`--apply --by owner`) or stay (`--stay --by owner`); either is recorded as your decision. The base application and what was born with the project never change. |
 | `buddy init --permissions` | Write only the routine permissions and Buddy as the project's main agent (unless another agent is already set, which is kept), for a project that existed before, or after a plugin update. |
 | `buddy context add` | Write one line of the business context, in your words. |
-| `buddy context confirm` | Confirm a line of the context or of a step's record. |
+| `buddy context confirm` | Confirm a line of the context or of a step's record. The number is the line as your editor shows it (header included), and Buddy first shows you that line's text: he marks it only with the words you said yes to (`--says "<its first words>"`), refuses when they are another note's, naming both texts, and refuses a number that holds no note, naming the nearest one. It marks only the line named and says the text it marked. |
 | `buddy context approve` | Record your approval of a step's record. |
 
 ## Planning the work
@@ -42,7 +42,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy slice try` | Write how you will try one criterion: what to do and what to see (Buddy, before the change is ready; Dev may add detail while it is built). Written in your terms, a screen, a click and what you see: if a line names a test, a table, a command or a file path, Buddy warns and says what to write instead (it still saves it). `--evidence` keeps the developer's own proof apart; it is never shown on the board, in the summary to accept or in the review script. |
 | `buddy queue` | Put the costly questions to you, and record your answers. |
 | `buddy requests` | Keep the map of everything you asked for, with its priority and where it went. |
-| `buddy prototype` | List what an HTML prototype holds (`facts`), draft its manifest from Buddy's reading (`draft --reading`) and record your confirmation line by line (`confirm`). |
+| `buddy prototype` | List what an HTML prototype holds (`facts`), draft its manifest from Buddy's reading (`draft --reading`) and correct a line or add a screen if he read it wrong (`confirm`, by line with the words you saw as with the context, and `add`); nothing waits for your approval of his reading. |
 | `buddy verify theme` | Measure a theme CSS file's WCAG AA contrast in light and dark (`<file.css>... [--json]`), or generate `docs/discovery/theme-sample.html` linking every theme in `docs/design/themes/` (`--sample [dir] [--out <file>]`). |
 | `buddy milestone card` | What a milestone will build, in what order, what waits for you, at most five of the assumptions made (the costliest to correct first, and how many more are in the changes), and its verification: the items of your library's Definition of Done for a milestone, each done (who, when, the result and where the evidence is) or open. |
 | `buddy milestone verify` | Record your word on one item of a milestone's verification: what you found and where the evidence is (`buddy milestone verify <milestone> <item> --found "<text>" --where "<text>" --by owner`; `--failed` when it was not met). For Buddy's own milestones, the real case you tried him on: `--where` is the project you used. A mandatory item still open stops the milestone's acceptance unless you depart from it with your reason (`buddy decide --departs`). |

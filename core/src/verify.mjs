@@ -70,7 +70,7 @@ export function verify(paths, opts = {}) {
     if (kind === 'slice' && !inLayout(file) && !/^(change|milestone)\.md$/.test(path.basename(file))) continue;
     for (const e of validate(schemas[kind], doc.data)) add(file, e.path, e.message);
     if (opts.canonical && kind === 'slice' && !isCanonical(text, doc.data, doc.body)) add(file, 'form', 'not in canonical form: the file differs from what the program would write (change slices with `buddy start|step|move`, not by hand)');
-    docs.push({ file, kind, data: doc.data, body: doc.body });
+    docs.push({ file, kind, data: doc.data, body: doc.body, start: doc.start });
   }
   const byKind = k => docs.filter(d => d.kind === k);
   const ids = new Map();
@@ -92,7 +92,7 @@ export function verify(paths, opts = {}) {
   if (manifest) { const known = new Set(contextStatements(manifest.body).filter(x => x.section === 'Screens').map(x => (/^`([a-z0-9-]+)`/.exec(x.text) || [])[1])); for (const d of byKind('slice')) for (const n of d.data.screens || []) if (!known.has(n)) add(d.file, 'screens', `${n} is not a screen of the prototype's manifest (${manifest.file})`); }
   // the prototype's manifest (R126): its statements carry an origin like the business context's
   for (const d of byKind('prototype')) {
-    const st = contextStatements(d.body);
+    const st = contextStatements(d.body, d.start);   // lines as the file shows them
     for (const x of st) {
       if (!x.origin) add(d.file, `line ${x.line}`, `statement has no origin tag (human, assumed or unknown): "${x.text.slice(0, 50)}"`);
       else if (x.origin === 'human' && !x.date) add(d.file, `line ${x.line}`, 'a human-confirmed statement needs the date of the confirmation: `human YYYY-MM-DD`');
@@ -103,7 +103,7 @@ export function verify(paths, opts = {}) {
 
   // context
   for (const d of byKind('context')) {
-    const st = contextStatements(d.body);
+    const st = contextStatements(d.body, d.start);
     if (!st.length) add(d.file, 'body', 'no statements found (expected bullets that end with an origin tag)');
     for (const s of st) {
       if (!s.origin) add(d.file, `line ${s.line}`, `statement has no origin tag (human, assumed or unknown): "${s.text.slice(0, 50)}"`);

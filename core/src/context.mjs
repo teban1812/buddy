@@ -36,14 +36,15 @@ export function sectionHeading(head, standard) {
   return String(named ?? '').trim() || standard;
 }
 
-// Returns [{ section, text, origin, date, line }]; origin is null for an untagged bullet.
-export function contextStatements(body) {
+// Returns [{ section, text, origin, date, line }]; origin is null for an untagged bullet. `start` is how many lines come before the body
+// (parseDocument's start), so that `line` is the line as the file shows it (show-note-before-confirming); 0 numbers the body alone.
+export function contextStatements(body, start = 0) {
   const out = []; let section = '';
   body.split('\n').forEach((raw, i) => {
     const h = /^#{2,3}\s+(.*)$/.exec(raw); if (h) { section = h[1].trim(); return; }
     const b = /^\s*[-*]\s+(.*)$/.exec(raw); if (!b) return;
     const t = ORIGIN_TAG.exec(b[1]);
-    out.push({ section, text: t ? b[1].slice(0, t.index).trim() : b[1].trim(), origin: t ? t[1] : null, date: t?.[2] ?? null, line: i + 1 });
+    out.push({ section, text: t ? b[1].slice(0, t.index).trim() : b[1].trim(), origin: t ? t[1] : null, date: t?.[2] ?? null, line: start + i + 1 });
   });
   return out;
 }
@@ -51,7 +52,7 @@ export function contextStatements(body) {
 export function readContext(file) {
   const doc = parseDocument(fs.readFileSync(file, 'utf8'));
   if (doc.error) throw new Error(`${file}: ${doc.error}`);
-  return { data: doc.data, body: doc.body, statements: contextStatements(doc.body) };
+  return { data: doc.data, body: doc.body, statements: contextStatements(doc.body, doc.start) };
 }
 
 // The records of the profile's steps copied into the project: docs/steps/<step>/step.md names where its record is (`record:`).
@@ -72,8 +73,8 @@ const APPROVAL = /^approved_(by|at|sha):.*\n/gm;
 export function recordFingerprint(text) { const { head, body } = splitFile(text); return createHash('sha256').update(head.replace(APPROVAL, '') + body).digest('hex'); }
 export function approveRecord(text, { by, at = new Date().toISOString().replace(/\.\d+Z$/, 'Z') } = {}) {
   if (by !== 'owner') throw new Error('only the Product Owner approves a step\'s record (--by owner), and only after he said so in the conversation');
-  const { head, body } = splitFile(text); const waiting = contextStatements(body).filter(s => !['human', 'decided'].includes(s.origin));
-  if (waiting.length) throw new Error(`${waiting.length} line(s) are not confirmed yet: ${waiting.map(s => `line ${s.line} (${s.text.split(':')[0].slice(0, 40)})`).join(', ')}; the owner confirms or corrects each first (buddy context confirm <record> --line <n> --by owner)`);
+  const { head, body, offset } = splitFile(text); const waiting = contextStatements(body, offset).filter(s => !['human', 'decided'].includes(s.origin));
+  if (waiting.length) throw new Error(`${waiting.length} line(s) are not confirmed yet: ${waiting.map(s => `line ${s.line} (${s.text.split(':')[0].slice(0, 40)})`).join(', ')}; the owner confirms or corrects each first (buddy context confirm <record> --line <n> --says "<its first words>" --by owner, once he said yes to its text)`);
   const out = head.replace(APPROVAL, '').replace(/\n---[ \t]*\n?$/, `\napproved_by: owner\napproved_at: ${at}\napproved_sha: -\n---\n`) + body;
   return out.replace(/^approved_sha: -$/m, `approved_sha: ${recordFingerprint(out)}`);
 }
@@ -84,12 +85,12 @@ export function stepRecords(repo) {
     if (!fs.existsSync(file)) return { step, record, missing: true, waiting: [] };
     const text = fs.readFileSync(file, 'utf8'); const doc = parseDocument(text); const d = doc.data || {};
     const approval = d.approved_by !== 'owner' || !d.approved_sha ? 'none' : String(d.approved_sha) === recordFingerprint(text) ? 'ok' : 'stale';
-    return { step, record, missing: false, waiting: contextStatements(doc.body).filter(s => !['human', 'decided'].includes(s.origin)), approval, approvedAt: d.approved_at };
+    return { step, record, missing: false, waiting: contextStatements(doc.body, doc.start).filter(s => !['human', 'decided'].includes(s.origin)), approval, approvedAt: d.approved_at };
   }).filter(r => r.missing || r.waiting.length || r.approval !== 'ok');
 }
 const approveHint = r => `then read it whole and approve it with buddy context approve ${r.record} --by owner`;
 export const stepWaitingText = r => (r.missing ? `the record ${r.record} of the step ${r.step} is missing`
-  : r.waiting.length ? `${r.waiting.length} line(s) of ${r.record}, the record of the step ${r.step}, wait for your confirmation: ${r.waiting.map(s => `line ${s.line} (${s.text.split(':')[0].slice(0, 40)})`).join(', ')}; confirm or correct each with buddy context confirm ${r.record} --line <n> --by owner, ${approveHint(r)}`
+  : r.waiting.length ? `${r.waiting.length} line(s) of ${r.record}, the record of the step ${r.step}, wait for your confirmation: ${r.waiting.map(s => `line ${s.line} (${s.text.split(':')[0].slice(0, 40)})`).join(', ')}; confirm or correct each with buddy context confirm ${r.record} --line <n> --says "<its first words>" --by owner, once he said yes to its text, ${approveHint(r)}`
   : r.approval === 'stale' ? `${r.record}, the record of the step ${r.step}, changed after you approved it (${r.approvedAt}): ${approveHint(r).replace('then read', 'read')} again`
   : `${r.record}, the record of the step ${r.step}, waits for your approval: ${approveHint(r).replace('then read', 'read')}`);
 
@@ -138,24 +139,37 @@ function splitFile(text) {
 }
 const bumpUpdated = (head, date) => /^updated:.*$/m.test(head) ? head.replace(/^updated:.*$/m, `updated: ${date}`) : head;
 
-// Confirms statements by body line number (relative to the body, as contextStatements reports them) or all risk lines.
-// `corrections`: { [line]: 'new text' } replaces the text of a line the owner corrected. Returns the new file text and what changed.
-export function confirmStatements(text, { lines = [], allRisk = false, corrections = {}, date = todayStr() } = {}) {
-  const { head, body, offset } = splitFile(text); const stmts = contextStatements(body); const changed = [];
-  const want = new Set(lines.map(Number)); if (allRisk) for (const s of riskLines(stmts, parseDocument(text).data)) want.add(s.line);
-  for (const l of Object.keys(corrections)) want.add(Number(l));
-  for (const w of want) if (!stmts.some(s => s.line === w)) {
-    const at = stmts.find(x => x.line === w - offset);
-    throw new Error(`line ${w} is not a statement (lines are numbered without the header, as buddy context check shows them${at ? `; file line ${w} is statement line ${at.line}: "${at.text.slice(0, 60)}"` : ''})`);
+// Before anything is marked: every number must be a note's line, and with `says` (the words the owner saw, one per line of `lines`, in order) each
+// note must start with them (show-note-before-confirming). A number with no words is refused showing that note's text, for the owner to see first.
+const squash = s => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+export function checkLines(stmts, lines, says) {
+  const show = s => `"${s.text.length > 100 ? s.text.slice(0, 97) + '...' : s.text}"`;
+  for (const w of lines) if (!stmts.some(s => s.line === w)) {
+    const near = [...stmts].sort((a, b) => Math.abs(a.line - w) - Math.abs(b.line - w))[0];
+    throw new Error(`line ${w} holds no note${near ? `: the nearest note is line ${near.line}: ${show(near)}` : ''} (lines count as the file shows them, header included)`);
   }
+  if (!says) return;
+  lines.forEach((w, i) => {
+    const s = stmts.find(x => x.line === w); const saw = squash(says[i]);
+    if (!saw) throw new Error(`line ${w} says ${show(s)}: show it to the owner and, once he says yes to it, confirm it with --line ${w} --says "<the start of those words>"; nothing was marked`);
+    if (!squash(s.text).startsWith(saw)) { const his = stmts.find(x => squash(x.text).startsWith(saw));
+      throw new Error(`line ${w} says ${show(s)}, not "${says[i]}"${his ? ` (those words are line ${his.line})` : ''}: nothing was marked`); }
+  });
+}
+// Confirms statements by their line as the file shows it, or all risk lines; `says` as in checkLines.
+// `corrections`: { [line]: 'new text' } replaces the text of a line the owner corrected. Returns the new file text and what changed.
+export function confirmStatements(text, { lines = [], says, allRisk = false, corrections = {}, date = todayStr() } = {}) {
+  const { head, body, offset } = splitFile(text); const stmts = contextStatements(body, offset); const changed = []; const marked = [];
+  const named = [...lines, ...Object.keys(corrections).filter(l => !lines.map(Number).includes(Number(l)))].map(Number); checkLines(stmts, named, says);
+  const want = new Set(named); if (allRisk) for (const s of riskLines(stmts, parseDocument(text).data)) want.add(s.line);
   const out = body.split('\n').map((raw, i) => {
-    const no = i + 1; if (!want.has(no)) return raw;
+    const no = offset + i + 1; if (!want.has(no)) return raw;
     const s = stmts.find(x => x.line === no);
     if (['human', 'decided'].includes(s.origin) && !(no in corrections)) return raw;
-    const bullet = /^(\s*[-*]\s+)/.exec(raw)[1]; changed.push(no);
+    const bullet = /^(\s*[-*]\s+)/.exec(raw)[1]; changed.push(no); marked.push({ line: no, text: corrections[no] ?? s.text });
     return `${bullet}${corrections[no] ?? s.text} \`human ${date}\``;
   });
-  return { text: bumpUpdated(head, date) + out.join('\n'), changed };
+  return { text: bumpUpdated(head, date) + out.join('\n'), changed, marked };
 }
 
 // The owner decides to go on with the risk appetite left assumed. Recorded in the front matter; the lines stay assumed.

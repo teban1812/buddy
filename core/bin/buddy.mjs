@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { usageOf } from '../src/proc.mjs';
+import { usageOf, unknownOption } from '../src/proc.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const COMMANDS = {
@@ -19,7 +19,7 @@ const COMMANDS = {
   verify: 'check Buddy files (schemas, ids, references, states) and theme CSS contrast (verify theme [--sample])',
   checkpoint: 'final checkpoint: validate, scan, independent review, review by exception',
   slice: 'milestones, changes and slices (schema @1, one folder each): start [--in | --milestone] [--corrects <accepted change> for a fix], milestone start, move-to <change> <milestone|backlog>, list, show, rename, move (legal states only), step add|done|undo, criteria and excludes add|edit|remove (while refining), assume (what Buddy will assume, before building), decision <n> costly|cheap',
-  prototype:  'the prototype as the experience contract: facts, draft the manifest from Buddy\'s reading (--reading), card, confirm line by line, add a line, check, screens (docs/inputs/prototype/, HTML first)',
+  prototype:  'the prototype as the experience contract: facts, draft the manifest from Buddy\'s reading (--reading), card, confirm or correct a line, add a line, check, screens (docs/inputs/prototype/, HTML first)',
   requests: 'the map of what was asked, each requirement with its destination: add, set (--to, --excluded, --deferred, --waiting), priority (MoSCoW), depend|undepend (--on, --assumed), confirm, order, list [--open], remove',
   index: 'read every record in one pass into .buddy/index.json, rebuilt only when a record changed (--force, --json)',
   find: 'find a change, a piece, a milestone, a criterion, a request, a question or a decision by its words ("<words>", --json)',
@@ -54,5 +54,7 @@ if (!cmd || cmd === 'help' || cmd === '--help' || !(cmd in COMMANDS)) {
   (cmd && !(cmd in COMMANDS) && cmd !== 'help' && cmd !== '--help' ? console.error : console.log)(out.join('\n'));
   process.exit(cmd && !(cmd in COMMANDS) && cmd !== 'help' && cmd !== '--help' ? 2 : 0);
 }
+const bad = unknownOption(path.join(HERE, `${cmd}.mjs`), rest);
+if (bad) { console.error(`unknown option ${bad} for buddy ${cmd}; buddy help ${cmd} lists its options.`); process.exit(2); }
 const r = spawnSync(process.execPath, [path.join(HERE, `${cmd}.mjs`), ...rest], { stdio: 'inherit' });
 process.exit(r.status ?? 1);

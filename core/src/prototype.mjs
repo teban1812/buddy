@@ -51,10 +51,10 @@ export function prototypeFiles(repo) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The manifest: docs/inputs/prototype/manifest.md. Buddy drafts it from the reading above with every line `assumed`; the owner confirms
-// it line by line, as the business context (R116). Statements are bullets that end with an origin tag.
+// it only if he wants to correct a line (raise-prototype-contradictions: nothing waits for it). Statements are bullets that end with an origin tag.
 import { parseDocument } from './frontmatter.mjs';
 import { dumpDocument } from './yaml.mjs';
-import { contextStatements, contextSections, addStatement } from './context.mjs';
+import { contextStatements, contextSections, addStatement, checkLines } from './context.mjs';
 
 export const MANIFEST = `${PROTOTYPE_DIR}/manifest.md`;
 export const SECTIONS = { screens: 'Screens', flows: 'Flows', fake: 'What is fake or only an example', fixed: 'What the owner fixed', notes: 'About the prototype', gone: 'No longer in the prototype' };
@@ -166,7 +166,7 @@ export function draftManifest(p, { title = 'Prototype manifest', existing = null
       if (k && fresh.some(f => f.key === k)) keep.set(k, s); else if (s.section !== SECTIONS.gone && s.text.endsWith(DECLARED)) declared.push(s); else gone.push(s);   // what the owner declared stays where they put it
     }
   }
-  const lines = ['# Prototype manifest', '', 'Every statement ends with its origin: `human YYYY-MM-DD` (confirmed by the owner on that date), `assumed` (read by Buddy from the HTML, nobody confirmed it) or `unknown`. Correct what is wrong with `buddy prototype confirm --line N --text "..."`.', ''];
+  const lines = ['# Prototype manifest', '', 'Buddy\'s own reading of the prototype; the owner does not approve it. Every statement ends with its origin: `human YYYY-MM-DD` (corrected or confirmed by the owner on that date), `assumed` (read by Buddy from the HTML) or `unknown`. Correct what is wrong with `buddy prototype confirm --line N --says "<its first words>" --text "..."`.', ''];
   for (const section of [SECTIONS.screens, SECTIONS.flows, SECTIONS.fake, SECTIONS.fixed, SECTIONS.notes]) {
     const items = fresh.filter(f => f.section === section); const own = declared.filter(s => s.section === section);
     if (!items.length && !own.length && section !== SECTIONS.screens) continue;
@@ -183,33 +183,33 @@ export function draftManifest(p, { title = 'Prototype manifest', existing = null
 
 export function readManifest(file) {
   const d = parseDocument(fs.readFileSync(file, 'utf8')); if (d.error) throw new Error(`${file}: ${d.error}`);
-  const statements = contextStatements(d.body);
+  const statements = contextStatements(d.body, d.start);   // lines as the file shows them (show-note-before-confirming)
   const screens = statements.filter(s => s.section === SECTIONS.screens).map(s => ({ name: (/^`([a-z0-9-]+)`/.exec(s.text) || [])[1] ?? null, text: s.text, origin: s.origin, date: s.date, line: s.line })).filter(s => s.name);
   return { data: d.data, body: d.body, statements, screens };
 }
 
-// The owner's confirmation: `lines` (numbers in the body), or `all`; `corrections` { line: new text }. A confirmed line keeps its text unless corrected.
-export function confirmManifest(text, { lines = [], all = false, corrections = {}, date = today() } = {}) {
+// The owner's confirmation: `lines` (as the file shows them), or `all`; `says` and the refusals as in the context's checkLines; `corrections` { line: new text }.
+// A confirmed line keeps its text unless corrected.
+export function confirmManifest(text, { lines = [], says, all = false, corrections = {}, date = today() } = {}) {
   const m = /^(---\n[\s\S]*?\n---\n)([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n')); if (!m) throw new Error('no front matter');
-  const head = m[1].replace(/^updated: .*$/m, `updated: ${date}`); const body = m[2]; const stmts = contextStatements(body); const changed = [];
-  const want = new Set(lines.map(Number)); if (all) for (const s of stmts) if (s.section !== SECTIONS.gone) want.add(s.line); for (const l of Object.keys(corrections)) want.add(Number(l));
-  for (const w of want) if (!stmts.some(s => s.line === w)) throw new Error(`line ${w} is not a statement`);
+  const head = m[1].replace(/^updated: .*$/m, `updated: ${date}`); const body = m[2]; const offset = m[1].split('\n').length - 1; const stmts = contextStatements(body, offset); const changed = []; const marked = [];
+  const named = [...lines, ...Object.keys(corrections).filter(l => !lines.map(Number).includes(Number(l)))].map(Number); checkLines(stmts, named, says);
+  const want = new Set(named); if (all) for (const s of stmts) if (s.section !== SECTIONS.gone) want.add(s.line);
   const out = body.split('\n').map((raw, i) => {
-    const no = i + 1; if (!want.has(no)) return raw; const s = stmts.find(x => x.line === no);
+    const no = offset + i + 1; if (!want.has(no)) return raw; const s = stmts.find(x => x.line === no);
     if (s.origin === 'human' && !(no in corrections)) return raw;
-    changed.push(no); return `${/^(\s*[-*]\s+)/.exec(raw)[1]}${corrections[no] ?? s.text} \`human ${date}\``;
+    changed.push(no); marked.push({ line: no, text: corrections[no] ?? s.text }); return `${/^(\s*[-*]\s+)/.exec(raw)[1]}${corrections[no] ?? s.text} \`human ${date}\``;
   });
-  return { text: head + out.join('\n'), changed };
+  return { text: head + out.join('\n'), changed, marked };
 }
 
-// Problems of the manifest of a project, and whether it is confirmed. `files` is what the folder holds now (to notice a changed prototype).
+// Problems of the manifest of a project (none is about the owner's confirmation). `files` is what the folder holds now (to notice a changed prototype).
 export function manifestProblems(repo) {
-  const file = path.join(repo, MANIFEST); if (!fs.existsSync(file)) return { exists: false, problems: [`no manifest yet: run \`buddy prototype draft\` (${MANIFEST})`], unconfirmed: [], screens: [] };
-  const m = readManifest(file); const problems = []; const unconfirmed = [];
+  const file = path.join(repo, MANIFEST); if (!fs.existsSync(file)) return { exists: false, problems: [`no manifest yet: run \`buddy prototype draft\` (${MANIFEST})`], screens: [] };
+  const m = readManifest(file); const problems = [];
   for (const s of m.statements) {
     if (!s.origin) problems.push(`line ${s.line}: no origin tag: "${s.text.slice(0, 50)}"`);
     else if (s.origin === 'human' && !s.date) problems.push(`line ${s.line}: a human-confirmed statement needs its date`);
-    if (s.origin !== 'human' && s.section === SECTIONS.screens) unconfirmed.push(s.line);
     if (s.section !== SECTIONS.gone && s.text.includes('(not backed by the prototype: ')) problems.push(`line ${s.line}: not backed by the prototype: "${short(s.text, 60)}": correct the reading and draft again, or correct the line`);
   }
   const files = prototypeFiles(repo);
@@ -221,7 +221,7 @@ export function manifestProblems(repo) {
     else if (r.errors.length) problems.push(...r.errors.map(e => `${READING}: ${e}: ${again}`));
     else problems.push(...fromReading(r.reading, files).problems.map(e => `${READING}: ${e}: ${again}`));
   }
-  return { exists: true, problems, unconfirmed, screens: m.screens, fingerprint: m.data.fingerprint };
+  return { exists: true, problems, screens: m.screens, fingerprint: m.data.fingerprint };
 }
 
 // A line the owner declares by hand (a screen the draft missed): confirmed by them today, marked as theirs, and kept in its section when the
@@ -233,7 +233,7 @@ export function addToManifest(text, { section, statement, date = today() } = {})
   const body = text.replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, ''); const stmts = contextStatements(body);
   if (section === 'screens') {
     const m = /^`([a-z0-9]+(?:-[a-z0-9]+)*)` \S/.exec(words); if (!m) throw new Error('a screen starts with its name in backticks, lowercase words joined by hyphens, then its title: `report` Monthly report (index.html)');
-    if (stmts.some(s => s.section === SECTIONS.screens && keyOfStatement(s.section, s.text) === `screen:${m[1]}`)) throw new Error(`the manifest already has a screen \`${m[1]}\`: correct its line with \`buddy prototype confirm --line N --text "..."\``);
+    if (stmts.some(s => s.section === SECTIONS.screens && keyOfStatement(s.section, s.text) === `screen:${m[1]}`)) throw new Error(`the manifest already has a screen \`${m[1]}\`: correct its line with \`buddy prototype confirm --line N --says "<its first words>" --text "..."\``);
   }
   let t = text.replace(/\r\n/g, '\n');
   if (!contextSections(body).includes(name)) { const at = t.indexOf(`\n## ${SECTIONS.gone}\n`); t = at < 0 ? `${t.replace(/\n*$/, '\n')}\n## ${name}\n` : `${t.slice(0, at)}\n## ${name}\n${t.slice(at)}`; }
@@ -241,13 +241,13 @@ export function addToManifest(text, { section, statement, date = today() } = {})
 }
 
 export function manifestCard(m) {
-  const out = ['This is how I read your prototype. Nothing here is confirmed until you say so.', ''];
+  const out = ['This is how I read your prototype. You do not need to approve it: tell me only what is wrong.', ''];
   let section = '';
   for (const s of m.statements) {
     if (s.section !== section) { section = s.section; out.push('', section); }
     out.push(`  ${String(s.line).padStart(3)}. ${s.text.length > 110 ? s.text.slice(0, 107) + '...' : s.text} ${s.origin === 'human' ? `[confirmed ${s.date}]` : `[${s.origin ?? 'untagged'}]`}`);
   }
-  out.push('', 'Reply "ok" to confirm all, a number and a correction to change one line, or tell me what is missing.');
+  out.push('', 'Tell me a number and a correction to change one line, or what is missing.');
   return out.join('\n');
 }
 
@@ -336,7 +336,7 @@ export function screensBrief(repo, names) {
   });
   const block = i => {
     const lines = [`### Screen \`${i.name}\`${i.title ? ` — ${i.title}` : ''}${i.file ? ` (${i.file})` : ` (${lack})`}`];
-    lines.push(i.manifest ? `Manifest: ${i.manifest.text} [${i.manifest.origin === 'human' ? `confirmed ${i.manifest.date}` : i.manifest.origin ?? 'untagged'}]` : 'Manifest: this screen is not in the manifest.');
+    lines.push(i.manifest ? `Manifest: ${i.manifest.text} [${i.manifest.origin === 'human' ? `confirmed ${i.manifest.date}` : i.manifest.origin === 'assumed' ? "Buddy's reading" : i.manifest.origin ?? 'untagged'}]` : 'Manifest: this screen is not in the manifest.');
     if (i.evidence.length) lines.push(`Where it is in the prototype: ${i.evidence.join(' | ')}`);
     if (i.goes_to.length) lines.push(`Goes to: ${i.goes_to.map(g => `${g.screen} (through "${g.via}")`).join(', ')}`);
     if (i.comes_from.length) lines.push(`Comes from: ${i.comes_from.map(g => `${g.screen} (through "${g.via}")`).join(', ')}`);

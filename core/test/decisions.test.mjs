@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync, execSync } from 'node:child_process';
 import { startSlice, moveSlice } from '../src/slicestore.mjs';
 import { buildIndex, readDecisions } from '../src/index.mjs';
-import { orphans, decisionTotals, decisionsLine, decisionsText, BUILT } from '../src/decisions.mjs';
+import { orphans, derivedDecisions, decisionTotals, decisionsLine, decisionsText, BUILT } from '../src/decisions.mjs';
 import { loadBoard, boardText } from '../src/board.mjs';
 
 // Every decision says whether it is built and where, and none is lost (keep-decisions-traced, R110).
@@ -83,4 +83,30 @@ test("Buddy's own decisions: each says whether it is built, and none is an orpha
 test('a decision built in the backlog may name several changes, and each must exist', () => {
   const x = { decisions: [{ id: 'R1', built: 'backlog', where: 'one, two' }, { id: 'R2', built: 'backlog', where: 'one, ghost' }, { id: 'R3', built: 'backlog', where: 'gone' }], changes: [{ id: 'one', status: 'refining' }, { id: 'two', status: 'building' }, { id: 'gone', status: 'abandoned' }] };
   assert.deepEqual(orphans(x).map(o => [o.id, o.why]), [['R2', 'no change named ghost'], ['R3', 'its change gone was abandoned']]);
+});
+
+// A decision's state follows the changes it points to (derive-decision-state): the log is never rewritten.
+test('a backlog decision whose changes are all accepted counts as built; one with a change still open, or abandoned, does not', () => {
+  const x = { decisions: [
+    { id: 'R1', built: 'backlog', where: 'one' }, { id: 'R2', built: 'backlog', where: 'one, two' }, { id: 'R3', built: 'backlog', where: 'one, open' },
+    { id: 'R4', built: 'backlog', where: 'gone' }, { id: 'R5', built: 'deferred', where: 'closed by the owner' }, { id: 'R6', built: 'backlog', where: 'one, ghost' }, { id: 'R7', built: 'not built', where: '' }],
+  changes: [{ id: 'one', status: 'accepted' }, { id: 'two', status: 'accepted' }, { id: 'open', status: 'building' }, { id: 'gone', status: 'abandoned' }] };
+  const ds = derivedDecisions(x);
+  assert.deepEqual(ds.map(d => [d.id, d.built]), [['R1', 'built'], ['R2', 'built'], ['R3', 'backlog'], ['R4', 'backlog'], ['R5', 'deferred'], ['R6', 'backlog'], ['R7', 'not built']]);
+  assert.equal(ds[0].where, 'one'); assert.equal(x.decisions[0].built, 'backlog', 'the index is not changed');
+  assert.deepEqual(orphans(x).map(o => o.id), ['R4', 'R6', 'R7'], 'the abandoned change is still named as having no destination');
+  assert.deepEqual(decisionTotals(ds), { decided: 7, built: 2, partly: 0, 'not built': 1, backlog: 3, deferred: 1, superseded: 0, 'not applicable': 0, none: 0, not_built_yet: 4 });
+});
+
+test('the board and buddy decisions count a decision whose change was accepted as built, without editing the log', () => {
+  const { d, later } = fixture(n => [row('R1', `backlog: ${n.later}`), row('R2', `backlog: ${n.gone}`)].join(''));
+  const before = fs.readFileSync(path.join(d, 'docs', 'requirements-log.md'), 'utf8');
+  const run = args => spawnSync(process.execPath, [BUDDY, 'decisions', ...args], { encoding: 'utf8', cwd: d });
+  assert.equal(decisionsLine(loadBoard(d, NOW).decisions), 'Decisions: 2 decided, 2 not built yet, 0 partly built (buddy decisions --state "not built")');
+  const f = execSync('git ls-files -o --exclude-standard', { cwd: d, encoding: 'utf8' }).split('\n').find(l => l.endsWith('/change.md') && fs.readFileSync(path.join(d, l), 'utf8').includes(`id: ${later.id}`));
+  fs.writeFileSync(path.join(d, f), fs.readFileSync(path.join(d, f), 'utf8').replace(/^status: .*$/m, 'status: accepted'));
+  assert.equal(decisionsLine(loadBoard(d, NOW).decisions), 'Decisions: 2 decided, 1 not built yet, 0 partly built (buddy decisions --state "not built")');
+  assert.deepEqual(JSON.parse(run(['--state', 'built', '--json']).stdout).map(r => r.id), ['R1']);
+  assert.deepEqual(JSON.parse(run(['--state', 'backlog', '--json']).stdout).map(r => r.id), ['R2']);
+  assert.equal(fs.readFileSync(path.join(d, 'docs', 'requirements-log.md'), 'utf8'), before);
 });

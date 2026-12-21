@@ -10,7 +10,7 @@ import { branchState } from './proc.mjs';
 import { workers as workersOf } from './workers.mjs';
 import { latestEvidence, pieceExceptions, openNotes, ESCALATED, TIMED_OUT, checkTimes, checkTimesText, TIME_WORDS } from './evidence.mjs';
 import { named } from './ids.mjs';
-import { decisionTotals, decisionsLine, departures, departuresHead, departureText } from './decisions.mjs';
+import { derivedDecisions, decisionTotals, decisionsLine, departures, departuresHead, departureText } from './decisions.mjs';
 import { boardMeasures } from './digest.mjs';
 import { languageOf, languageSet } from './tools.mjs';
 import { span, statusLines } from './minutes.mjs';
@@ -39,13 +39,13 @@ export function ago(since, now) {
 // `index`: the records as buildIndex read them (R138); without one it is built here.
 // Discovering the product (R261): while nothing is being built, the stage the owner is in, read from docs/discovery/ and docs/inputs/prototype/ only (no record).
 // A docs/discovery/ holding only ux-audit.md (and screenshots beside it) is a handed-over prototype audited without discovery, so it shows no stage.
-// Stage 1: docs/discovery exists, no flows.md or wireframes/ yet. Stage 2: flows.md or wireframes/ exist, no prototype. Stage 3: a prototype exists whose manifest is not confirmed. Else none.
+// Stage 1: docs/discovery exists, no flows.md or wireframes/ yet. Stage 2: flows.md or wireframes/ exist, no prototype. Stage 3: a prototype exists whose manifest is missing or has problems (nothing waits for the owner's confirmation). Else none.
 export const STAGES = ['research and brief', 'flows and wireframes', 'prototype and its test'];
 export function discoveryStage(repo) {
   const d = path.join(repo, 'docs', 'discovery'); if (!fs.existsSync(d)) return null;
   const entries = fs.readdirSync(d).filter(n => !n.startsWith('.'));
   if (entries.length && entries.every(n => n === 'ux-audit.md' || /\.(png|jpe?g|webp|gif)$/i.test(n))) return null;
-  if (prototypeFiles(repo).length) { const m = manifestProblems(repo); return m.exists && !m.unconfirmed.length && !m.problems.length ? null : 3; }
+  if (prototypeFiles(repo).length) { const m = manifestProblems(repo); return m.exists && !m.problems.length ? null : 3; }
   return fs.existsSync(path.join(d, 'flows.md')) || fs.existsSync(path.join(d, 'wireframes')) ? 2 : 1;
 }
 
@@ -162,7 +162,7 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   const order = { accept: 0, merge: 1, answer: 2, step: 3, must: 4, proposed: 5, dependencies: 6, order: 7, request: 8, risk: 9, assumed: 10 };
   waiting.sort((a, b) => order[a.kind] - order[b.kind] || String(a.ref).localeCompare(String(b.ref)));
   // The decisions of a log that says what is built (Buddy's own repository, R110): how many are decided and how many are not built yet.
-  const decisions = x.decisions.some(d => d.built) ? decisionTotals(x.decisions) : null;
+  const decisions = x.decisions.some(d => d.built) ? decisionTotals(derivedDecisions(x)) : null;
   // discovery ends once a milestone is planned (its brief confirmed): its stage is no longer shown (fix-what-the-trial-found, AC4)
   const discovery = current.length || x.milestones.length ? null : discoveryStage(repo);
   // The departures from must rules the owner decided with an ADR (R312), listed for the Standards Owner; they never wait for anyone.

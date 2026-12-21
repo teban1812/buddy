@@ -45,7 +45,7 @@ Two sections keep the rest credible:
 # Usability audit of the prototype, <date>
 
 **Served at:** <local address> · **screens:** <n> · **built:** <n> · **not built:** <n>
-**Manifest:** confirmed by the owner | not yet confirmed
+**Manifest:** drafted by Buddy | not yet drafted
 **Goal** (`docs/context.md`, verbatim): <the sentence>
 **Conditions:** <screen widths> · <themes> · contrast, target size, semantics and keyboard measured
 

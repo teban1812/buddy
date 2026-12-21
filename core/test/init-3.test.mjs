@@ -114,7 +114,7 @@ test('AC1: init copies the step and writes its record: what the base application
   const line = readContext(rec).statements.find(s => s.text.startsWith('PRV1-03')).line;
   const s = startSlice({ repo: d, title: 'Save books', request: 'A list', criteria: ['Shows saved books'], excludes: ['Sharing'] }); toReady(d, s.id);
   const waits = new RegExp(`line ${line} \\(PRV1-03\\)`);
-  assert.throws(() => moveSlice(d, s.id, 'building'), new RegExp(`development starts once the owner confirms and approves the records of the profile's steps: 1 line\\(s\\) of docs/security/prv-1\\.md, the record of the step prv-1, wait for your confirmation: line ${line} \\(PRV1-03\\); confirm or correct each with buddy context confirm docs/security/prv-1\\.md --line <n> --by owner, then read it whole and approve it with buddy context approve docs/security/prv-1\\.md --by owner`));
+  assert.throws(() => moveSlice(d, s.id, 'building'), new RegExp(`development starts once the owner confirms and approves the records of the profile's steps: 1 line\\(s\\) of docs/security/prv-1\\.md, the record of the step prv-1, wait for your confirmation: line ${line} \\(PRV1-03\\); confirm or correct each with buddy context confirm docs/security/prv-1\\.md --line <n> --says "<its first words>" --by owner, once he said yes to its text, then read it whole and approve it with buddy context approve docs/security/prv-1\\.md --by owner`));
   const step = () => loadBoard(d, '2026-11-08T12:00:00Z').waiting.filter(w => w.kind === 'step');
   assert.match(step()[0].text, waits);
   fs.writeFileSync(rec, text.replace('To draft. `unknown`', 'Answer: no personal, SOX or credential data. Because: the PRD names none. `assumed`'));   // Buddy drafts it
@@ -123,10 +123,10 @@ test('AC1: init copies the step and writes its record: what the base application
   const approve = (...a) => run(['context', 'approve', 'docs/security/prv-1.md', ...a], d);
   let a = approve(); assert.equal(a.status, 1); assert.match(a.stderr, /only the Product Owner approves a step's record \(--by owner\)/);
   a = approve('--by', 'owner'); assert.equal(a.status, 1); assert.match(a.stderr, new RegExp(`1 line\\(s\\) are not confirmed yet: line ${line} \\(PRV1-03\\)`)); assert.doesNotMatch(fs.readFileSync(rec, 'utf8'), /approved_by/);
-  const alone = run(['context', 'confirm', 'docs/security/prv-1.md', '--line', String(line)], d); assert.equal(alone.status, 1);
+  const alone = run(['context', 'confirm', 'docs/security/prv-1.md', '--line', String(line), '--says', 'PRV1-03'], d); assert.equal(alone.status, 1);
   assert.match(alone.stderr, /docs\/security\/prv-1\.md is the record of a step: only the Product Owner confirms or corrects its lines \(--by owner\)/); assert.match(fs.readFileSync(rec, 'utf8'), /`assumed`\n/);
-  const c = run(['context', 'confirm', 'docs/security/prv-1.md', '--line', String(line), '--line', String(line - 1), '--by', 'owner'], d); assert.equal(c.status, 0, c.stderr);
-  assert.match(c.stdout, new RegExp(`confirmed line\\(s\\): ${line}$`, 'm'));   // the decided line is not the owner's to confirm and stays decided
+  const c = run(['context', 'confirm', 'docs/security/prv-1.md', '--line', String(line), '--line', String(line - 1), '--says', 'PRV1-03', '--says', 'PRV1-01', '--by', 'owner'], d); assert.equal(c.status, 0, c.stderr);
+  assert.match(c.stdout, new RegExp(`confirmed line ${line}: "PRV1-03`, 'm'));   // the decided line is not the owner's to confirm and stays decided; the command says the text it marked
   assert.match(fs.readFileSync(rec, 'utf8'), /Because: the PRD names none\. `human \d{4}-\d{2}-\d{2}`\n/);
   const unapproved = /docs\/security\/prv-1\.md, the record of the step prv-1, waits for your approval: read it whole and approve it with buddy context approve docs\/security\/prv-1\.md --by owner/;
   assert.throws(() => moveSlice(d, s.id, 'building'), unapproved); assert.match(step()[0].text, unapproved);   // every line confirmed is not yet approved
@@ -138,7 +138,7 @@ test('AC1: init copies the step and writes its record: what the base application
   const t = startSlice({ repo: d, title: 'Sign in', request: 'A partner', criteria: ['Signs in'], excludes: ['Sharing'] }); toReady(d, t.id);
   assert.throws(() => moveSlice(d, t.id, 'building'), /\(New sign-in with a partner\)/); assert.match(step()[0].text, /\(New sign-in with a partner\)/);
   const added = readContext(rec).statements.find(x => x.text.startsWith('New sign-in')).line;
-  assert.equal(run(['context', 'confirm', 'docs/security/prv-1.md', '--line', String(added), '--by', 'owner'], d).status, 0);
+  assert.equal(run(['context', 'confirm', 'docs/security/prv-1.md', '--line', String(added), '--says', 'New sign-in', '--by', 'owner'], d).status, 0);
   const stale = /docs\/security\/prv-1\.md, the record of the step prv-1, changed after you approved it \(\d{4}-\d{2}-\d{2}T[\d:]+Z\): read it whole and approve it with buddy context approve docs\/security\/prv-1\.md --by owner again/;
   assert.throws(() => moveSlice(d, t.id, 'building'), stale); assert.match(step()[0].text, stale);
   assert.equal(approve('--by', 'owner').status, 0); assert.equal(moveSlice(d, t.id, 'building').data.status, 'building');
@@ -185,7 +185,7 @@ test('AC1, AC2: Buddy\'s instructions draft the step after reading the requireme
   assert.match(change, /triggers[^\n]*`buddy help step-records`/); assert.match(records, /tell the owner in one line/);
   // approve-step-record (R193): every line shown, the decided ones with their file, before the approval; never confirmed or approved on his own; an update needs it again
   assert.match(sec, /show him every line of it in his terms, the `decided` ones too, each with the file that decides it/); assert.match(sec, /`buddy context approve <record> --by owner`/);
-  assert.match(sec, /`buddy context confirm <record> --line <n> --by owner`/); assert.match(sec, /Never run `confirm` or `approve` with `--by owner` on your own: only after the owner said so in the conversation/);
+  assert.match(sec, /`buddy context confirm <record> --line <n> --says "<its first words>" --by owner`/); assert.match(sec, /Never run `confirm` or `approve` with `--by owner` on your own: only after the owner said so in the conversation/);
   assert.match(records, /makes his earlier approval stale: show him the whole record again, the `decided` lines with the file that decides them/); assert.match(records, /Never confirm or approve with `--by owner` on your own/);
   const guide = fs.readFileSync(fileURLToPath(new URL('../LIBRARY-GUIDE.md', import.meta.url)), 'utf8');
   assert.match(guide, /A record kept in the project's repository is approved by the Product Owner, and only by him, before development/);

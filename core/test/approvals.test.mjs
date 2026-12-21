@@ -74,8 +74,8 @@ test('buddy commits the owner\'s approvals as each command records it, and says 
 
 test('confirming a line of the context is committed at once', () => {
   const d = repo(); write(d, 'docs/context.md', '---\nschema: buddy/context@0\ntitle: T\n---\n# Context\n\n## Purpose\n- Keep the books `assumed`\n'); git(['add', 'docs/context.md'], d); git(['commit', '-qm', 'docs: context', '--', 'docs/context.md'], d);
-  const r = buddy(['context', 'confirm', 'docs/context.md', '--line', '4'], d); assert.equal(r.status, 0, r.stderr);
-  assert.match(git(['log', '-1', '--format=%s'], d), /^chore: record the owner's confirmation of line\(s\) 4 of docs\/context\.md/);
+  const r = buddy(['context', 'confirm', 'docs/context.md', '--line', '8', '--says', 'Keep the books'], d); assert.equal(r.status, 0, r.stderr);
+  assert.match(git(['log', '-1', '--format=%s'], d), /^chore: record the owner's confirmation of line\(s\) 8 of docs\/context\.md/);
   assert.match(fs.readFileSync(path.join(d, 'docs/context.md'), 'utf8'), /Keep the books `human \d{4}-\d{2}-\d{2}`/); devUntouched(d);
 });
 

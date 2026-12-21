@@ -2,7 +2,8 @@
 // usage:
 //   context.mjs check <file> [--require-risk-confirmed] [--json]   verify statement tags; with the flag, gate on the risk appetite (exit 1 when blocked)
 //   context.mjs card <file>                                        the confirmation card for the owner
-//   context.mjs confirm <file> (--all-risk | --line N)... [--text "corrected text" with one --line] [--by owner: needed on a step's record]
+//   context.mjs confirm <file> (--all-risk | --line N --says "<start of its text>")... [--text "corrected text" with one --line] [--by owner: needed on a step's record]
+//                                                                  N is the line as the file shows it; --says are the words the owner said yes to, checked before anything is marked
 //   context.mjs approve <record> --by owner                        the owner approves a step's record whole, once every line is confirmed or decided
 //   context.mjs accept-assumed <file>                              the owner chooses to go on with the risk appetite left assumed
 //   context.mjs add --section "<section>" --text "<text>" [--assumed] [--file docs/context.md]   one statement, the owner's words (human, today) or drafted (assumed)
@@ -14,8 +15,8 @@ import { readContext, riskState, contextCard, confirmStatements, acceptAssumed, 
 import { claudeAsk } from '../src/analysis.mjs';
 import { recordApproval } from '../src/proc.mjs';
 
-const argv = process.argv.slice(2); const cmd = argv.shift(); const pos = []; const o = { line: [] }; const flags = new Set(['require-risk-confirmed', 'json', 'all-risk', 'dry', 'assumed']);
-for (let i = 0; i < argv.length; i++) { if (argv[i].startsWith('--')) { const k = argv[i].slice(2); if (flags.has(k)) o[k] = true; else if (k === 'line') o.line.push(argv[++i]); else o[k] = argv[++i]; } else pos.push(argv[i]); }
+const argv = process.argv.slice(2); const cmd = argv.shift(); const pos = []; const o = { line: [], says: [] }; const flags = new Set(['require-risk-confirmed', 'json', 'all-risk', 'dry', 'assumed']);
+for (let i = 0; i < argv.length; i++) { if (argv[i].startsWith('--')) { const k = argv[i].slice(2); if (flags.has(k)) o[k] = true; else if (k === 'line' || k === 'says') o[k].push(argv[++i]); else o[k] = argv[++i]; } else pos.push(argv[i]); }
 const file = pos[0];
 try {
   if (cmd === 'check') {
@@ -33,7 +34,8 @@ try {
     if (o.by != null && o.by !== 'owner') throw new Error(`--by takes only owner (got ${o.by})`);
     if (file && isStepRecord(file) && o.by !== 'owner') throw new Error(`${file} is the record of a step: only the Product Owner confirms or corrects its lines (--by owner), and only after he said so in the conversation`);
     const corrections = {}; if (o.text) { if (o.line.length !== 1) throw new Error('--text needs exactly one --line'); corrections[o.line[0]] = o.text; }
-    const r = confirmStatements(fs.readFileSync(file, 'utf8'), { lines: o.line, allRisk: !!o['all-risk'], corrections }); fs.writeFileSync(file, r.text); console.log(`confirmed line(s): ${r.changed.join(', ') || '(none changed)'}`);
+    if (o.says.length > o.line.length) throw new Error('each --says goes with a --line, in order');
+    const r = confirmStatements(fs.readFileSync(file, 'utf8'), { lines: o.line, says: o.says, allRisk: !!o['all-risk'], corrections }); fs.writeFileSync(file, r.text); console.log(r.marked.length ? `confirmed ${r.marked.map(m => `line ${m.line}: "${m.text.slice(0, 80)}"`).join('; ')}` : 'confirmed nothing new: the line(s) named were already confirmed');
     if (r.changed.length) recordApproval(process.cwd(), [file], `confirmation of line(s) ${r.changed.join(', ')} of ${file}`);   // committed at once (R281)
   } else if (cmd === 'approve') {
     if (!file || !isStepRecord(file)) throw new Error(`${file || '(no file)'} is not the record of a step (named by record: in docs/steps/<step>/step.md); only a step's record is approved`);

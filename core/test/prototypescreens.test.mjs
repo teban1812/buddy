@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { startSlice, moveSlice, readSlice, screensAdd, screensRemove } from '../src/slicestore.mjs';
 import { draftOf, writeReading } from './_reading.helper.mjs';
-import { draftManifest, confirmManifest, readManifest, MANIFEST } from '../src/prototype.mjs';
+import { draftManifest, MANIFEST } from '../src/prototype.mjs';
 import { verify } from '../src/verify.mjs';
 import { toReady } from './_ready.helper.mjs';
 
@@ -19,7 +19,6 @@ function project({ manifest = true } = {}) {
   return d;
 }
 const change = d => startSlice({ repo: d, title: 'List and add books', request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'] });
-const confirmScreens = (d, ...names) => { const f = path.join(d, MANIFEST); const m = readManifest(f); fs.writeFileSync(f, confirmManifest(fs.readFileSync(f, 'utf8'), { lines: m.screens.filter(s => names.includes(s.name)).map(s => s.line), date: '2026-11-02' }).text); };
 const canon = d => verify([path.join(d, 'docs')], { canonical: true }).problems;
 
 test('a change covers screens of the manifest: added in order, no repeats, removed, and the record stays canonical', () => {
@@ -35,16 +34,13 @@ test('refusals: no manifest, an unknown screen (says which exist), nothing named
   assert.throws(() => screensAdd(d, c.id, ['list', 'nope']), /not a screen of the prototype: nope; the screens are: list, add, stats/);
   assert.throws(() => screensAdd(d, c.id, []), /name at least one screen/); assert.throws(() => screensRemove(d, c.id, ['list']), /does not cover: list/);
   assert.equal(readSlice(d, c.id).data.screens, undefined);                                   // the refused add left nothing
-  screensAdd(d, c.id, ['list']); confirmScreens(d, 'list'); toReady(d, c.id);
+  screensAdd(d, c.id, ['list']); toReady(d, c.id);
   assert.throws(() => screensAdd(d, c.id, ['add']), /is ready: the screens it covers can be changed only while it is refining/);
   assert.throws(() => screensRemove(d, c.id, ['list']), /only while it is refining/);
 });
-test('ready needs the owner to have confirmed every screen the change covers', () => {
-  const d = project(); const c = change(d); screensAdd(d, c.id, ['list', 'add']);
-  assert.throws(() => toReady(d, c.id), /screens it covers are not confirmed by you in the prototype's manifest: list, add .*buddy prototype confirm/);
-  confirmScreens(d, 'list'); assert.throws(() => toReady(d, c.id), /a screen it covers is not confirmed by you .*: add \(/);
-  confirmScreens(d, 'add'); toReady(d, c.id); assert.equal(readSlice(d, c.id).data.status, 'ready');
-  const free = change(d); toReady(d, free.id); assert.equal(readSlice(d, free.id).data.status, 'ready');          // a change that covers no screen is not held back
+test('ready does not wait for the owner to confirm the screens a change covers (raise-prototype-contradictions)', () => {
+  const d = project(); const c = change(d); screensAdd(d, c.id, ['list', 'add']); toReady(d, c.id); assert.equal(readSlice(d, c.id).data.status, 'ready');
+  const free = change(d); toReady(d, free.id); assert.equal(readSlice(d, free.id).data.status, 'ready');
 });
 test('the verifier checks the screens against the manifest, when the manifest is among the files', () => {
   const d = project(); const c = change(d); screensAdd(d, c.id, ['list']); assert.deepEqual(verify([path.join(d, 'docs')]).problems, []);

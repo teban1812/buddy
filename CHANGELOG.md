@@ -2,6 +2,25 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.0 (2026-12-21)
+
+The rough edges real use showed: Buddy says what it used to keep quiet, and you confirm only what you saw.
+
+**Working with Buddy**
+- You no longer approve Buddy's reading of a prototype. He drafts it himself, and nothing waits for it; when the prototype and the PRD disagree, he asks you, and neither wins by default.
+- Confirming a note of the business context, or a line of the prototype's reading, needs the first words of the text you saw. With other words, or a line that holds no note, nothing is marked and Buddy shows you what the line says.
+- A decision counts as built as soon as every change it points to is accepted; the board no longer shows decisions as waiting when their work is done.
+- When Buddy cannot ask your library for new versions (it asks for credentials, or the address is wrong), the board and the digest say so with what to do, instead of staying silent. For an Azure DevOps library it also names the other form of its address, which may be the one you use every day.
+- A rule your library promotes from recommended to mandatory, with the same text, is announced as a rule arriving; it binds new code only.
+- The test copy says truthfully whether it has sample data: from a seed script, from the project's own setup, or none.
+- An option Buddy does not know is refused, naming the command's help, instead of being ignored without a word.
+
+**In the libraries**
+- On a Mac, the local copy of a React project from either library is served over https, so Safari keeps the session cookie and signing in works. The .NET development certificate is trusted once (`dotnet dev-certs https --trust`); Windows and Linux stay on http.
+- The default library states how its template handles languages and which form of address its texts use; both rules are mandatory.
+- An exception to the personal-data scan records who approved it.
+- In the Cloudflare profiles, the session, password and sign-in limit rules also hold migrations, not only the functions.
+
 ## 0.8.3 (2026-12-20)
 
 A security scan that has gone stale is now visible.

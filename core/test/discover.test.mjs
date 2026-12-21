@@ -108,9 +108,9 @@ test('AC2: the test guide has tasks without help and questions about the past, n
   const t = inRef('user-test.md', '### The test');
   for (const s of ['docs/discovery/test-guide.md', 'Tasks to do without help', 'never naming a button', 'about the past and about facts', 'never leading', 'docs/inputs/interviews/', 'ordered by importance', 'own words', 'Nothing changes until the owner agrees']) assert.ok(t.includes(s), s);
 });
-test('AC2, AC3: the prototype is the contract only when the owner says its process owner approved it; then intake confirms the manifest and the plan records the screens, with no other step', () => {
+test('AC2, AC3: the prototype is the contract only when the owner says its process owner approved it; then intake reads it, with no approval of the reading, and the plan records the screens, with no other step', () => {
   const a = part3('### The approval');
-  for (const s of ['the person who owns the process approved it', 'a draft', 'buddy prototype facts', 'prototype confirm', 'slice screens add', 'no other hand-over step', 'with wireframes only']) assert.ok(a.includes(s), s);
+  for (const s of ['the person who owns the process approved it', 'a draft', 'buddy prototype facts', 'does not approve that reading', 'slice screens add', 'no other hand-over step', 'with wireframes only']) assert.ok(a.includes(s), s);
 });
 
 // start-discovery-where-the-owner-is (R263): the reading at the entry of discover and of intake.

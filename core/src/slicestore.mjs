@@ -421,7 +421,7 @@ function screensEdit(repo, id, names, change, now) {
 }
 const knownScreens = repo => { const f = path.join(repo, MANIFEST); return fs.existsSync(f) ? readManifest(f).screens : null; };
 export const screensAdd = (repo, id, names, { now = () => new Date() } = {}) => {
-  const known = knownScreens(repo); if (!known) throw new Error(`there is no prototype manifest yet (${MANIFEST}): run buddy prototype draft and confirm it first`);
+  const known = knownScreens(repo); if (!known) throw new Error(`there is no prototype manifest yet (${MANIFEST}): run buddy prototype draft first`);
   const bad = names.filter(n => !known.some(k => k.name === n)); if (bad.length) throw new Error(`not a screen of the prototype: ${bad.join(', ')}; the screens are: ${known.map(k => k.name).join(', ') || '(none)'}`);
   return screensEdit(repo, id, names, list => [...list, ...names.filter(n => !list.includes(n))], now);
 };
@@ -621,7 +621,7 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', met = [], checked
     }
   }
   let dor = []; let metNow = [];
-  if (to === 'ready') {   // the ready rule (R114): criteria, exclusions, no blocking question open; the prototype's screens come later (R107)
+  if (to === 'ready') {   // the ready rule (R114): criteria, exclusions, no blocking question open; the owner confirms no screen of the prototype's reading
     const HOW = { criteria: `it has no acceptance criteria: say how it will be accepted with buddy criteria add ${id} "<text>"`, excludes: `it does not say what it leaves out: add that with buddy excludes add ${id} "<text>" ("Nothing beyond the criteria above" is a valid answer)` };
     const open = batchesOf(repo, s.data).flatMap(x => (x.data.questions || []).filter(q => q.blocking && q.status === 'open'));
     const why = [];
@@ -629,10 +629,6 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', met = [], checked
     // each criterion says how the owner will try it before the build (write-the-way-to-try-first): asked of the changes opened from 0.6.0 on, never of a milestone
     const untried = isMilestone(s) || String(s.data.created || '') < HOWTO_BEFORE_FROM ? [] : (s.data.criteria || []).filter(c => !(s.data.howto || []).some(h => h.criterion === c.id));
     if (untried.length) why.push(`no way to try ${untried.map(c => c.id).join(', ')} is written: write how the owner will try each one with buddy slice try set ${id} <criterion> --steps "<what to do>" --expect "<what to see>"`);
-    if ((s.data.screens || []).length) {   // the prototype's screens a change covers must be confirmed by the owner (R107, R116)
-      const known = knownScreens(repo); const pending = (s.data.screens || []).filter(n => !(known || []).some(k => k.name === n && k.origin === 'human'));
-      if (pending.length) why.push(`${pending.length === 1 ? 'a screen it covers is' : 'screens it covers are'} not confirmed by you in the prototype's manifest: ${pending.join(', ')} (buddy prototype card, then buddy prototype confirm)`);
-    }
     if (open.length) why.push(`blocking question(s) still open: ${open.map(q => `${q.situation} [${q.id}]`).join(' | ')}`);   // each by its text, id beside it (R78)
     // the library's Definition of Ready (AC3, D-2026-12-02-1f99): what applies and the owner has not confirmed (--met, --by owner) nor departed from; a mandatory item blocks
     // an item Buddy checks himself (its Checked by says Buddy, not the owner) is recorded met by him with what he checked, and never waits for the owner (fix-what-the-trial-found, AC1)

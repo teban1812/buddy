@@ -113,8 +113,18 @@ export function digest(repo, now, { since, staleMinutes, index } = {}) {
 
 // A newer version of the project's library (update-from-library, src/libupdate.mjs): what changed in what the project follows, in plain words.
 export const libraryChangeLine = x => `${x.title} (${x.rel}): ${x.kind}${x.drift ? `; the project edited it: kept as it is unless you add --force-file ${x.rel}` : ''}`;
+// When the library could not be read (say-when-library-unreadable): one line, why and what to do; credentials are given to git by the owner, never to Buddy.
+// An Azure DevOps organisation answers at two forms of address; git may keep credentials for only the one the owner uses daily.
+export const azureOther = u => { const m = /^https:\/\/(?:[^@/]+@)?(?:dev\.azure\.com\/([^/]+)|([^./]+)\.visualstudio\.com)\/(.+)$/i.exec(u || '');
+  return m ? (m[1] ? `https://${m[1]}.visualstudio.com/${m[3]}` : `https://dev.azure.com/${m[2]}/${m[3]}`) : null; };
+const UNREADABLE = {
+  credentials: n => `it asks for credentials. Sign in to it once with git so it keeps them: in a terminal, run git ls-remote ${n.library} and sign in when it asks${azureOther(n.library) ? ` (Azure DevOps also gives this library the address ${azureOther(n.library)}, which may already have your credentials if it is the one you use daily)` : ''}`,
+  missing: n => `its address does not exist: ${n.library}. Check it with whoever keeps the library (the Library line of docs/standards/ORIGIN.md)`,
+  refused: n => `it refused (git says: ${n.said}). Check that you can read ${n.library}`,
+};
 export function libraryNewsText(n) {
   if (!n) return '';
+  if (n.unreadable) return `\nBuddy could not ask your library for new versions: ${UNREADABLE[n.unreadable](n)}; Buddy asks again tomorrow.`;
   return ['', `Your library has a new version: ${n.latest} (the project follows ${n.pinned})`,
     ...(n.changes.length ? n.changes.map(x => `  - ${libraryChangeLine(x)}`) : ['  - nothing the project follows changed: only what is born with the project']),
     '  What is born with the project (the base application, its prerequisites, its business context and answers) stays as it is.',

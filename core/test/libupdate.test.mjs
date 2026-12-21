@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmp, run, g, put, project } from './_init.helper.mjs';
 import { readPin, libraryNews, libraryDifference, buddyNews } from '../src/libupdate.mjs';
-import { buddyNewsText } from '../src/digest.mjs';
+import { buddyNewsText, libraryNewsText, azureOther } from '../src/digest.mjs';
 
 // update-from-library: a project told when its library publishes a new version, and moved to it (or kept) when the owner decides. Local libraries
 // with version tags in temporary folders only: never the network, never the user's own home.
@@ -74,7 +74,7 @@ test('AC1: when the library publishes a new version, the digest and the board sa
   }
 });
 
-test('A2: the latest version is asked at most once a day, and nothing is said when the library cannot be reached', () => {
+test('A2: the latest version is asked at most once a day', () => {
   const lib = library(); const d = born(lib); publish(lib, V2, 'v1.1.0');
   assert.equal(libraryNews(d, NOW).latest, 'v1.1.0');
   publish(lib, { 'standards/general/design.md': '---\nlifecycle: evergreen\n---\n# Design rules\nTwo.\n' }, 'v1.2.0');
@@ -82,8 +82,53 @@ test('A2: the latest version is asked at most once a day, and nothing is said wh
   assert.equal(libraryNews(d, LATER).latest, 'v1.2.0', 'a day later: asked again');
   assert.match(read(d, '.gitignore'), /^\.buddy\/$/m);
   const gone = path.join(tmp(), 'moved-away'); fs.renameSync(lib, gone);
-  assert.equal(libraryNews(d, '2026-11-29T11:00:00Z'), null, 'unreachable: silent');
+  assert.equal(libraryNews(d, '2026-11-29T11:00:00Z').unreadable, 'missing', 'a library whose address no longer exists is said (say-when-library-unreadable)');
   const r = run(['digest'], d); assert.equal(r.status, 0, r.stderr);
+});
+
+// say-when-library-unreadable: why the library could not be read is kept in the daily check and said in one line, unless there is no internet.
+// git's own words are stubbed (never a real address that needs credentials).
+const failing = said => () => { throw Object.assign(new Error(`could not read the versions of the library: ${said}`), { git: said }); };
+const AZURE = "fatal: could not read Username for 'https://dev.azure.com': terminal prompts disabled";
+test('AC1: a library that asks for credentials is said once a day in one line, with the reason and what to do', () => {
+  const d = born(library()); const n = libraryNews(d, NOW, failing(AZURE));
+  assert.equal(n.unreadable, 'credentials');
+  const text = libraryNewsText(n).trim(); assert.equal(text.split('\n').length, 1, text);
+  assert.match(text, /^Buddy could not ask your library for new versions: it asks for credentials\./);
+  assert.match(text, /sign in/i); assert.match(text, /git ls-remote/);
+  assert.equal(libraryNews(d, '2026-11-26T20:00:00Z', () => 'v9.9.9').unreadable, 'credentials', 'the same day: the kept answer, not asked again');
+});
+
+test('step 3: an Azure DevOps library that asks for credentials names its other form of address, both ways', () => {
+  const dev = 'https://dev.azure.com/contoso/Shop/_git/team-library', vs = 'https://contoso.visualstudio.com/Shop/_git/team-library';
+  assert.equal(azureOther(dev), vs); assert.equal(azureOther(vs), dev); assert.equal(azureOther('https://contoso@dev.azure.com/contoso/Shop/_git/team-library'), vs);
+  assert.equal(azureOther('https://github.com/o/lib'), null);
+  const line = libraryNewsText({ library: dev, unreadable: 'credentials', said: AZURE }).trim(); assert.equal(line.split('\n').length, 1);
+  assert.ok(line.includes(`Azure DevOps also gives this library the address ${vs}, which may already have your credentials if it is the one you use daily`), line);
+  assert.ok(libraryNewsText({ library: vs, unreadable: 'credentials', said: AZURE }).includes(dev));
+  assert.doesNotMatch(libraryNewsText({ library: 'https://github.com/o/lib', unreadable: 'credentials', said: AZURE }), /Azure/);
+});
+
+test('AC1: a project with no internet shows nothing', () => {
+  for (const said of ["fatal: unable to access 'https://dev.azure.com/o/p/_git/lib/': Could not resolve host: dev.azure.com", 'spawnSync git ETIMEDOUT', "fatal: unable to access 'https://x/': Failed to connect to x port 443 after 75001 ms: Operation timed out"]) {
+    const d = born(library()); const n = libraryNews(d, NOW, failing(said));
+    assert.equal(n, null, said); assert.equal(libraryNewsText(n), '');
+  }
+});
+
+test('AC1 and AC2: the board and the digest say a library address that does not exist; once it can be read, the line goes and a newer version is offered', () => {
+  const lib = library(); const d = born(lib); publish(lib, V2, 'v1.1.0');
+  const gone = path.join(tmp(), 'moved-away'); fs.renameSync(lib, gone);
+  for (const cmd of ['board', 'digest']) {
+    const r = run([cmd], d); assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.match(/Buddy could not ask your library for new versions/g)?.length, 1, r.stdout);
+    assert.match(r.stdout, /Buddy could not ask your library for new versions: its address does not exist: /);
+  }
+  fs.renameSync(gone, lib); fs.rmSync(path.join(d, '.buddy', 'library-check.json'));   // the next day's check
+  for (const cmd of ['board', 'digest']) {
+    const r = run([cmd], d); assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /could not ask your library/); assert.match(r.stdout, /Your library has a new version: v1\.1\.0/);
+  }
 });
 
 test('AC2: buddy library update shows only the evergreen difference; with the owner\'s yes it applies it, moves the pin and leaves the rest untouched', () => {
@@ -209,6 +254,30 @@ test('AC2: a must rule whose text did not change and a reworded rule that is not
   assert.doesNotMatch(read(d, 'docs/standards/ORIGIN.md'), /Rules arriving[^\n]*SEC-1[23]/); assert.doesNotMatch(r.stdout, /SEC-1[23]/);
 });
 
+// AC1 of count-promoted-must-as-arriving: a prefer rule that becomes must with the same text arrives; one that stays prefer, or was already must, does not.
+function promoted() {
+  const lib = fs.mkdtempSync(path.join(tmp(), 'lib-')); g(lib, 'init -q');
+  put(lib, { ...V1, 'standards/general/security.md': TABLE([SEC1, OLD2, OLD3]) }); g(lib, 'add -A'); g(lib, 'commit -q -m v1'); g(lib, 'tag v1.0.0');
+  const d = born(lib); publish(lib, { 'standards/general/security.md': TABLE([SEC1, OLD2, OLD3.replace('| prefer |', '| must |')]) }, 'v1.1.0'); return d;
+}
+test('AC1: a prefer rule promoted to must with the same text is shown and recorded as arriving, marked promoted', () => {
+  const d = promoted(); const show = run(['library', 'update'], d); assert.equal(show.status, 0, show.stderr);
+  assert.match(show.stdout, /New or reworded must rules[^\n]*\n  - SEC-13 \(docs\/standards\/general\/security\.md\) promoted: Short functions\./);
+  assert.doesNotMatch(show.stdout, /  - SEC-1 \(|  - SEC-12 \(/, 'rules that did not change');
+  const r = run(['library', 'update', '--apply', '--by', 'owner'], d, { env: WHO }); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /New or reworded must rules: SEC-13\./);
+  assert.match(read(d, 'docs/standards/ORIGIN.md'), /^- Rules arriving with `v1\.1\.0` on \d{4}-\d{2}-\d{2}: SEC-13;/m);
+  assert.equal(g(d, 'status --porcelain').trim(), '');
+});
+test('a prefer rule promoted to must with a program check is recorded as arriving but does not move the baseline', () => {
+  const lib = fs.mkdtempSync(path.join(tmp(), 'lib-')); g(lib, 'init -q'); const PREFER = SEC9.replace('| must |', '| prefer |');
+  put(lib, { ...V1, 'standards/general/security.md': TABLE([SEC1, PREFER]), 'templates/x/.semgrep/buddy.yml': 'rules: []\n' }); g(lib, 'add -A'); g(lib, 'commit -q -m v1'); g(lib, 'tag v1.0.0');
+  const d = born(lib); publish(lib, { 'standards/general/security.md': TABLE([SEC1, SEC9]) }, 'v1.1.0');
+  const r = run(['library', 'update', '--apply', '--by', 'owner'], d, { env: WHO }); assert.equal(r.status, 0, r.stderr);
+  assert.match(read(d, 'docs/standards/ORIGIN.md'), /^- Rules arriving with `v1\.1\.0` on \d{4}-\d{2}-\d{2}: SEC-9;/m, 'recorded as arriving');
+  assert.equal(fs.existsSync(path.join(d, '.semgrep-baseline')), false, 'the baseline stays where it is');
+  assert.doesNotMatch(r.stdout, /Baseline:/);
+});
 test('a reworded must rule with a program check is recorded as arriving but leaves the baseline where the first move put it', () => {
   const lib = rulesLibrary(); const d = born(lib); publish(lib, NEXT, 'v1.1.0');
   assert.equal(run(['library', 'update', '--apply', '--by', 'owner'], d, { env: WHO }).status, 0);

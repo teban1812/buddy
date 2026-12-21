@@ -59,6 +59,13 @@ test('AC1, sample data: with no seed script the copy says it has none and that B
   G(d, 'worktree', 'remove', '--force', t.dir);
 });
 
+test('AC1, sample data: with no seed script but a setup of its own, the copy does not claim to have no sample data (the setup may load some)', () => {
+  const { d } = app({ name: 'shop', scripts: { setup: 'node setup.mjs', start: 'node dev.mjs start' } }); const t = tryCopy(d, { launch: () => 1 }); const text = tryCopyText(t);
+  assert.equal(t.seed, null); assert.equal(t.setup, true);
+  assert.match(text, /no seed script of its own, its setup may load sample data: look at the copy before telling the owner what to enter/); assert.doesNotMatch(text, /with no sample data/);
+  G(d, 'worktree', 'remove', '--force', t.dir);
+});
+
 test('AC1: the run started last time is stopped only when the saved process is still the test copy\'s; otherwise nothing is stopped and the log says why', () => {
   const { d } = app({ name: 'shop', scripts: { start: 'node server.js' } }); const t = tryCopy(d, { launch: () => 1 }); const pidFile = path.join(t.dir, '.buddy', 'try.pid');
   fs.writeFileSync(pidFile, String(process.pid));   // a number that now belongs to another process: this test's own

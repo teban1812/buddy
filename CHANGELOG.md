@@ -2,6 +2,13 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.1 (2026-12-24)
+
+**Working with Buddy**
+- On Claude Code, Sonnet now builds and Opus reviews, whatever model you talk to Buddy with. Before, the builder took your session's model, so Opus could end up reviewing its own work, at about twice the cost of building with Sonnet.
+- Opus builds in two cases only: when you ask for it on a large change, or when the review has returned the same piece twice. Sonnet reviews it then, and Buddy tells you.
+- Nothing changes in Antigravity.
+
 ## 0.9.0 (2026-12-21)
 
 The rough edges real use showed: Buddy says what it used to keep quiet, and you confirm only what you saw.

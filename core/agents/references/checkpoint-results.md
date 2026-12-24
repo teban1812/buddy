@@ -1,4 +1,4 @@
-Read this when a checkpoint's result is not clean: a screen the reviewer could not verify, a refusal because the whole test suite has not passed, a reviewer that did not run, or a round 3.
+Read this when a checkpoint's result is not clean: a screen the reviewer could not verify, a refusal because the whole test suite has not passed, a reviewer that did not run, or a slice returned twice (round 3).
 
 # Reading a checkpoint that is not clean
 
@@ -8,4 +8,6 @@ Read this when a checkpoint's result is not clean: a screen the reviewer could n
 
 **The reviewer did not run.** If the reviewer *did not run* because a check is red, first fix what is red. If it is something the owner approves and nothing can fix (a new dependency in a protected file), the reviewer runs anyway. Otherwise offer to run it with `--review-anyway 1`, and say it costs a few cents to under a dollar. Do not tell the owner a review can no longer be done: a delivered change goes back to `building` through `rework` and is checked again.
 
-**A round 3.** Stop retrying and put the matter to the owner in business language.
+**Returned twice.** On Claude Code, the correction after the second round with findings is built at the strong level and checked with `buddy checkpoint --model <balanced word>` (the words are in `buddy tools`), so another model reviews. That check is round 3.
+
+**A round 3 with findings still open.** Stop retrying and put the matter to the owner in business language.

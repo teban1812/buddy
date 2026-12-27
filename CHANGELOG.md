@@ -2,6 +2,14 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.2 (2026-12-27)
+
+**Working with Buddy**
+- On Antigravity, Buddy now separates who builds and who reviews out of the box: Gemini Helium builds (`high` effort; `low` for economical tasks) and Gemini Neon (`high`) reviews, replacing the obsolete `flash` default. Dev escalates to Orchestrator only when you ask on a large change or after two review returns, keeping a distinct reviewer model.
+- Buddy's main instructions now name model levels (`balanced`, `strong`) rather than provider model names across both Claude Code and Antigravity; Claude Code's defaults (`haiku`, `sonnet`, `opus`) stay unchanged.
+- The independent reviewer and answer-analysis calls on Antigravity now pass `--disable-slash-commands`, `--json-schema` (for structured verdicts), and read-only `--settings` permissions, preventing verdict parse failures and unintended file writes.
+- When Antigravity adds a new model family you have not seen before, `buddy tools` and `buddy digest` show one quiet notice without changing your configured levels; `buddy tools seen` dismisses it.
+
 ## 0.9.1 (2026-12-24)
 
 **Working with Buddy**

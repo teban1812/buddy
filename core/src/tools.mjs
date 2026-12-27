@@ -14,7 +14,10 @@ export const toolOfRuntime = r => Object.keys(RUNTIMES).find(t => t === r || RUN
 export const LEVELS = ['economical', 'balanced', 'strong'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const CLAUDE_WORDS = ['haiku', 'sonnet', 'opus'];
-const BASE_WORDS = { claude: { economical: 'haiku', balanced: 'sonnet', strong: 'opus' }, agy: { economical: 'flash', balanced: null, strong: null } };
+const BASE_WORDS = {
+  claude: { economical: { word: 'haiku' }, balanced: { word: 'sonnet' }, strong: { word: 'opus' } },
+  agy: { economical: { word: 'helium', effort: 'low' }, balanced: { word: 'helium', effort: 'high' }, strong: { word: 'neon', effort: 'high' } },
+};
 
 export const settingFile = (env = process.env) => path.join(env.BUDDY_HOME || path.join(os.homedir(), '.buddy'), 'environment.json');
 
@@ -57,7 +60,13 @@ export function effective(env = process.env) {
   const s = readSetting(env), found = findTools(env), here = runsIn(env, found);
   const dev = found.includes(here) || !found.length ? here : found[0], reviewer = dev;
   const levels = {};
-  for (const t of Object.keys(TOOLS)) { levels[t] = {}; for (const l of LEVELS) levels[t][l] = { word: BASE_WORDS[t][l], ...s.levels?.[t]?.[l] }; }
+  for (const t of Object.keys(TOOLS)) {
+    levels[t] = {};
+    for (const l of LEVELS) {
+      const saved = s.levels?.[t]?.[l];
+      levels[t][l] = saved && 'word' in saved && !('effort' in saved) ? { word: saved.word } : { ...BASE_WORDS[t][l], ...saved };
+    }
+  }
   return { found, runsIn: here, dev, reviewer, levels, notes: s.notes || [], file: settingFile(env) };
 }
 
@@ -97,7 +106,7 @@ export function resolveLevel(tool, level, { env = process.env, offer = offers(to
   let model = tool === 'claude' ? found[0] : found.find(m => effort && m.endsWith(`-${effort}`)) ?? found[0];
   let usedEffort;
   if (effort && !offer.efforts.includes(effort)) notes.push(`${TOOLS[tool]} offers no "${effort}" effort: it is ignored`);
-  else if (effort && tool === 'agy' && !model?.endsWith(`-${effort}`)) notes.push(`${model || 'the default model'} has no "${effort}" version: its default effort is used`);
+  else if (effort && tool === 'agy' && model && !model.endsWith(`-${effort}`)) notes.push(`${model} has no "${effort}" version: its default effort is used`);
   else if (effort && tool === 'claude') usedEffort = effort;
   return { tool, level, model, effort: usedEffort, notes };
 }
@@ -114,6 +123,28 @@ export function plan(role, level, { env = process.env, model } = {}) {
   return { tool, cmd, level, notes: r.notes, flags: [...(r.model ? ['--model', r.model] : []), ...(r.effort ? ['--effort', r.effort] : [])] };
 }
 
+// Passive new-model-family detection for Antigravity (R373, AC4, A1): seeds silently on first run, then alerts once per unseen family without changing levels.
+export const modelFamily = id => String(id || '').trim().toLowerCase().replace(new RegExp(`-(?:${[...EFFORTS, 'max'].join('|')})$`), '');
+export const modelFamilies = (models = []) => [...new Set(models.map(modelFamily).filter(Boolean))].sort();
+export function newModelNotice(tool = 'agy', { env = process.env, offer, save = true } = {}) {
+  if (tool !== 'agy') return null;
+  const o = offer ?? offers('agy', { env });
+  if (o.error || !o.models?.length) return null;
+  const current = modelFamilies(o.models), saved = readSetting(env).seenFamilies?.agy;
+  if (!Array.isArray(saved)) {
+    if (save) changeSetting(s => { (s.seenFamilies ??= {}).agy = current; }, env);
+    return null;
+  }
+  const seen = new Set(saved), added = current.filter(f => !seen.has(f));
+  if (!added.length) return null;
+  return { tool, families: added, text: `New Antigravity model ${added.length === 1 ? 'family' : 'families'} available: ${added.join(', ')}. Your configured levels were not changed; run buddy tools to review (buddy tools seen clears this notice).` };
+}
+export function acknowledgeModelFamilies(tool = 'agy', { env = process.env, offer } = {}) {
+  if (tool !== 'agy') return;
+  const o = offer ?? offers('agy', { env });
+  if (!o.error && o.models?.length) changeSetting(s => { (s.seenFamilies ??= {}).agy = modelFamilies(o.models); }, env);
+}
+
 // The corrections Buddy made for the owner's next summary, and the acknowledgement that clears them.
 export const pendingNotes = env => readSetting(env).notes || [];
 export const clearNotes = env => changeSetting(s => { delete s.notes; }, env);
@@ -123,7 +154,7 @@ export function setWord(tool, level, word, effort, env = process.env) {
   if (!(tool in TOOLS)) throw new Error(`the tool is one of ${Object.keys(TOOLS).join(', ')}, not ${tool}`);
   if (!LEVELS.includes(level)) throw new Error(`a level is one of ${LEVELS.join(', ')}, not ${level}`);
   if (effort && effort !== '-' && !EFFORTS.includes(effort) && effort !== 'max') throw new Error(`an effort is one of ${EFFORTS.join(', ')}, not ${effort}`);
-  changeSetting(s => { const slot = (((s.levels ??= {})[tool] ??= {})[level] ??= {}); slot.word = word === '-' ? null : word; if (effort) slot.effort = effort === '-' ? undefined : effort; }, env);
+  changeSetting(s => { const slot = (((s.levels ??= {})[tool] ??= {})[level] ??= {}); slot.word = word === '-' ? null : word; if (effort) slot.effort = effort === '-' ? null : effort; }, env);
 }
 export const resetSetting = (env = process.env) => { try { fs.unlinkSync(settingFile(env)); return true; } catch { return false; } };
 

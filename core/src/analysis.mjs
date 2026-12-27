@@ -49,12 +49,16 @@ export async function analyseAnswers({ request, context, batch, ask, date }) {
   return { followupBatch, defaults: a.defaults_assumed, warnings: a.warnings };
 }
 
+export const AGY_ANALYSIS_SETTINGS = JSON.stringify({
+  permissions: { deny: ['write_file(*)', 'edit_file(*)', 'command(*)'] },
+});
+
 // Asks for the economical level of the tool Dev builds with (`claude -p`, or `agy -p` when that is the tool); what the level could not be turned into goes to `onNote`.
 export function claudeAsk({ model, onCost = () => {}, onNote = n => console.error(`NOTE: ${n}`), env = process.env } = {}) {
   let p;
   return async prompt => {
     if (!p) { p = plan('analysis', 'economical', { env, model }); p.notes.forEach(onNote); }
-    if (p.tool === 'agy') { const r = spawnSync(p.cmd, [...p.flags, `-p=${prompt}`], { encoding: 'utf8', maxBuffer: 1 << 24 }); if (r.error || r.status) throw new Error(`agy gave no answer (${r.error?.code || `exit ${r.status}`})`); return r.stdout; }
+    if (p.tool === 'agy') { const r = spawnSync(p.cmd, [...p.flags, '--disable-slash-commands', '--settings', AGY_ANALYSIS_SETTINGS, `-p=${prompt}`], { encoding: 'utf8', maxBuffer: 1 << 24 }); if (r.error || r.status) throw new Error(`agy gave no answer (${r.error?.code || `exit ${r.status}`})`); return r.stdout; }
     const r = spawnSync(p.cmd, ['-p', prompt, ...p.flags, '--allowedTools', '', '--max-turns', '2', '--output-format', 'json'], { encoding: 'utf8', input: '', maxBuffer: 1 << 24 });
     const o = JSON.parse(r.stdout); onCost(o.total_cost_usd || 0); return o.result;
   };

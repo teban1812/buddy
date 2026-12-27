@@ -12,7 +12,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy library --show` | Say which library a new project would use, and why (and, in a project, its companion library's folder). |
 | `buddy library --local <folder>` | In a project, once: where its companion library's clone is on this machine, so the independent reviewer of every checkpoint sees the work a change commits there. Kept in the project's local git configuration, never committed. |
 | `buddy feedback --factory <folder>` | Choose the folder where your feedback notes go. |
-| `buddy tools` | Show which tools this machine has and the model word of each level, and change them (`buddy tools word <tool> <level> <word> [<effort>]`, `buddy tools reset`). Kept in your home folder, not in the project. |
+| `buddy tools` | Show which tools this machine has, the model word of each level, and any new Antigravity model family notice; change levels (`buddy tools word <tool> <level> <word> [<effort>]`), acknowledge notices (`buddy tools seen`), or reset (`buddy tools reset`). Kept in your home folder, not in the project. |
 | `buddy tools language <en or es>` | The language of the panels beside the conversation (English by default). |
 
 ## When a project is born

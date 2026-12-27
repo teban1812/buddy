@@ -118,6 +118,38 @@ export function verdictIn(text) {
 }
 
 export const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(git show:*)', 'Bash(git diff:*)', 'Bash(git log:*)'];
+export const AGY_REVIEWER_SETTINGS = JSON.stringify({
+  permissions: {
+    allow: ['command(git show)', 'command(git diff)', 'command(git log)'],
+    deny: ['write_file(*)', 'edit_file(*)'],
+  },
+});
+
+// JSON schema passed to Antigravity's --json-schema so structured verdicts parse cleanly without prose-wrapping errors (R373, AC3).
+export function reviewerVerdictSchema(prototype = false) {
+  const properties = {
+    does_what_was_asked: { type: 'boolean' },
+    weakens_or_hides_checks: { type: 'boolean' },
+    unspecified_decisions: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, costly: { type: 'boolean' } }, required: ['text', 'costly'] } },
+    details: { type: 'string' },
+    mixed_voice: { type: 'array', items: { type: 'string' } },
+    standards_broken: { type: 'array', items: { type: 'string' } },
+    criteria_not_met: { type: 'array', items: { type: 'string' } },
+    howto_problems: { type: 'array', items: { type: 'string' } },
+    examples_untested: { type: 'array', items: { type: 'string' } },
+    rules: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, answer: { type: 'string', enum: ['met', 'not met', 'does not apply'] }, why: { type: 'string' } }, required: ['id', 'answer', 'why'] } },
+    edited_tests: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, weakened: { type: 'boolean' }, why: { type: 'string' } }, required: ['file', 'weakened', 'why'] } },
+    scan_flags: { type: 'array', items: { type: 'object', properties: { item: { type: 'string' }, justified: { type: 'boolean' }, why: { type: 'string' } }, required: ['item', 'justified', 'why'] } },
+  };
+  const required = ['does_what_was_asked', 'weakens_or_hides_checks', 'unspecified_decisions', 'details'];
+  if (prototype) {
+    properties.undeclared_divergences = { type: 'array', items: { type: 'string' } };
+    properties.doubtful_departures = { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, why: { type: 'string' } }, required: ['id', 'why'] } };
+    properties.not_verified = { type: 'array', items: { type: 'object', properties: { screen: { type: 'string' }, why: { type: 'string' }, how_to_verify: { type: 'string' } }, required: ['screen', 'why', 'how_to_verify'] } };
+    required.push('undeclared_divergences', 'doubtful_departures', 'not_verified');
+  }
+  return { type: 'object', properties, required };
+}
 
 // Reads the stream of a reviewer session (`--output-format stream-json`, Claude Code or Antigravity): its verdict, the cost, and what it opened.
 // `read` are the paths it read or searched, `commands` the git commands it ran; the checkpoint uses them to know which files of the work the reviewer really saw.
@@ -162,7 +194,10 @@ export function claudeReviewer({ model, maxTurns = 40, spawn = spawnSync, env = 
   const f = (prompt, ctx = {}) => {
     p ??= plan('reviewer', 'balanced', { env, model });
     const cwd = ctx.repo || process.cwd(), dirs = (ctx.dirs || []).flatMap(d => ['--add-dir', d]);   // more folders it may read: the companion library (R318)
-    const rv = p.tool === 'agy' ? spawn(p.cmd, [...p.flags, ...dirs, '--output-format', 'stream-json', `-p=${prompt}`], { encoding: 'utf8', maxBuffer: 1 << 28, cwd })
+    const isConsistency = Boolean(ctx.consistency ?? /^## Two reviews of the SAME content disagree$/m.test(prompt));
+    const isProto = Boolean(ctx.prototype ?? /^## Prototype screens this change covers$/m.test(prompt));
+    const agyFlags = ['--disable-slash-commands', '--settings', AGY_REVIEWER_SETTINGS, ...(isConsistency ? [] : ['--json-schema', JSON.stringify(reviewerVerdictSchema(isProto))])];
+    const rv = p.tool === 'agy' ? spawn(p.cmd, [...p.flags, ...dirs, ...agyFlags, '--output-format', 'stream-json', `-p=${prompt}`], { encoding: 'utf8', maxBuffer: 1 << 28, cwd })
       : spawn(p.cmd, ['-p', ...p.flags, ...dirs, '--allowedTools', REVIEWER_TOOLS.join(','), '--max-turns', String(maxTurns), '--output-format', 'stream-json', '--verbose'], { encoding: 'utf8', input: prompt, maxBuffer: 1 << 28, cwd });
     const text = String(rv.stdout || '').trim();
     let o = parseReviewerStream(rv.stdout);
@@ -353,6 +388,7 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   // 2. independent review: fresh read-only session, only request + diff
   const diff = view.text;
   const proto = sl ? screensBrief(repo, sl.data.screens) : null;      // the screens the change covers, the same text Dev received (R119)
+  if (proto) rctx.prototype = true;
   const given = sl ? reviewInputs(repo, { ...sl.data, assumptions: [...(sl.change ? readSlice(repo, sl.change).data.assumptions || [] : []), ...(sl.data.assumptions || [])] }) : undefined;   // a piece builds on its change's assumptions too
   if (given) given.rules = pick(repo, { ...sl.data, id: slice }, { files: own.files ? [...new Set(own.files.map(f => f.file))] : own.paths || [], final: true });   // the check's pick wins over the hand-over's (AC2)
   // The reviewer costs money and a red validate already needs a human: it runs only when validate is green (it is then not asked, and says so).
@@ -398,7 +434,7 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   let consistency = null;
   if (reviewer.agent && !review.not_run && !reviewWasReused && contentHash && prev && prev.content_hash === contentHash && kinds(prev.review) !== kinds(review)) {
     const before = prev.review_input?.reviewer_opened || [];
-    const ask = reviewer(`${prompt}\n\n## Two reviews of the SAME content disagree\nThe measured content is identical to the previous round (same fingerprint ${contentHash}), but the verdicts differ. Find out why.\n\nEarlier round: ${JSON.stringify({ ...prev.review, cost: undefined, opened: undefined })}\nFiles it opened: ${before.join(', ') || '(not recorded)'}\n\nThis round: ${JSON.stringify(review)}\nFiles it opened: ${readNow.join(', ') || '(none)'}\n\nOpen what you need (the files that only one round read, the criteria, the standards, Buddy's own instructions in core/agents/ and core/skills/). Decide which verdict is right for this content, and whether the finding holds. Reply with ONLY a JSON object: {"cause": "different_files_read"|"different_reading_of_a_criterion"|"chance"|"unknown", "holds": "earlier"|"this"|"neither", "finding_holds": true|false, "explanation": "two or three sentences naming the files"}`, rctx);
+    const ask = reviewer(`${prompt}\n\n## Two reviews of the SAME content disagree\nThe measured content is identical to the previous round (same fingerprint ${contentHash}), but the verdicts differ. Find out why.\n\nEarlier round: ${JSON.stringify({ ...prev.review, cost: undefined, opened: undefined })}\nFiles it opened: ${before.join(', ') || '(not recorded)'}\n\nThis round: ${JSON.stringify(review)}\nFiles it opened: ${readNow.join(', ') || '(none)'}\n\nOpen what you need (the files that only one round read, the criteria, the standards, Buddy's own instructions in core/agents/ and core/skills/). Decide which verdict is right for this content, and whether the finding holds. Reply with ONLY a JSON object: {"cause": "different_files_read"|"different_reading_of_a_criterion"|"chance"|"unknown", "holds": "earlier"|"this"|"neither", "finding_holds": true|false, "explanation": "two or three sentences naming the files"}`, { ...rctx, consistency: true });
     const { opened: o3, ...why } = ask;
     const found = typeof why.finding_holds === 'boolean' && why.cause && why.cause !== 'unknown' && why.holds !== 'neither';
     consistency = { content: contentHash, earlier: { round: prev.round ?? null, verdict: kinds(prev.review) || 'clean', opened: before }, now: { verdict: kinds(review) || 'clean', opened: readNow }, only_earlier: before.filter(f => !readNow.includes(f)), only_now: readNow.filter(f => !before.includes(f)), cause: why.cause ?? null, holds: why.holds ?? null, finding_holds: typeof why.finding_holds === 'boolean' ? why.finding_holds : null, explanation: why.explanation ?? '', explained: found, ...(why.cost !== undefined ? { cost: why.cost } : {}) };

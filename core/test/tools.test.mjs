@@ -9,7 +9,7 @@ import { effective, findTools, toolCommand, offers, resolveLevel, readSetting, s
 
 // The setting of each environment (support-antigravity, step 3). No model is called: the tools are stand-in programs on a scratch PATH that print a model list.
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'buddy.mjs');
-const LIST = ['gemini-4-neon-high\tNeon (High)', 'gemini-4-neon-low\tNeon (Low)', 'gemini-4-argon-medium\tArgon', 'gemini-3.8-flash-high\tFlash (High)', 'gemini-3.8-flash-low\tFlash (Low)'];
+const LIST = ['gemini-4-neon-high\tNeon (High)', 'gemini-4-neon-low\tNeon (Low)', 'gemini-helium-high\tGemini Helium (High)', 'gemini-helium-low\tGemini Helium (Low)', 'gemini-4-argon-medium\tArgon', 'gemini-3.8-flash-high\tFlash (High)', 'gemini-3.8-flash-low\tFlash (Low)'];
 function machine(tools, models = LIST) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tools-')); const bin = path.join(d, 'bin'); fs.mkdirSync(bin);
   for (const t of tools) { fs.writeFileSync(path.join(bin, t), `#!/bin/sh\nprintf 'Fetching available models...\\n'\n${models.map(m => `printf '${m.replace('\t', '\\t')}\\n'`).join('\n')}\n`); fs.chmodSync(path.join(bin, t), 0o755); }
@@ -35,14 +35,24 @@ test('a setting from before R238 that named a tool per role is ignored: Dev and 
   e = effective({ ...env, BUDDY_TOOL: 'agy' }); assert.deepEqual([e.runsIn, e.dev, e.reviewer], ['agy', 'agy', 'agy']);
 });
 
-test('base words per level and tool: Claude haiku, sonnet, opus; Antigravity flash for the economical and the tool\'s default for the others; the command shows what each tool offers', { skip: !posix }, () => {
+test('base words per level and tool: Claude haiku, sonnet, opus; Antigravity helium (low), helium (high), neon (high); the command shows what each tool offers', { skip: !posix }, () => {
   const m = machine(['claude', 'agy']);
-  assert.deepEqual(offers('agy', { env: m.env }).models, ['gemini-4-neon-high', 'gemini-4-neon-low', 'gemini-4-argon-medium', 'gemini-3.8-flash-high', 'gemini-3.8-flash-low']);
+  assert.deepEqual(offers('agy', { env: m.env }).models, ['gemini-4-neon-high', 'gemini-4-neon-low', 'gemini-helium-high', 'gemini-helium-low', 'gemini-4-argon-medium', 'gemini-3.8-flash-high', 'gemini-3.8-flash-low']);
   assert.deepEqual(['economical', 'balanced', 'strong'].map(l => resolveLevel('claude', l, { env: m.env }).model), ['haiku', 'sonnet', 'opus']);
-  assert.equal(resolveLevel('agy', 'economical', { env: m.env }).model, 'gemini-3.8-flash-high');
-  const r = resolveLevel('agy', 'strong', { env: m.env }); assert.equal(r.model, undefined); assert.match(r.notes[0], /default model is used/);
+  assert.deepEqual(['economical', 'balanced', 'strong'].map(l => resolveLevel('agy', l, { env: m.env }).model), ['gemini-helium-low', 'gemini-helium-high', 'gemini-4-neon-high']);
+  assert.deepEqual(plan('dev', 'balanced', { env: { ...m.env, BUDDY_TOOL: 'agy' } }).flags, ['--model', 'gemini-helium-high']);
+  assert.deepEqual(plan('reviewer', 'balanced', { env: { ...m.env, BUDDY_TOOL: 'agy' } }).flags, ['--model', 'gemini-4-neon-high']);
+  // Free/Plus plan without neon: existing R226 fallback uses Antigravity's default model for strong with a note (A2)
+  const freeOffer = { models: ['gemini-helium-low', 'gemini-helium-high'], efforts: ['low', 'high'] };
+  const freeStrong = resolveLevel('agy', 'strong', { env: m.env, offer: freeOffer, save: false });
+  assert.equal(freeStrong.model, undefined);
+  assert.match(freeStrong.notes[0], /default model is used/);
   const out = spawnSync(process.execPath, [BIN, 'tools'], { encoding: 'utf8', env: m.env });
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /Antigravity offers: gemini-4-neon-high/); assert.match(out.stdout, /efforts: low, medium, high/); assert.match(out.stdout, /Claude Code offers: haiku, sonnet, opus/);
+  assert.match(out.stdout, /economical\s+word helium \+ low -> gemini-helium-low/);
+  assert.match(out.stdout, /balanced\s+word helium \+ high -> gemini-helium-high/);
+  assert.match(out.stdout, /strong\s+word neon \+ high -> gemini-4-neon-high/);
+  assert.doesNotMatch(out.stdout, /New Antigravity model/, 'first run seeds catalog silently (A1)');
   const set = spawnSync(process.execPath, [BIN, 'tools', 'word', 'agy', 'strong', 'neon', 'high'], { encoding: 'utf8', env: m.env });
   assert.equal(set.status, 0, set.stderr); assert.match(set.stdout, /strong\s+word neon \+ high -> gemini-4-neon-high/);
   assert.equal(spawnSync(process.execPath, [BIN, 'tools', 'word', 'agy', 'huge', 'x'], { encoding: 'utf8', env: m.env }).status, 1);
@@ -114,7 +124,16 @@ test('in Antigravity the review is a fresh agy session with --output-format stre
   let call; const rv = claudeReviewer({ env, spawn: (cmd, args, o) => { call = { cmd, args, o }; return spawnSync(cmd, args, { ...o, env }); } });
   const r = rv('the prompt'); assert.equal(r.does_what_was_asked, true); assert.equal(rv.agent, true, 'agy runs in agent mode with stream-json');
   assert.deepEqual(r.opened.read, ['/repo/core/src/init.mjs']);
-  assert.equal(call.cmd, 'agy'); assert.deepEqual(call.args, ['--model', 'gemini-4-neon-high', '--output-format', 'stream-json', '-p=the prompt']); assert.equal(call.o.input, undefined);
+  assert.equal(call.cmd, 'agy');
+  assert.deepEqual(call.args.slice(0, 3), ['--model', 'gemini-4-neon-high', '--disable-slash-commands']);
+  assert.equal(call.args[3], '--settings');
+  assert.deepEqual(JSON.parse(call.args[4]).permissions.deny, ['write_file(*)', 'edit_file(*)']);
+  assert.equal(call.args[5], '--json-schema');
+  assert.equal(JSON.parse(call.args[6]).required.includes('does_what_was_asked'), true);
+  assert.equal(JSON.parse(call.args[6]).required.includes('undeclared_divergences'), false);
+  assert.ok(!call.args.includes('--mode'), 'must not pass --mode plan (X3)');
+  assert.deepEqual(call.args.slice(7), ['--output-format', 'stream-json', '-p=the prompt']);
+  assert.equal(call.o.input, undefined);
   assert.equal(fs.readFileSync(path.join(m.env.PATH, 'argv'), 'utf8').split('\n')[0], '--model');
   // plain-text fallback when an older stub or non-JSON reply returns plain text
   const plain = claudeReviewer({ env, spawn: () => ({ status: 0, stdout: `Here it is:\n${VERDICT}`, stderr: '' }) })('p');
@@ -131,7 +150,7 @@ test('the analysis runs through agy at the economical level when Dev builds ther
   try {
     const notes = []; const ask = claudeAsk({ env, onNote: n => notes.push(n) });
     assert.equal((await ask('what now')).trim(), 'request');
-    assert.deepEqual(fs.readFileSync(path.join(m.env.PATH, 'argv'), 'utf8').split('\n').slice(0, 2), ['--model', 'gemini-3.8-flash-high']);
+    assert.deepEqual(fs.readFileSync(path.join(m.env.PATH, 'argv'), 'utf8').split('\n').slice(0, 2), ['--model', 'gemini-helium-low']);
     assert.deepEqual(notes, []);
   } finally { process.env.PATH = was; }
 });
@@ -181,4 +200,37 @@ test('buddy tools language <en|es> keeps the language of the panels in the setti
   const bad = tools('language', 'fr'); assert.equal(bad.status, 1); assert.match(bad.stderr, /not "fr"/);
   assert.equal(tools('language').status, 2);
   assert.match(tools('language', 'en').stdout, /English \(en\), set by you/, 'a no is kept too, so Buddy does not ask again');
+});
+
+test('AC4/A1: passive new-model-family detection seeds silently on first run, alerts once per unseen family without changing levels, and clears on buddy tools seen', { skip: !posix }, () => {
+  const m = machine(['agy'], ['gemini-helium-low\tHelium (Low)', 'gemini-helium-high\tHelium (High)', 'gemini-4-neon-high\tNeon (High)']);
+  setWord('agy', 'balanced', 'helium', 'medium', m.env);
+  // First run: seeds silently with no notice
+  const first = spawnSync(process.execPath, [BIN, 'tools'], { encoding: 'utf8', env: m.env });
+  assert.equal(first.status, 0, first.stderr);
+  assert.doesNotMatch(first.stdout, /New Antigravity model/);
+  assert.deepEqual(readSetting(m.env).seenFamilies.agy, ['gemini-4-neon', 'gemini-helium']);
+
+  // Adding a new effort variant of an existing family triggers no notice
+  const m2 = machine(['agy'], ['gemini-helium-low\tHelium (Low)', 'gemini-helium-high\tHelium (High)', 'gemini-helium-xhigh\tHelium (XHigh)', 'gemini-4-neon-high\tNeon (High)']);
+  fs.mkdirSync(path.dirname(settingFile(m2.env)), { recursive: true });
+  fs.writeFileSync(settingFile(m2.env), fs.readFileSync(settingFile(m.env), 'utf8'));
+  const sameFam = spawnSync(process.execPath, [BIN, 'tools'], { encoding: 'utf8', env: m2.env });
+  assert.doesNotMatch(sameFam.stdout, /New Antigravity model/);
+
+  // Adding a new family triggers ONE notice naming the new family without altering configured levels
+  const m3 = machine(['agy'], ['gemini-helium-low\tHelium (Low)', 'gemini-helium-high\tHelium (High)', 'gemini-4-neon-high\tNeon (High)', 'gemini-5-krypton-low\tKrypton (Low)', 'gemini-5-krypton-high\tKrypton (High)']);
+  fs.mkdirSync(path.dirname(settingFile(m3.env)), { recursive: true });
+  fs.writeFileSync(settingFile(m3.env), fs.readFileSync(settingFile(m.env), 'utf8'));
+  const alert = spawnSync(process.execPath, [BIN, 'tools'], { encoding: 'utf8', env: m3.env });
+  assert.equal(alert.status, 0, alert.stderr);
+  assert.match(alert.stdout, /New Antigravity model family available: gemini-5-krypton\./);
+  assert.equal((alert.stdout.match(/New Antigravity model/g) || []).length, 1);
+  assert.deepEqual(readSetting(m3.env).levels.agy.balanced, { word: 'helium', effort: 'medium' });
+
+  // Running buddy tools seen acknowledges the catalog and clears the notice
+  const seen = spawnSync(process.execPath, [BIN, 'tools', 'seen'], { encoding: 'utf8', env: m3.env });
+  assert.equal(seen.status, 0, seen.stderr);
+  assert.doesNotMatch(seen.stdout, /New Antigravity model/);
+  assert.ok(readSetting(m3.env).seenFamilies.agy.includes('gemini-5-krypton'));
 });

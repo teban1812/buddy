@@ -178,3 +178,26 @@ test('14-day route counts slices by kind and settled quick fixes in window', () 
   assert.deepEqual(quiet.routes, {});
   assert.doesNotMatch(digestText(quiet), /Routes used/);
 });
+
+test('AC4: digestText and buddy digest CLI show one notice when Antigravity has an unseen model family', { skip: process.platform === 'win32' }, () => {
+  const d = repo(); building(d, 'A', at(8));
+  const x = digest(d, iso(10));
+  x.new_models = { tool: 'agy', families: ['gemini-5-krypton'], text: 'New Antigravity model family available: gemini-5-krypton. Your configured levels were not changed; run buddy tools to review (buddy tools seen clears this notice).' };
+  const t = digestText(x);
+  assert.match(t, /New Antigravity model family available: gemini-5-krypton\./);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-agy-'));
+  const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin);
+  const home = path.join(tmp, 'home'); fs.mkdirSync(home);
+  fs.writeFileSync(path.join(home, 'environment.json'), JSON.stringify({ seenFamilies: { agy: ['gemini-helium'] }, levels: { agy: { balanced: { word: 'helium', effort: 'high' } } } }));
+  fs.writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\nprintf "gemini-helium-high\\tHelium (High)\\ngemini-5-krypton-high\\tKrypton (High)\\n"\n');
+  fs.chmodSync(path.join(bin, 'agy'), 0o755);
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, BUDDY_HOME: home };
+  const out = spawnSync(process.execPath, [BIN, '--repo', d, '--now', iso(10)], { encoding: 'utf8', env });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /New Antigravity model family available: gemini-5-krypton\./);
+  assert.equal((out.stdout.match(/New Antigravity model/g) || []).length, 1);
+  const json = JSON.parse(spawnSync(process.execPath, [BIN, '--repo', d, '--now', iso(10), '--json'], { encoding: 'utf8', env }).stdout);
+  assert.deepEqual(json.new_models.families, ['gemini-5-krypton']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'environment.json'), 'utf8')).levels.agy.balanced, { word: 'helium', effort: 'high' });
+});

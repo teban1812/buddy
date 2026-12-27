@@ -146,6 +146,7 @@ export function digestText(d) {
   if (d.departures?.length) o.push('', departuresHead(d.departures), ...d.departures.map(x => `  - ${departureText(x)}`));   // every one, not only since the last look (R312)
   if (d.buddy) o.push(buddyNewsText(d.buddy));
   if (d.library) o.push(libraryNewsText(d.library));   // a newer version of the library (update-from-library)
+  if (d.new_models) o.push('', d.new_models.text);   // unseen Antigravity model family (R373, AC4)
   if (d.stalled.length) o.push('', `Possibly stalled (${d.stalled.length})`, ...d.stalled.map(s => `  - ${s.title} [${s.id}]: Dev ${s.dev} last seen ${s.ago} ago`));
   if (d.changed.length) o.push('', `Changed${d.first ? '' : ' since then'} (${d.changed.length})`, ...d.changed.map(c => `  ${c.id}  ${c.status.padEnd(9)} ${[c.title, c.steps.total ? `[${c.steps.done}/${c.steps.total}]` : null, `· ${c.ago} ago`, pulseText(c.pulse)].filter(Boolean).join('  ')}`));
   if (d.checkpoints.length) o.push('', `Checkpoints run (${d.checkpoints.length}, ${d.checkpoints.filter(c => c.exceptions).length} with exceptions)`, ...d.checkpoints.map(c => `  ${c.slice ? named(c.title, c.slice) : '(no slice)'}  ${c.exceptions ? `${c.exceptions} exception(s): ${c.reasons.slice(0, 2).join(' | ').slice(0, 140)}` : 'clean'}`));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReviewerStream, filesOpened, reviewerPrompt, REVIEWER_TOOLS } from '../src/checkpoint.mjs';
+import { parseReviewerStream, filesOpened, reviewerPrompt, reviewerVerdictSchema, REVIEWER_TOOLS } from '../src/checkpoint.mjs';
 
 const ev = o => JSON.stringify(o);
 const stream = [
@@ -123,4 +123,41 @@ test('AC1: parseReviewerStream parses Antigravity stream-json tool events (read_
   const noVerdict = parseReviewerStream(ev({ event: 'result', result: { status: 'SUCCESS', response: 'I could not finish' } }));
   assert.equal(noVerdict.ended, true); assert.equal(noVerdict.review.does_what_was_asked, null);
   assert.match(noVerdict.review.details, /^reviewer failed: it answered "I could not finish"/);
+});
+
+test('AC3: Antigravity reviewer passes --disable-slash-commands and --json-schema for plain and prototype verdict shapes, never --mode plan, and skips schema for consistency prompts', { skip: process.platform === 'win32' }, () => {
+  const plainSchema = reviewerVerdictSchema(false);
+  assert.deepEqual(plainSchema.required, ['does_what_was_asked', 'weakens_or_hides_checks', 'unspecified_decisions', 'details']);
+  assert.equal('undeclared_divergences' in plainSchema.properties, false);
+  const protoSchema = reviewerVerdictSchema(true);
+  assert.ok(protoSchema.required.includes('undeclared_divergences'));
+  assert.ok(protoSchema.required.includes('doubtful_departures'));
+  assert.ok(protoSchema.required.includes('not_verified'));
+
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-rv-'));
+  const bin = path.join(d, 'bin'); fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\nif [ "$1" = models ]; then\nprintf "gemini-helium-high\\tHelium (High)\\ngemini-4-neon-high\\tNeon (High)\\n"\nfi\n');
+  fs.chmodSync(path.join(bin, 'agy'), 0o755);
+  const env = { PATH: bin, BUDDY_HOME: path.join(d, 'home'), BUDDY_TOOL: 'agy' };
+  const calls = [];
+  const rv = claudeReviewer({ env, spawn: (cmd, args) => { calls.push({ cmd, args }); return { status: 0, stdout: JSON.stringify({ event: 'result', result: { response: '{"does_what_was_asked": true, "weakens_or_hides_checks": false, "unspecified_decisions": [], "details": "ok"}' } }), stderr: '' }; } });
+  rv(reviewerPrompt('req', 'diff'), { repo: d });
+  rv(reviewerPrompt('req', 'diff', { screens: 'S1', divergences: [] }), { repo: d, prototype: true });
+  rv('prompt\n\n## Two reviews of the SAME content disagree\n...', { repo: d, consistency: true });
+
+  for (const c of calls) {
+    assert.ok(c.args.includes('--disable-slash-commands'));
+    assert.ok(!c.args.includes('--mode'), 'X3: must never pass --mode plan');
+    const stIdx = c.args.indexOf('--settings');
+    assert.ok(stIdx >= 0, 'must pass read-only --settings for agy reviewer');
+    const st = JSON.parse(c.args[stIdx + 1]);
+    assert.deepEqual(st.permissions.allow, ['command(git show)', 'command(git diff)', 'command(git log)']);
+    assert.deepEqual(st.permissions.deny, ['write_file(*)', 'edit_file(*)']);
+  }
+  const s0 = JSON.parse(calls[0].args[calls[0].args.indexOf('--json-schema') + 1]);
+  assert.equal(s0.required.includes('undeclared_divergences'), false);
+  const s1 = JSON.parse(calls[1].args[calls[1].args.indexOf('--json-schema') + 1]);
+  assert.equal(s1.required.includes('undeclared_divergences'), true);
+  assert.equal(s1.required.includes('not_verified'), true);
+  assert.equal(calls[2].args.includes('--json-schema'), false, 'consistency follow-up expects a different JSON shape');
 });

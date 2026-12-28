@@ -2,6 +2,12 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.5 (2026-12-27)
+
+**The library**
+- Buddy waits up to 20 seconds for a slow library (Azure DevOps) when a session starts, not 5, and up to two minutes when you ask to update; he says when it did not answer in time.
+- A check of the library that got no answer no longer counts as "nothing new" for the whole day: Buddy keeps what he knew and asks again in an hour.
+
 ## 0.9.4 (2026-12-27)
 
 **The panels (0.4.0; update them with Buddy)**

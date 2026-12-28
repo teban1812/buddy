@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmp, run, g, put, project } from './_init.helper.mjs';
-import { readPin, libraryNews, libraryDifference, buddyNews, buddyVersions, libraryFollowed } from '../src/libupdate.mjs';
+import { readPin, newestTag, unreadable, libraryNews, libraryDifference, buddyNews, buddyVersions, libraryFollowed } from '../src/libupdate.mjs';
 import { buddyNewsText, libraryNewsText, azureOther } from '../src/digest.mjs';
 
 // update-from-library: a project told when its library publishes a new version, and moved to it (or kept) when the owner decides. Local libraries
@@ -329,4 +329,15 @@ test('the library the project follows is told by name and version, with a newer 
   put(d, { 'docs/standards/ORIGIN.md': '# Origin\n\n- Library: `https://example.com/x/our-library.git`\n- Version requested: `v1.0.0`\n' });
   assert.deepEqual(libraryFollowed(d, null), { name: 'our-library', version: 'v1.0.0', newer: null });
   assert.equal(libraryFollowed(d, { latest: 'v1.1.0' }).newer, 'v1.1.0'); assert.equal(libraryFollowed(d, { unreadable: 'credentials' }).newer, null);
+});
+
+test('a library that does not answer in time is told apart, and keeps what was known: asked again in an hour, not taken as nothing new for a day', () => {
+  const lib = library(); const d = born(lib); publish(lib, V2, 'v1.1.0');
+  const late = () => newestTag({ library: lib, local: true }, 1);
+  assert.throws(late, e => e.slow === true && unreadable(e.git) === null);
+  const real = () => newestTag({ library: lib, local: true });
+  assert.equal(libraryNews(d, '2026-11-26T10:00:00Z', late), null, 'nothing known yet: silent');
+  assert.equal(libraryNews(d, '2026-11-26T10:30:00Z', real), null, 'within the hour: not asked again');
+  assert.equal(libraryNews(d, '2026-11-26T11:30:00Z', real).latest, 'v1.1.0', 'after it: asked again, the same day');
+  assert.equal(libraryNews(d, '2026-11-27T12:00:00Z', late).latest, 'v1.1.0', 'too slow the next day: what was known stays');
 });

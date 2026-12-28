@@ -32,8 +32,9 @@ export function readPin(repo) {
 export function newestTag(pin, timeout = 20000) {
   const r = pin.local ? spawnSync('git', ['tag'], { cwd: pin.library, encoding: 'utf8', timeout })
     : spawnSync('git', ['ls-remote', '--tags', pin.library], { cwd: os.tmpdir(), encoding: 'utf8', timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-  const git = (r.stderr || r.error?.message || '').trim().split('\n').pop() || 'git gave no reason';
-  if (r.status !== 0) throw Object.assign(new Error(`could not read the versions of the library ${pin.library}: ${git}`), { git });
+  const slow = r.error?.code === 'ETIMEDOUT';   // it did not answer in time: no reason to read in what git had written until then
+  const git = slow ? `timed out after ${timeout / 1000} seconds` : (r.stderr || r.error?.message || '').trim().split('\n').pop() || 'git gave no reason';
+  if (r.status !== 0) throw Object.assign(new Error(`could not read the versions of the library ${pin.library}: ${git}`), { git, slow });
   return latestTag(r.stdout.split('\n').map(l => (l.includes('\t') ? l.split('\t')[1] : l).trim().replace(/^refs\/tags\//, '').replace(/\^\{\}$/, '')).filter(Boolean));
 }
 // Why the library could not be read, from git's own words (say-when-library-unreadable): null when there is no internet (the host is not found, the time
@@ -107,12 +108,14 @@ export function libraryDifference(repo, pin, target) {
 export function libraryNews(repo, now = new Date().toISOString(), newest = newestTag) {
   const pin = readPin(repo); if (!pin?.version) return null;
   const file = path.join(buddyDir(repo), 'library-check.json'); let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not asked yet */ }
-  if (!(c && c.library === pin.library && c.pinned === pin.version && Math.abs(Date.parse(now) - Date.parse(c.checked)) < 864e5)) {
+  const same = c && c.library === pin.library && c.pinned === pin.version;
+  if (!(same && Math.abs(Date.parse(now) - Date.parse(c.checked)) < (c.failed ? 36e5 : 864e5))) {
+    const known = same ? { latest: c.latest, changes: c.changes } : { latest: null, changes: [] };
     c = { checked: now, library: pin.library, pinned: pin.version, latest: null, changes: [] };
     try {
       const latest = newest(pin);
       if (latest && isNewer(latest, pin.version)) c = { ...c, latest, changes: libraryDifference(repo, pin, latest).changes.map(({ text, ...x }) => x) };
-    } catch (e) { const why = unreadable(e.git ?? e.message); if (why) c = { ...c, unreadable: why, said: e.git ?? e.message }; }   // asked again tomorrow
+    } catch (e) { const why = unreadable(e.git ?? e.message); c = why ? { ...c, unreadable: why, said: e.git ?? e.message } : { ...c, ...known, failed: true }; }   // asked again tomorrow; with no answer (no internet, or too slow) what was known stays, asked again in an hour
     if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(file, JSON.stringify(c, null, 1) + '\n'); }
   }
   if (c.unreadable) return { library: pin.library, unreadable: c.unreadable, said: c.said };
@@ -171,7 +174,7 @@ function arrival(repo, d, rules, date, files) {
 
 const target = (pin, version) => {
   if (!pin?.version) return null;
-  const v = version || newestTag(pin);
+  const v = version || newestTag(pin, 120000);   // the owner asked and waits: a slow host gets its time
   if (!v || v === pin.version || (!version && !isNewer(v, pin.version))) return null;
   return v;
 };

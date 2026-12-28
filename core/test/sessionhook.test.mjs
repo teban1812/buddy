@@ -64,6 +64,6 @@ test('quiet and exit 0 in a folder without a library pin, with no input, and wit
 test('AC3: the plugin declares the SessionStart hook in the file both Claude Code and Antigravity read', () => {
   const j = JSON.parse(fs.readFileSync(path.join(CORE, 'hooks', 'hooks.json'), 'utf8'));
   const h = j.hooks.SessionStart?.[0]?.hooks?.[0];
-  assert.equal(h?.type, 'command'); assert.match(h.command, /bin\/sessionhook\.mjs/); assert.ok(h.timeout <= 15, 'it gives up soon');
+  assert.equal(h?.type, 'command'); assert.match(h.command, /bin\/sessionhook\.mjs/); assert.ok(h.timeout > 20 && h.timeout <= 30, 'longer than the 20 seconds the hook gives a slow library, and still bounded');
   assert.ok(j.hooks.PreToolUse, 'the commit check stays');
 });

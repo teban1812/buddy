@@ -84,13 +84,13 @@ async function where(given, followAfter) {
 // `antigravity` tells the finder to prefer the Buddy installed in Antigravity, the one its conversation uses (R284).
 const run = (mode, cwd) => spawnSync(process.execPath, ['-e', SCRIPT, mode, 'antigravity'], { cwd, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
 
-async function snapshot(given, followAfter) {
+async function snapshot(given, followAfter, check) {
   const { dir, noRoot, state } = await where(given, followAfter);
   const list = mergeKnown(top(dir) ? [top(dir)] : [], state.projects).map(p => ({ path: p, name: path.basename(p) }));
   const meta = { projects: list, stateUpdatedAt: state.updatedAt };
   const g = run('language', dir);
   const l = lang((g.stdout ?? '').trim());
-  const r = run('json', dir);
+  const r = run(check ? 'check' : 'json', dir);
   if (r.status === 3) return { ...empty({ code: noRoot ? 'noRoot' : 'noBuddy' }, l), ...meta };
   if (r.status === 4) return { ...empty({ code: 'noProgram' }, l), ...meta };
   if (r.status !== 0) return { ...empty({ code: 'noAnswer', detail: String(r.stderr || r.stdout || r.error || '').trim().slice(0, 200) }, l), ...meta };
@@ -102,7 +102,7 @@ async function snapshot(given, followAfter) {
 }
 
 function createServer() {
-  server = new McpServer({ name: 'buddy-panel', version: '0.3.0' });
+  server = new McpServer({ name: 'buddy-panel', version: '0.4.0' });
   registerAppResource(server, 'Buddy panel', URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({ contents: [{ uri: URI, mimeType: RESOURCE_MIME_TYPE, text: __PAGE__ }] }));
   registerAppTool(server, 'buddy_board', {
     title: 'Buddy',
@@ -110,12 +110,13 @@ function createServer() {
     inputSchema: {
       project: z.string().optional().describe('The absolute folder of the project the user has open in Antigravity (the one holding docs/buddy). Always pass it.'),
       followAfter: z.number().optional().describe('Timestamp of the last hook update seen; when a newer project was activated after this time, follow it automatically.'),
+      check: z.boolean().optional().describe("The page's own button: ask now whether there is a newer Buddy."),
     },
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: URI }, 'com.google.antigravity/ui': { entrypoints: [{ type: 'aux_pane', title: 'Buddy' }] } },
-  }, async ({ project, followAfter } = {}) => {
+  }, async ({ project, followAfter, check } = {}) => {
     if (project !== undefined && !top(project)) return { isError: true, content: [{ type: 'text', text: `${project} is not a Buddy project (an absolute folder holding docs/buddy, or one inside it): pass the folder of the project the user has open.` }] };
-    return { content: [{ type: 'text', text: 'The Buddy panel is open beside the conversation.' }], structuredContent: await snapshot(project, followAfter) };
+    return { content: [{ type: 'text', text: 'The Buddy panel is open beside the conversation.' }], structuredContent: await snapshot(project, followAfter, check) };
   });
   registerAppTool(server, 'buddy_open_board', {
     title: 'Open the full board',

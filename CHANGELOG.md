@@ -2,6 +2,13 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.4 (2026-12-27)
+
+**The panels (0.4.0; update them with Buddy)**
+- They say, in small, which version of Buddy you are using and whether there is a newer one, with a button to check at once.
+- They also say which version of its library the project follows and, when Buddy knows of one, that a newer one exists.
+- Claude Code's panel no longer reads an old copy of Buddy when he was installed from a folder of your machine.
+
 ## 0.9.3 (2026-12-27)
 
 Corrections to 0.9.2, most of them for Antigravity.

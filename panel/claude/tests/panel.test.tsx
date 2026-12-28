@@ -431,3 +431,16 @@ test('a group of two changes and one more thing is three: the panel shows them a
   expect(await asks(ui)).toEqual(['ask-accept-primera-entrega', 'ask-answer-q1'])
   await ui.unmount()
 })
+
+test('the version of Buddy shows under the buttons and its button asks now for a newer one', async ($, on) => {
+  const version = { running: '0.9.3', latest: '0.9.3', newer: false, checked: '2026-12-28T02:42:18Z', failed: false }
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, follows: { name: 'our-library', version: 'v1.0.0', newer: 'v1.1.0' }, version: ran.includes('check') ? { ...version, latest: '0.9.4', newer: true } : version })))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Buddy 0\.9\.3 · up to date/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^This project follows the library our-library v1\.0\.0 · v1\.1\.0 exists$/ }))?.text).toBeDefined()
+  await ui.press({ key: 'check' })
+  expect(ran).toContain('check')
+  expect((await ui.find({ type: 'Text', text: /^Buddy 0\.9\.3 · new version 0\.9\.4$/ }))?.text).toBeDefined()
+  await ui.unmount()
+})

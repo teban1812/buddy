@@ -76,3 +76,19 @@ test('risk appetite and requests with no destination are shown in Spanish', () =
   assert.equal(shown('1 Must of what you asked for has no destination yet: Sign in [RQ1]', 'es'),
     '1 Must de lo que pediste aún no tiene destino: Sign in [RQ1]');
 });
+
+test('the version line says the Buddy in use and whether there is a newer one, in both languages; an older Buddy that does not say it shows nothing', async () => {
+  const { versionLine } = await import('../../panel/claude/hooks/words.js'); const v = o => ({ version: { running: '0.9.3', latest: '0.9.3', newer: false, checked: '2026-12-28T02:42:18Z', failed: false, ...o } });
+  assert.match(versionLine(v(), 'en'), /^Buddy 0\.9\.3 · up to date \(checked .+\)$/); assert.match(versionLine(v(), 'es'), /^Buddy 0\.9\.3 · al día \(revisado: .+\)$/);
+  assert.equal(versionLine(v({ latest: '0.9.4', newer: true }), 'es'), 'Buddy 0.9.3 · hay una versión nueva: 0.9.4');
+  assert.equal(versionLine(v({ latest: '0.9.4', newer: true, failed: true }), 'en'), 'Buddy 0.9.3 · new version 0.9.4 · could not check for new versions');
+  assert.equal(versionLine(v({ latest: null, failed: true }), 'es'), 'Buddy 0.9.3 · no pude revisar si hay versiones nuevas');
+  assert.equal(versionLine({}, 'en'), '');
+});
+
+test('the library line is a fact: the version followed, that a newer one exists when known, never "up to date"; nothing without a library', async () => {
+  const { libraryLine } = await import('../../panel/claude/hooks/words.js'); const f = newer => ({ follows: { name: 'our-library', version: 'v0.12.1', newer } });
+  assert.equal(libraryLine(f('v0.12.6'), 'es'), 'Este proyecto sigue la biblioteca our-library v0.12.1 · existe la v0.12.6');
+  assert.equal(libraryLine(f(null), 'en'), 'This project follows the library our-library v0.12.1');
+  assert.equal(libraryLine({ follows: null }, 'es'), ''); assert.equal(libraryLine({}, 'en'), '');
+});

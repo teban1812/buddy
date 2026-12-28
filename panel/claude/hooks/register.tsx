@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Item, Snapshot, Waiting } from '../types'
 import { SCRIPT } from './find.js'
-import { TEXT, GROUPS, groupsOf, stagesOf, es, lang, shown, actOf, isLong, heldOf, byKind, foldOf, summaryOf, headOf, checksLine, changeChecksOf, reworkLine, untriedLine } from './words.js'
+import { TEXT, GROUPS, groupsOf, stagesOf, es, lang, shown, actOf, isLong, heldOf, byKind, foldOf, summaryOf, headOf, checksLine, changeChecksOf, reworkLine, untriedLine, versionLine, libraryLine } from './words.js'
 import type { Fold, Groups, Lang, Stages } from './words.js'
 
 // Claude Code's panel of the change `buddy-mod`: it reads Buddy's board (`buddy board --json`) and holds no logic of its own. Its buttons
@@ -13,12 +13,13 @@ import type { Fold, Groups, Lang, Stages } from './words.js'
 const PANE = 'buddy-panel'
 const TITLE = 'Buddy'
 const EVERY_MS = 30_000
-const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-10' })
+const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-12' })
 // Whether a long list of what waits is unfolded, and the lines the last reading had: it stays as the owner left it until a new line arrives (words.js foldOf).
 const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape: 'fold-1' })
 
 // Buddy's program is found by hooks/find.js (a small Node program: see there). `json` reads the board; `open` writes its full page and opens it.
 const FIND = ['node', '-e', SCRIPT, 'json']
+const CHECK = ['node', '-e', SCRIPT, 'check']
 const OPEN = ['node', '-e', SCRIPT, 'open']
 const LANGUAGE = ['node', '-e', SCRIPT, 'language']
 
@@ -31,6 +32,8 @@ type Board = {
   milestones?: { id: string; title: string; status: string; changes: { accepted: number; total: number }; groups?: Groups; stages?: Stages; rework?: unknown; check_times?: unknown }[]
   waiting?: Waiting[]
   untried?: { count: number; limit: number }
+  version?: unknown
+  follows?: unknown
   view?: Waiting[]
   slices?: { id: string; title: string; change?: string | null; rank?: number; steps?: { done: number; total: number }; milestone?: string | null; status?: string; check_times?: unknown }[]
 }
@@ -69,6 +72,8 @@ function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
     milestone: open ? { id: open.id, title: open.title, stages: stagesOf(open), groups: groupsOf(open), ...(t => (t ? { rework: t } : {}))(reworkLine(open, l)), ...(open.check_times ? { checks: checksLine(open, l), changeChecks: changeChecksOf(b, open, l) } : {}) } : null,
     waiting: lines(b.view ?? b.waiting ?? []),
     untried: untriedLine(b, l),
+    version: versionLine(b, l),
+    library: libraryLine(b, l),
     error: null,
   }
 }
@@ -144,11 +149,11 @@ const askLabel = (it: Waiting, l: Lang) => cut(`${TEXT[l].act[actOf(it)]}: ${it.
 const clock = (iso: string, l: Lang) => (iso ? `${UPDATED[l]} ${new Date(iso).toLocaleTimeString(TEXT[l].time, { hour: '2-digit', minute: '2-digit' })}` : '')
 
 let fallbackProject = ''
-async function refresh($: EngineInterface): Promise<void> {
+async function refresh($: EngineInterface, find = FIND): Promise<void> {
   let snap: Snapshot
   let l: Lang = 'en'
   try {
-    const [r, g] = await Promise.all([$.process.run(FIND, { timeoutMs: 60_000 }), $.process.run(LANGUAGE, { timeoutMs: 10_000 }).catch(() => null)])
+    const [r, g] = await Promise.all([$.process.run(find, { timeoutMs: 60_000 }), $.process.run(LANGUAGE, { timeoutMs: 10_000 }).catch(() => null)])
     l = lang((g?.stdout ?? '').trim())
     if (r.exitCode === 3) snap = empty({ code: 'noBuddy' }, l)
     else if (r.exitCode === 4) snap = empty({ code: 'noProgram' }, l)
@@ -298,6 +303,13 @@ export const register: Register = on => {
           <Button key="page" onPress={() => openBoard($)}>{w.page}</Button>
           <Text dimColor>{clock(s.at, l)}</Text>
         </Box>
+        {s.library && <Text dimColor>{s.library}</Text>}
+        {s.version && (
+          <Box flexDirection="column">
+            <Text dimColor>{s.version}</Text>
+            <Button key="check" onPress={() => refresh($, CHECK)}>{w.check}</Button>
+          </Box>
+        )}
       </Box>
     )
   })

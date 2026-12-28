@@ -103,3 +103,14 @@ test('language prints the person\'s language from the setting `buddy tools langu
   fs.writeFileSync(path.join(home, 'environment.json'), '{ not json');
   assert.equal(lang().stdout, '\n');
 });
+
+test('from a catalogue that is a folder of this machine it takes the plugin of that folder, not the old copy in the cache; check asks the board with --check', () => {
+  const d = project(), plugins = path.join(d, '.claude', 'plugins'), shop = path.join(d, 'shop'); const write = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o)); };
+  fake(path.join(plugins, 'cache', 'cat', 'buddy', '0.4.0', 'bin', 'buddy.mjs'), 'cached'); fake(path.join(shop, 'core', 'bin', 'buddy.mjs'), 'folder');
+  write(path.join(shop, '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'buddy', source: './core' }] });
+  write(path.join(plugins, 'known_marketplaces.json'), { cat: { source: { source: 'directory', path: shop } } });
+  assert.equal(from(d, 'json'), 'cached', 'a folder whose plugin is not installed does not count');
+  write(path.join(plugins, 'installed_plugins.json'), { plugins: { 'buddy@cat': [{}] } });
+  assert.equal(from(d, 'json'), 'folder');
+  assert.deepEqual(JSON.parse(run(d, 'check', { CLAUDE_CONFIG_DIR: '' }).stdout), { from: 'folder', args: ['board', '--json', '--check'] });
+});

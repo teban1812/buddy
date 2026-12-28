@@ -35,3 +35,5 @@ export function reworkLine(m: { rework?: unknown } | null | undefined, l: Lang):
 export const UNTRIED_WORDS: Record<Lang, any>
 export function untriedText(u: { count: number; limit: number }, l?: Lang): string
 export function untriedLine(b: { untried?: { count: number; limit: number } } | null | undefined, l: Lang): string
+export function versionLine(b: { version?: unknown } | null | undefined, l: Lang): string
+export function libraryLine(b: { follows?: unknown } | null | undefined, l: Lang): string

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmp, run, g, put, project } from './_init.helper.mjs';
-import { readPin, libraryNews, libraryDifference, buddyNews } from '../src/libupdate.mjs';
+import { readPin, libraryNews, libraryDifference, buddyNews, buddyVersions, libraryFollowed } from '../src/libupdate.mjs';
 import { buddyNewsText, libraryNewsText, azureOther } from '../src/digest.mjs';
 
 // update-from-library: a project told when its library publishes a new version, and moved to it (or kept) when the owner decides. Local libraries
@@ -310,4 +310,23 @@ test('AC4 (stop-delivering-a-change-whose-check-saw): behind the latest publishe
   assert.deepEqual(buddyNews(d, '0.8.1', '2026-12-19T20:00:00Z', newest('v1.0.0')), n); assert.equal(asked, 1, 'not asked again the same day');
   assert.equal(buddyNews(d, '0.9.0', '2026-12-19T20:00:00Z', newest('v1.0.0')), null, 'the latest version: no line'); assert.equal(buddyNewsText(null), '');
   const e = tmp(); g(e, 'init', '-q'); assert.equal(buddyNews(e, '0.8.1', '2026-12-19T10:00:00Z', newest(new Error('offline'))), null, 'no internet: silent');
+});
+
+test('the panels\' button asks for a newer Buddy now, whatever the day\'s answer; a failed try says so and keeps what was known', () => {
+  const d = tmp(); g(d, 'init', '-q'); const at = h => `2026-12-19T${h}:00:00Z`; const off = () => { throw new Error('offline'); };
+  assert.deepEqual(buddyVersions(d, '0.9.0', at(10), () => 'v0.9.0'), { running: '0.9.0', latest: '0.9.0', newer: false, checked: at(10), failed: false });
+  assert.equal(buddyVersions(d, '0.9.0', at(11), () => 'v0.9.1').newer, false, 'the day\'s answer');
+  assert.deepEqual(buddyVersions(d, '0.9.0', at(12), () => 'v0.9.1', true), { running: '0.9.0', latest: '0.9.1', newer: true, checked: at(12), failed: false });
+  assert.deepEqual(buddyVersions(d, '0.9.0', at(13), off, true), { running: '0.9.0', latest: '0.9.1', newer: true, checked: at(13), failed: true });
+  assert.deepEqual(buddyNews(d, '0.9.0', at(14), off), { running: '0.9.0', latest: '0.9.1' }, 'the digest reads the same answer');
+  const e = tmp(); g(e, 'init', '-q'); assert.deepEqual(buddyVersions(e, '0.9.0', at(10), off, true), { running: '0.9.0', latest: null, newer: false, checked: at(10), failed: true });
+});
+
+test('the library the project follows is told by name and version, with a newer one only when it is known', () => {
+  const d = tmp(); assert.equal(libraryFollowed(d, null), null, 'no library');
+  put(d, { 'docs/standards/ORIGIN.md': '# Origin\n\n- Library: `https://example.com/x/our-library.git`\n- Version requested: latest: `v1.0.0`\n' });
+  assert.equal(libraryFollowed(d, null)?.version ?? null, readPin(d).version);
+  put(d, { 'docs/standards/ORIGIN.md': '# Origin\n\n- Library: `https://example.com/x/our-library.git`\n- Version requested: `v1.0.0`\n' });
+  assert.deepEqual(libraryFollowed(d, null), { name: 'our-library', version: 'v1.0.0', newer: null });
+  assert.equal(libraryFollowed(d, { latest: 'v1.1.0' }).newer, 'v1.1.0'); assert.equal(libraryFollowed(d, { unreadable: 'credentials' }).newer, null);
 });

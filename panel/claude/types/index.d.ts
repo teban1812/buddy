@@ -19,6 +19,10 @@ export type Snapshot = {
   waiting: Waiting[]
   // How many delivered changes wait to be tried against the project's limit, worded in the panel's language ('' when none waits).
   untried?: string
+  // The Buddy whose board this is and whether there is a newer one, worded in the panel's language ('' when that Buddy does not say it).
+  version?: string
+  // The library this project follows, worded the same way ('' without one).
+  library?: string
   // What went wrong, as a code the panel words in the person's language (`detail` is the program's own text).
   error: { code: 'noBuddy' | 'noProgram' | 'noAnswer'; detail?: string } | null
 }

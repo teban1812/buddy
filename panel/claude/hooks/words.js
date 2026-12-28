@@ -74,7 +74,7 @@ export const TEXT = {
     milestone: 'Milestone', change: 'Change', reading: 'Reading the board…', opened: 'Buddy panel opened.',
     piece: (n, t) => `Piece ${n} of ${t} of the change `, tasks: (d, t) => (d === t ? 'all tasks done; the review is left' : `${d} of ${t} tasks done`), progress: s => (s.total ? stagesText(s, 'en') : 'no changes yet'),
     status: { refining: 'being defined', ready: 'ready', building: 'being built', blocked: 'blocked', delivered: 'delivered', rework: 'in rework', waits: 'waits for your go-ahead' },
-    act: { group: 'Review the milestone', groupNone: 'Review the changes', milestone: 'Accept the milestone', decide: 'Decide', accept: 'Try and accept', answer: 'Answer', merge: 'Merge', other: 'Look at it' }, refresh: 'Refresh', page: 'Open the full board', time: 'en',
+    act: { group: 'Review the milestone', groupNone: 'Review the changes', milestone: 'Accept the milestone', decide: 'Decide', accept: 'Try and accept', answer: 'Answer', merge: 'Merge', other: 'Look at it' }, refresh: 'Refresh', page: 'Open the full board', check: 'Check for new versions', time: 'en',
     noBuddy: 'This project has no Buddy (there is no docs/buddy).', noProgram: "I did not find Buddy's program: install his plugin (claude plugin install buddy@buddy) or open Buddy's project.",
     noAnswer: m => `The board did not answer: ${m}`, noPage: 'I could not open the board.',
     kinds: { accept: () => 'to accept', decide: () => 'to decide', answer: n => (n === 1 ? 'question' : 'questions'), merge: () => 'to merge', step: n => (n === 1 ? 'approval' : 'approvals'), other: () => 'to look at' },
@@ -89,7 +89,7 @@ export const TEXT = {
     milestone: 'Hito', change: 'Cambio', reading: 'Leyendo el tablero…', opened: 'Panel de Buddy abierto.',
     piece: (n, t) => `Pieza ${n} de ${t} del cambio `, tasks: (d, t) => (d === t ? 'todas las tareas hechas; falta la revisión' : `${d} de ${t} tareas hechas`), progress: s => (s.total ? stagesText(s, 'es') : 'aún sin cambios'),
     status: { refining: 'por definir', ready: 'lista', building: 'en construcción', blocked: 'bloqueada', delivered: 'entregada', rework: 'en retrabajo', waits: 'espera tu visto bueno' },
-    act: { group: 'Revisar el hito', groupNone: 'Revisar los cambios', milestone: 'Aceptar el hito', decide: 'Decidir', accept: 'Probar y aceptar', answer: 'Responder', merge: 'Integrar', other: 'Verlo' }, refresh: 'Actualizar', page: 'Abrir el tablero completo', time: 'es',
+    act: { group: 'Revisar el hito', groupNone: 'Revisar los cambios', milestone: 'Aceptar el hito', decide: 'Decidir', accept: 'Probar y aceptar', answer: 'Responder', merge: 'Integrar', other: 'Verlo' }, refresh: 'Actualizar', page: 'Abrir el tablero completo', check: 'Buscar versiones nuevas', time: 'es',
     noBuddy: 'Este proyecto no tiene Buddy (no hay docs/buddy).', noProgram: 'No encontré el programa de Buddy: instala su plugin (claude plugin install buddy@buddy) o abre el proyecto de Buddy.',
     noAnswer: m => `El tablero no respondió: ${m}`, noPage: 'No pude abrir el tablero.',
     kinds: { accept: () => 'por aceptar', decide: () => 'por decidir', answer: n => (n === 1 ? 'pregunta' : 'preguntas'), merge: () => 'por integrar', step: n => (n === 1 ? 'aprobación' : 'aprobaciones'), other: () => 'por ver' },
@@ -117,6 +117,13 @@ export const REWORK_WORDS = { en: { head: 'rework', built: 'changes built', afte
   es: { head: 'retrabajo', built: 'cambios construidos', after_delivery: 'devueltos tras la entrega', to_definition: 'devueltos a definición en construcción', rounds: 'rondas de revisión tras la primera', fixes: 'correcciones de algo aceptado', qa: 'problemas de QA que rompen una regla escrita', of: 'de', unclassified: 'sin clasificar', partial: 'parcial: falta la historia de' } }
 export const reworkText = (r, l = 'en') => { const w = REWORK_WORDS[l] ?? REWORK_WORDS.en; const q = r.qa ?? {}; const n = (q.breaks || 0) + (q.unwritten || 0) + (q.unclassified || 0)
   return [...['built', 'after_delivery', 'to_definition', 'rounds', 'fixes'].map(k => `${w[k]} ${r[k]}`), ...(n ? [`${w.qa} ${q.breaks} ${w.of} ${n}${q.unclassified ? `, ${q.unclassified} ${w.unclassified}` : ''}`] : []), ...(r.partial ? [`${w.partial} ${r.partial} ${w.of} ${r.built}`] : [])].join(' · ') }
+// The Buddy whose board this is and whether there is a newer one, from the board's `version` ('' from an older Buddy, which does not say it).
+const VERSION_WORDS = { en: { newer: v => `new version ${v}`, ok: t => `up to date (checked ${t})`, failed: 'could not check for new versions' }, es: { newer: v => `hay una versión nueva: ${v}`, ok: t => `al día (revisado: ${t})`, failed: 'no pude revisar si hay versiones nuevas' } }
+export const versionLine = (b, l) => { const v = b?.version, w = VERSION_WORDS[l]; if (!v?.running) return ''
+  return `Buddy ${v.running} · ${[v.newer ? w.newer(v.latest) : v.failed ? '' : w.ok(new Date(v.checked).toLocaleString(l, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), v.failed ? w.failed : ''].filter(Boolean).join(' · ')}` }
+// The library this project follows and, only when one is known, that a newer version exists, from the board's `follows`: never "up to date", which Buddy cannot know.
+const LIBRARY_WORDS = { en: { head: 'This project follows the library', newer: v => `${v} exists` }, es: { head: 'Este proyecto sigue la biblioteca', newer: v => `existe la ${v}` } }
+export const libraryLine = (b, l) => { const f = b?.follows, w = LIBRARY_WORDS[l]; return f?.version ? `${w.head} ${f.name} ${f.version}${f.newer ? ` · ${w.newer(f.newer)}` : ''}` : '' }
 // The delivered changes that wait to be tried, against the project's limit (try-while-buddy-builds), from the board's `untried`. UNTRIED_WORDS and untriedText
 // are a copy of those in core/src/board.mjs: core/test/trywhilebuilding.test.mjs fails when the two differ.
 export const UNTRIED_WORDS = { en: { head: 'Delivered changes waiting to be tried', of: 'of', full: 'at the limit' }, es: { head: 'Cambios entregados que esperan ser probados', of: 'de', full: 'en el límite' } }

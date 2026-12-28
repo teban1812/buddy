@@ -13,7 +13,7 @@ const NO_PROGRAM = {
   en: "I did not find Buddy's program: install his plugin (agy plugin install <path to Buddy's repository>/core) or open Buddy's project.",
   es: 'No encontré el programa de Buddy: instala su plugin (agy plugin install <ruta del repositorio de Buddy>/core) o abre el proyecto de Buddy.',
 };
-const app = new App({ name: 'buddy-panel', version: '0.3.0' });
+const app = new App({ name: 'buddy-panel', version: '0.4.0' });
 const root = document.getElementById('root');
 const status = document.getElementById('status');
 const WORDS = { en: { updated: 'Updated', refreshing: 'Refreshing…', project: 'Project' }, es: { updated: 'Actualizado', refreshing: 'Actualizando…', project: 'Proyecto' } };
@@ -57,13 +57,13 @@ const section = (title, ...kids) => el('section', {}, el('h2', {}, title), ...ki
 async function say(text) {
   try { await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }); } catch (e) { note = String(e.message ?? e); draw(); }
 }
-async function refresh(manual) {
+async function refresh(manual, check) {
   if (manual && snap) say_(WORDS[snap.lang].refreshing);
   const sentProject = pinnedProject;
   const sentAt = pinnedAt;
   try {
     const args = sentProject ? (sentAt !== null ? { project: sentProject, followAfter: sentAt } : { project: sentProject }) : {};
-    const r = await app.callServerTool({ name: 'buddy_board', arguments: args });
+    const r = await app.callServerTool({ name: 'buddy_board', arguments: check ? { ...args, check } : args });
     if (r.structuredContent && sentProject === pinnedProject) {
       take(r.structuredContent);
       if (pinnedProject && snap.project && snap.project !== pinnedProject) { pinnedProject = null; pinnedAt = null; }
@@ -155,7 +155,9 @@ function paint() {
     section(w.now, snap.current.length ? snap.current.map(c => what(c, l)) : dim(snap.discovery ? w.discovering(snap.discovery) : w.idle)),
     section(w.next, snap.next ? what(snap.next, l) : dim(w.queue)),
     note ? el('p', {}, note) : '',
-    el('footer', {}, refreshBtn, el('button', { onclick: openBoard, 'data-key': 'page' }, w.page), dim(clock(l))));
+    el('footer', {}, refreshBtn, el('button', { onclick: openBoard, 'data-key': 'page' }, w.page), dim(clock(l))),
+    snap.library ? el('div', { className: 'ver' }, snap.library) : '',
+    snap.version ? el('div', { className: 'ver' }, snap.version, el('button', { onclick: () => refresh(true, true), 'data-key': 'check' }, w.check)) : '');
 }
 
 const theme = ctx => { if (ctx?.theme) applyDocumentTheme(ctx.theme); if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables); };

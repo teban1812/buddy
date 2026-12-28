@@ -119,17 +119,26 @@ export function libraryNews(repo, now = new Date().toISOString(), newest = newes
   return c.latest && c.latest !== pin.stayed ? { library: pin.library, pinned: c.pinned, latest: c.latest, changes: c.changes } : null;
 }
 
+// The library the project follows, for the panels: { name, version, newer }, or null without one. A fact and not an alarm: `newer` is null when nothing newer is known,
+// which also covers no internet, so nobody may say "up to date" from it; it is null too for the version the owner chose to stay away from (`news`: libraryNews' answer).
+export function libraryFollowed(repo, news) {
+  const pin = readPin(repo); if (!pin?.version) return null;
+  return { name: path.basename(pin.library.replace(/[\\/]+$/, '')).replace(/\.git$/, ''), version: pin.version, newer: news?.latest ?? null };
+}
+
 // Whether the Buddy that runs is behind the latest published release (stop-delivering-a-change-whose-check-saw, AC4): { running, latest }, or null when it is
 // not behind or the answer could not be had (no internet: silent). Asked of the public repository's tags at most once a day, kept in .buddy/buddy-check.json.
 export const BUDDY_REPO = 'https://github.com/teban1812/buddy';
-export function buddyNews(repo, running, now = new Date().toISOString(), newest = () => newestTag({ library: BUDDY_REPO, local: false })) {
+export function buddyNews(...a) { const v = buddyVersions(...a); return v.newer ? { running: v.running, latest: v.latest } : null; }
+// The same, whole, for the panels: { running, latest, newer, checked, failed }. `ask` (their button) asks now whatever the day's answer; when that fails, what was known stays.
+export function buddyVersions(repo, running, now = new Date().toISOString(), newest = () => newestTag({ library: BUDDY_REPO, local: false }), ask = false) {
   const file = path.join(buddyDir(repo), 'buddy-check.json'); let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not asked yet */ }
-  if (!(c && Math.abs(Date.parse(now) - Date.parse(c.checked)) < 864e5)) {
-    c = { checked: now, latest: null };
-    try { c.latest = newest(); } catch { /* offline or unreachable: silent, asked again tomorrow */ }
+  if (ask || !(c && Math.abs(Date.parse(now) - Date.parse(c.checked)) < 864e5)) {
+    c = { checked: now, latest: ask ? c?.latest ?? null : null };
+    try { c.latest = newest(); } catch { c.failed = true; /* offline or unreachable: asked again tomorrow, or by the button */ }
     if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(file, JSON.stringify(c, null, 1) + '\n'); }
   }
-  return c.latest && isNewer(c.latest, running) ? { running, latest: c.latest.replace(/^v/, '') } : null;
+  return { running, latest: c.latest?.replace(/^v/, '') ?? null, newer: !!c.latest && isNewer(c.latest, running), checked: c.checked, failed: !!c.failed || !c.latest };
 }
 
 // The difference git shows between the project's file and what it would become.

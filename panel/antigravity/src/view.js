@@ -1,4 +1,4 @@
-import { TEXT, es, actOf, groupsOf, stagesOf, checksLine, changeChecksOf, reworkLine, untriedLine } from '../../claude/hooks/words.js';
+import { TEXT, es, actOf, groupsOf, stagesOf, checksLine, changeChecksOf, reworkLine, untriedLine, versionLine, libraryLine } from '../../claude/hooks/words.js';
 
 // What Antigravity's panel shows, from `buddy board --json`: the same short view as Claude Code's panel (panel/claude/hooks/register.tsx, whose
 // reading of the board this follows; core/test/panelantigravity.test.mjs fails when the two drift). It holds no logic of its own beyond that reading.
@@ -28,6 +28,8 @@ export function fromBoard(b, lang) {
     milestone: open ? { id: open.id, title: open.title, stages: stagesOf(open), groups: groupsOf(open), ...(t => (t ? { rework: t } : {}))(reworkLine(open, lang)), ...(open.check_times ? { checks: checksLine(open, lang), changeChecks: changeChecksOf(b, open, lang) } : {}) } : null,
     waiting: lines(b.view ?? b.waiting ?? []),
     untried: untriedLine(b, lang),
+    version: versionLine(b, lang),
+    library: libraryLine(b, lang),
     error: null,
   };
 }

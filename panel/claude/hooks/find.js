@@ -1,10 +1,10 @@
-// Buddy's program is found by this small Node program, run as `node -e SCRIPT json|open [antigravity]` in the project's folder (Node is what Buddy needs anyway, so macOS, Linux and Windows run the same code): this
+// Buddy's program is found by this small Node program, run as `node -e SCRIPT json|check|open [antigravity]` in the project's folder (Node is what Buddy needs anyway, so macOS, Linux and Windows run the same code): this
 // project's own core/bin/buddy.mjs when it has one, else the Buddy installed in the panel's own tool, else the one installed in the other tool (R284), so the
 // short view and the page come from the same Buddy as the conversation. Claude Code's Buddy is the highest version in <Claude Code's folder>/plugins/cache/<catalogue>/buddy/<version>/bin/buddy.mjs
-// (CLAUDE_CONFIG_DIR moves the folder); Antigravity's is where `agy plugin install` puts it, ~/.gemini/config/plugins/buddy/bin/buddy.mjs. Claude Code's panel
+// (CLAUDE_CONFIG_DIR moves the folder), except from a catalogue that is a folder of this machine: Claude Code reads the plugin there and leaves the cache old, so the folder's wins; Antigravity's is where `agy plugin install` puts it, ~/.gemini/config/plugins/buddy/bin/buddy.mjs. Claude Code's panel
 // looks in its own first; Antigravity's passes `antigravity` and looks in its own first. The project is the nearest folder holding docs/buddy, going up from
 // the folder it runs in (the conversation's folder may have moved into one inside the project, such as docs/buddy/milestones: R287), and everything below runs
-// there; a project inside another is itself. It answers 3 when no folder up to the root holds docs/buddy and 4 when no program is found. `json` prints the board; `open` writes its full page to .buddy/board.html (local,
+// there; a project inside another is itself. It answers 3 when no folder up to the root holds docs/buddy and 4 when no program is found. `json` prints the board, `check` too after asking now for a newer Buddy; `open` writes its full page to .buddy/board.html (local,
 // ignored by git) and opens it in the browser (open on macOS, start on Windows, xdg-open elsewhere). Windows is written but not tried on one.
 // `language` prints the person's language from Buddy's setting of the machine ($BUDDY_HOME or ~/.buddy/environment.json, key `language`), empty when unset or
 // unreadable: a small read of the file instead of running `buddy tools` (which asks the tools for their models and is slow), and it works in any folder.
@@ -20,7 +20,9 @@ export const SCRIPT = [
   'const cmp=(a,b)=>{const x=num(a.v),y=num(b.v);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d}return 0};',
   'const found=[];',
   "for(const m of ls(base))for(const v of ls(path.join(base,m,'buddy'))){const f=path.join(base,m,'buddy',v,'bin','buddy.mjs');if(fs.existsSync(f))found.push({v,f})}",
-  "found.sort(cmp);const claude=found.length?found[found.length-1].f:'';",
+  "found.sort(cmp);let claude=found.length?found[found.length-1].f:'';",
+  "const rd=(...f)=>{try{return JSON.parse(fs.readFileSync(path.join(...f),'utf8'))}catch(e){return{}}},pl=path.dirname(base),inst=rd(pl,'installed_plugins.json').plugins||{};",
+  "for(const[m,k]of Object.entries(rd(pl,'known_marketplaces.json')))if(k.source&&k.source.source==='directory'&&inst['buddy@'+m]){const s=((rd(k.source.path,'.claude-plugin','marketplace.json').plugins||[]).find(x=>x.name==='buddy')||{}).source;const f=typeof s==='string'?path.join(k.source.path,s,'bin','buddy.mjs'):'';if(f&&fs.existsSync(f))claude=f}",
   "const agy=path.join(os.homedir(),'.gemini','config','plugins','buddy','bin','buddy.mjs'),ag=fs.existsSync(agy)?agy:'';",
   "p=process.argv[2]==='antigravity'?ag||claude:claude||ag}",
   'if(!p)process.exit(4);',
@@ -29,5 +31,5 @@ export const SCRIPT = [
   "let r=cp.spawnSync(process.execPath,[p,'board','--out',out],{stdio:'ignore'});if(r.status!==0)process.exit(5);",
   "const o=process.platform==='darwin'?['open',[out]]:process.platform==='win32'?['cmd',['/c','start','',out]]:['xdg-open',[out]];",
   "r=cp.spawnSync(o[0],o[1],{stdio:'ignore'});process.exit(r.status===0?0:6)}",
-  "const r=cp.spawnSync(process.execPath,[p,'board','--json'],{stdio:['ignore','inherit','inherit'],maxBuffer:1<<28});process.exit(r.status===null?1:r.status)",
+  "const r=cp.spawnSync(process.execPath,[p,'board','--json'].concat(process.argv[1]==='check'?['--check']:[]),{stdio:['ignore','inherit','inherit'],maxBuffer:1<<28});process.exit(r.status===null?1:r.status)",
 ].join('')

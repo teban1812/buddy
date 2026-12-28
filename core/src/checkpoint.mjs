@@ -118,10 +118,31 @@ export function verdictIn(text) {
 }
 
 export const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(git show:*)', 'Bash(git diff:*)', 'Bash(git log:*)'];
+// What Antigravity really applies, tried on 1.6.4 (2026-12-27, tooling/model-check.mjs --mode permissions):
+// - agentMode: with -p and no mode set it runs in `auto`, which ignores toolPermission, runs any command without asking and breaks git on a Mac. '' is its normal mode
+//   ('default' is refused); there nobody is present to approve, so what is not allowed is refused, and a `>` counts as writing a file.
+// - deny: the rules of the owner's shared config (~/.gemini/config/config.json) are added to these, so what he allows there (agy, any git) is denied here by name.
+//   Denying command(*) would take git away too: deny wins over allow, and Go's regular expressions have no "everything but", so otherThan spells it.
+// - git's own --output writes a file with no `>`. A rule matches word by word from the start, hence one for each position the option may take (the 40 first).
+export function otherThan(words) {
+  const starts = [...new Set(words.flatMap(w => [...w].map((_, i) => w.slice(0, i))))];
+  return `(${[...starts.map(p => {
+    const rest = `[^${[...new Set(words.filter(w => w.startsWith(p)).map(w => w[p.length]))].join('')}].*`;
+    return p ? `${p}(${rest})?` : rest;
+  }), ...words.map(w => `${w}.+`)].join('|')})`;
+}
+const GIT_READS = ['show', 'diff', 'log'];
 export const AGY_REVIEWER_SETTINGS = JSON.stringify({
+  agentMode: '',
+  toolPermission: 'request-review',
   permissions: {
-    allow: ['command(git show)', 'command(git diff)', 'command(git log)'],
-    deny: ['write_file(*)', 'edit_file(*)'],
+    allow: GIT_READS.map(c => `command(git ${c})`),
+    deny: [
+      'write_file(*)',
+      `command(regex:${otherThan(['git'])})`,
+      `command(regex:git ${otherThan(GIT_READS)})`,
+      ...Array.from({ length: 40 }, (_, n) => `command(regex:git (${GIT_READS.join('|')})${' .*'.repeat(n)} --out.*)`),
+    ],
   },
 });
 

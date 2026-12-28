@@ -151,8 +151,17 @@ test('AC3: Antigravity reviewer passes --disable-slash-commands and --json-schem
     const stIdx = c.args.indexOf('--settings');
     assert.ok(stIdx >= 0, 'must pass read-only --settings for agy reviewer');
     const st = JSON.parse(c.args[stIdx + 1]);
+    assert.equal(st.toolPermission, 'request-review', 'never the mode of the owner\'s own setting');
     assert.deepEqual(st.permissions.allow, ['command(git show)', 'command(git diff)', 'command(git log)']);
-    assert.deepEqual(st.permissions.deny, ['write_file(*)', 'edit_file(*)']);
+    assert.equal(st.agentMode, '', 'with no mode set, agy -p runs in auto and ignores toolPermission');
+    // Antigravity's own matching: word by word from the start, each word a whole-word expression; more words than the rule are ignored.
+    const denied = cmd => st.permissions.deny.filter(r => r.startsWith('command(regex:')).some(r => {
+      const rule = r.slice('command(regex:'.length, -1).split(' '), words = cmd.split(' ');
+      return rule.length <= words.length && rule.every((x, i) => new RegExp(`^(?:${x})$`).test(words[i]));
+    });
+    for (const c of ['agy -p x', 'tail a', 'g x', 'gi x', 'gitk', '/usr/bin/git log', 'git commit -m x', 'git sh', 'git shows', 'git -C . diff', 'git diff --output=x', 'git log -1 -p --output x', 'git show HEAD -- a b c --outp=x']) assert.ok(denied(c), c);
+    for (const c of ['git show HEAD:a.txt', 'git diff HEAD -- a.txt', 'git log --oneline -1']) assert.ok(!denied(c), c);
+    assert.ok(st.permissions.deny.includes('write_file(*)'));
   }
   const s0 = JSON.parse(calls[0].args[calls[0].args.indexOf('--json-schema') + 1]);
   assert.equal(s0.required.includes('undeclared_divergences'), false);

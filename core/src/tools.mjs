@@ -118,8 +118,18 @@ export function plan(role, level, { env = process.env, model } = {}) {
   const tool = effective(env).dev, cmd = toolCommand(tool, env) || tool;
   if (model) return { tool, cmd, level, notes: [], flags: ['--model', model] };
   const offer = offers(tool, { env });
-  if (role === 'reviewer') { const at = l => resolveLevel(tool, l, { env, offer, save: false }); if (at('strong').model && at('strong').model !== at('balanced').model) level = 'strong'; }
-  const r = resolveLevel(tool, level, { env, offer });
+  let save = true, who = null;
+  if (role === 'reviewer') {
+    const strong = resolveLevel(tool, 'strong', { env, offer, save: false }), dev = resolveLevel(tool, 'balanced', { env, offer, save: false });
+    if (strong.model !== dev.model) level = 'strong';   // no strong model on this plan: the tool's default reviews, never Dev's model in silence
+    else if (dev.model) who = `the reviewer runs on ${dev.model}, the model Dev builds with: ${TOOLS[tool]} gives both levels the same one (buddy tools)`;
+    if (level === 'strong' && !strong.model) {
+      who = `the reviewer runs on ${TOOLS[tool]}'s default model, which the tool does not name; Dev builds with ${dev.model}: if the default is that one too, give another with --model`;
+      save = !!readSetting(env).levels?.[tool]?.strong?.word;   // a built-in word this plan lacks is not written as retired: a later plan may bring it
+    }
+  }
+  const r = resolveLevel(tool, level, { env, offer, save });
+  if (who) r.notes.push(who);
   return { tool, cmd, level, notes: r.notes, flags: [...(r.model ? ['--model', r.model] : []), ...(r.effort ? ['--effort', r.effort] : [])] };
 }
 
@@ -143,6 +153,20 @@ export function acknowledgeModelFamilies(tool = 'agy', { env = process.env, offe
   if (tool !== 'agy') return;
   const o = offer ?? offers('agy', { env });
   if (!o.error && o.models?.length) changeSetting(s => { (s.seenFamilies ??= {}).agy = modelFamilies(o.models); }, env);
+}
+
+// The digest's notice: the list of models is asked at most once a day (kept in `file`), what was seen is read each time. It is only a courtesy: a setting that
+// cannot be read or written, or a list that cannot be kept, never stops the digest.
+export function dailyModelNotice(file, now, { env = process.env, ask = () => offers('agy', { env }) } = {}) {
+  try {
+    if (!toolCommand('agy', env)) return null;
+    let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not asked yet */ }
+    if (!(c && Math.abs(Date.parse(now) - Date.parse(c.checked)) < 864e5)) {
+      const { models, error } = ask(); c = { checked: now, models: error ? [] : models };
+      fs.writeFileSync(file, JSON.stringify(c) + '\n');
+    }
+    return newModelNotice('agy', { env, offer: { models: c.models } });
+  } catch { return null; }
 }
 
 // The corrections Buddy made for the owner's next summary, and the acknowledgement that clears them.

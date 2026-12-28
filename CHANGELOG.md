@@ -2,6 +2,17 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.3 (2026-12-27)
+
+Corrections to 0.9.2, most of them for Antigravity.
+
+**Working with Buddy**
+- The digest no longer fails when Buddy's setting in your home folder is damaged or cannot be written, and it asks Antigravity for its models at most once a day.
+- On an Antigravity plan without Neon, the review runs on Antigravity's default model and the check says so. Before, the model that built also reviewed, without a word.
+- On Antigravity, Orchestrator builds a large change only when Carbon is there to review it; otherwise Neon builds and Helium reviews.
+- Buddy's instructions say exactly which model name to give when another model has to review.
+- The reviewer on Antigravity no longer takes the permission mode of your own setting. The notes of 0.9.2 said it could not write files; it still could from the terminal, because Antigravity runs a session like the reviewer's in its `auto` mode unless told otherwise. Now it can only read files and run `git show`, `git diff` and `git log`, whatever your own setting allows, and git cannot write a file for it either.
+
 ## 0.9.2 (2026-12-27)
 
 **Working with Buddy**

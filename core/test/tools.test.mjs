@@ -92,7 +92,7 @@ test('a tool whose model list cannot be read does not stop the work: its default
 });
 
 // Step 4: the reviewer and the analysis ask for a level and run through the tool the setting names. Stand-ins on a scratch PATH, no model.
-import { claudeReviewer } from '../src/checkpoint.mjs';
+import { AGY_REVIEWER_SETTINGS, claudeReviewer } from '../src/checkpoint.mjs';
 import { claudeAsk } from '../src/analysis.mjs';
 import { plan } from '../src/tools.mjs';
 function standIns(tools, reply) {   // agy answers `models` with the list and anything else with `reply`; claude is only found
@@ -119,7 +119,7 @@ test('in Antigravity the review is a fresh agy session with --output-format stre
     JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: `Here it is:\n${VERDICT}` } }),
   ].join('\n');
   const m = standIns(['claude', 'agy'], agyReply); const env = { ...m.env, BUDDY_TOOL: 'agy' };
-  setWord('agy', 'balanced', 'neon', 'high', env); setWord('agy', 'strong', 'oldname', undefined, env);
+  setWord('agy', 'balanced', 'helium', 'high', env); setWord('agy', 'strong', 'neon', 'high', env);
   const p = plan('reviewer', 'balanced', { env }); assert.equal(p.tool, 'agy'); assert.deepEqual(p.flags, ['--model', 'gemini-4-neon-high']);
   let call; const rv = claudeReviewer({ env, spawn: (cmd, args, o) => { call = { cmd, args, o }; return spawnSync(cmd, args, { ...o, env }); } });
   const r = rv('the prompt'); assert.equal(r.does_what_was_asked, true); assert.equal(rv.agent, true, 'agy runs in agent mode with stream-json');
@@ -127,7 +127,7 @@ test('in Antigravity the review is a fresh agy session with --output-format stre
   assert.equal(call.cmd, 'agy');
   assert.deepEqual(call.args.slice(0, 3), ['--model', 'gemini-4-neon-high', '--disable-slash-commands']);
   assert.equal(call.args[3], '--settings');
-  assert.deepEqual(JSON.parse(call.args[4]).permissions.deny, ['write_file(*)', 'edit_file(*)']);
+  assert.equal(call.args[4], AGY_REVIEWER_SETTINGS, 'its rules are tried in reviewer.test.mjs');
   assert.equal(call.args[5], '--json-schema');
   assert.equal(JSON.parse(call.args[6]).required.includes('does_what_was_asked'), true);
   assert.equal(JSON.parse(call.args[6]).required.includes('undeclared_divergences'), false);
@@ -139,7 +139,7 @@ test('in Antigravity the review is a fresh agy session with --output-format stre
   const plain = claudeReviewer({ env, spawn: () => ({ status: 0, stdout: `Here it is:\n${VERDICT}`, stderr: '' }) })('p');
   assert.equal(plain.does_what_was_asked, true);
   // a retired word: the work goes on with the tool's default, says so, and the correction is in the setting
-  setWord('agy', 'balanced', 'oldname', undefined, env); const q = claudeReviewer({ env, spawn: (c, a, o) => spawnSync(c, a, { ...o, env }) }); const r2 = q('x');
+  setWord('agy', 'strong', 'oldname', undefined, env); const q = claudeReviewer({ env, spawn: (c, a, o) => spawnSync(c, a, { ...o, env }) }); const r2 = q('x');
   assert.equal(r2.does_what_was_asked, true); assert.match(r2.notes[0], /"oldname" matches nothing Antigravity offers/);
   assert.ok(readSetting(env).notes.length, 'the owner is told in his next summary');
   const dead = claudeReviewer({ env, spawn: () => ({ status: 1, stdout: '', stderr: 'boom\n' }) })('x'); assert.equal(dead.does_what_was_asked, null); assert.match(dead.details, /ended without a verdict \(exit 1\): boom/);
@@ -233,4 +233,15 @@ test('AC4/A1: passive new-model-family detection seeds silently on first run, al
   assert.equal(seen.status, 0, seen.stderr);
   assert.doesNotMatch(seen.stdout, /New Antigravity model/);
   assert.ok(readSetting(m3.env).seenFamilies.agy.includes('gemini-5-krypton'));
+});
+
+test('a plan with no model for the strong level: the reviewer runs on the default, never on Dev\'s model in silence, and the built-in word is kept for a later plan', { skip: !posix }, () => {
+  const free = machine(['agy'], ['gemini-helium-low\tHelium (Low)', 'gemini-helium-high\tHelium (High)']); const env = { ...free.env, BUDDY_TOOL: 'agy' };
+  assert.deepEqual(plan('dev', 'balanced', { env }).flags, ['--model', 'gemini-helium-high']);
+  const p = plan('reviewer', 'balanced', { env });
+  assert.deepEqual(p.flags, []); assert.match(p.notes.join(' '), /"neon" matches nothing Antigravity offers any more: its default model is used.*default model, which the tool does not name; Dev builds with gemini-helium-high/);
+  assert.equal(readSetting(env).levels, undefined, 'the word is not written as retired');
+  setWord('agy', 'strong', 'helium', 'high', env);
+  const s = plan('reviewer', 'balanced', { env });
+  assert.deepEqual(s.flags, ['--model', 'gemini-helium-high']); assert.match(s.notes.join(' '), /the model Dev builds with/);
 });

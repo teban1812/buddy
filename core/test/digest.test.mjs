@@ -201,3 +201,21 @@ test('AC4: digestText and buddy digest CLI show one notice when Antigravity has 
   assert.deepEqual(json.new_models.families, ['gemini-5-krypton']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'environment.json'), 'utf8')).levels.agy.balanced, { word: 'helium', effort: 'high' });
 });
+
+test('the digest goes on when the environment setting is damaged or cannot be written, and asks Antigravity for its models once a day', { skip: process.platform === 'win32' }, () => {
+  const d = repo(); building(d, 'A', at(8));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-day-')); const bin = path.join(tmp, 'bin'), asked = path.join(tmp, 'asked'); fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'agy'), `#!/bin/sh\necho x >> "${asked}"\nprintf "gemini-helium-high\\tHelium\\ngemini-5-krypton-high\\tKrypton\\n"\n`, { mode: 0o755 });
+  const run = (home, now) => spawnSync(process.execPath, [BIN, '--repo', d, '--now', now], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, BUDDY_HOME: home } });
+  const times = () => fs.readFileSync(asked, 'utf8').trim().split('\n').length;
+  const home = n => { const h = path.join(tmp, n); fs.mkdirSync(h); return h; };
+  const broken = home('broken'); fs.writeFileSync(path.join(broken, 'environment.json'), '{bad');
+  fs.writeFileSync(path.join(tmp, 'file'), '');
+  for (const h of [broken, path.join(tmp, 'file', 'home')]) { const r = run(h, iso(10)); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /^DIGEST/); }
+  assert.equal(times(), 1, 'asked once');
+  const seen = home('seen'), setting = f => fs.writeFileSync(path.join(seen, 'environment.json'), JSON.stringify({ seenFamilies: { agy: f } }));
+  setting(['gemini-helium']); assert.match(run(seen, iso(11)).stdout, /available: gemini-5-krypton/);
+  setting(['gemini-5-krypton', 'gemini-helium']); assert.doesNotMatch(run(seen, iso(12)).stdout, /New Antigravity model/, 'acknowledged: gone the same day');
+  assert.equal(times(), 1);
+  run(seen, '2026-11-01T10:00:01Z'); assert.equal(times(), 2, 'asked again the next day');
+});

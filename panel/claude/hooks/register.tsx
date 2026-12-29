@@ -19,6 +19,7 @@ const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape
 
 // Buddy's program is found by hooks/find.js (a small Node program: see there). `json` reads the board; `open` writes its full page and opens it.
 const FIND = ['node', '-e', SCRIPT, 'json']
+// `check` also asks Buddy's repository and the project's library now: a slow library is waited for (R375).
 const CHECK = ['node', '-e', SCRIPT, 'check']
 const OPEN = ['node', '-e', SCRIPT, 'open']
 const LANGUAGE = ['node', '-e', SCRIPT, 'language']
@@ -153,7 +154,7 @@ async function refresh($: EngineInterface, find = FIND): Promise<void> {
   let snap: Snapshot
   let l: Lang = 'en'
   try {
-    const [r, g] = await Promise.all([$.process.run(find, { timeoutMs: 60_000 }), $.process.run(LANGUAGE, { timeoutMs: 10_000 }).catch(() => null)])
+    const [r, g] = await Promise.all([$.process.run(find, { timeoutMs: find === CHECK ? 180_000 : 60_000 }), $.process.run(LANGUAGE, { timeoutMs: 10_000 }).catch(() => null)])
     l = lang((g?.stdout ?? '').trim())
     if (r.exitCode === 3) snap = empty({ code: 'noBuddy' }, l)
     else if (r.exitCode === 4) snap = empty({ code: 'noProgram' }, l)

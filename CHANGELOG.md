@@ -2,6 +2,12 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.6 (2026-12-29)
+
+**The panels (0.4.1; update them with Buddy)**
+- *Check for new versions* now also asks the project's library, not only Buddy's repository; before, the library was asked once a day at most.
+- The library's line says when its versions were last checked, or that they could not be.
+
 ## 0.9.5 (2026-12-27)
 
 **The library**

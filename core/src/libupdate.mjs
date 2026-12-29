@@ -104,29 +104,33 @@ export function libraryDifference(repo, pin, target) {
 
 // The notice for the digest and the board: { library, pinned, latest, changes } when the library has a version newer than the pin (and the owner
 // did not decide to stay away from it); { library, unreadable, said } when it could not be read for a reason other than having no internet (offline,
-// it says nothing); else null. The library is asked at most once a day (the answer kept in .buddy/library-check.json, never in git).
-export function libraryNews(repo, now = new Date().toISOString(), newest = newestTag) {
+// it says nothing); else null. The library is asked at most once a day (the answer kept in .buddy/library-check.json, never in git); `ask` (the panels'
+// button) asks now whatever the day's answer.
+const libraryAnswer = repo => { try { return JSON.parse(fs.readFileSync(path.join(buddyDir(repo), 'library-check.json'), 'utf8')); } catch { return null; /* not asked yet */ } };
+const answers = (c, pin) => !!c && c.library === pin.library && c.pinned === pin.version;
+export function libraryNews(repo, now = new Date().toISOString(), newest = newestTag, ask = false) {
   const pin = readPin(repo); if (!pin?.version) return null;
-  const file = path.join(buddyDir(repo), 'library-check.json'); let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not asked yet */ }
-  const same = c && c.library === pin.library && c.pinned === pin.version;
-  if (!(same && Math.abs(Date.parse(now) - Date.parse(c.checked)) < (c.failed ? 36e5 : 864e5))) {
+  let c = libraryAnswer(repo); const same = answers(c, pin);
+  if (ask || !(same && Math.abs(Date.parse(now) - Date.parse(c.checked)) < (c.failed ? 36e5 : 864e5))) {
     const known = same ? { latest: c.latest, changes: c.changes } : { latest: null, changes: [] };
     c = { checked: now, library: pin.library, pinned: pin.version, latest: null, changes: [] };
     try {
       const latest = newest(pin);
-      if (latest && isNewer(latest, pin.version)) c = { ...c, latest, changes: libraryDifference(repo, pin, latest).changes.map(({ text, ...x }) => x) };
+      if (latest && isNewer(latest, pin.version)) c = { ...c, latest, changes: latest === known.latest ? known.changes : libraryDifference(repo, pin, latest).changes.map(({ text, ...x }) => x) };
     } catch (e) { const why = unreadable(e.git ?? e.message); c = why ? { ...c, unreadable: why, said: e.git ?? e.message } : { ...c, ...known, failed: true }; }   // asked again tomorrow; with no answer (no internet, or too slow) what was known stays, asked again in an hour
-    if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(file, JSON.stringify(c, null, 1) + '\n'); }
+    if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(path.join(buddyDir(repo), 'library-check.json'), JSON.stringify(c, null, 1) + '\n'); }
   }
   if (c.unreadable) return { library: pin.library, unreadable: c.unreadable, said: c.said };
   return c.latest && c.latest !== pin.stayed ? { library: pin.library, pinned: c.pinned, latest: c.latest, changes: c.changes } : null;
 }
 
-// The library the project follows, for the panels: { name, version, newer }, or null without one. A fact and not an alarm: `newer` is null when nothing newer is known,
+// The library the project follows, for the panels: { name, version, newer, checked, failed }, or null without one. A fact and not an alarm: `newer` is null when nothing newer is known,
 // which also covers no internet, so nobody may say "up to date" from it; it is null too for the version the owner chose to stay away from (`news`: libraryNews' answer).
+// `checked` is when the library was last asked (null: never) and `failed` that it gave no answer then, so whoever presses the button sees what came of it.
 export function libraryFollowed(repo, news) {
   const pin = readPin(repo); if (!pin?.version) return null;
-  return { name: path.basename(pin.library.replace(/[\\/]+$/, '')).replace(/\.git$/, ''), version: pin.version, newer: news?.latest ?? null };
+  const c = libraryAnswer(repo), a = answers(c, pin) ? c : null;
+  return { name: path.basename(pin.library.replace(/[\\/]+$/, '')).replace(/\.git$/, ''), version: pin.version, newer: news?.latest ?? null, checked: a?.checked ?? null, failed: !!(a?.failed || a?.unreadable) };
 }
 
 // Whether the Buddy that runs is behind the latest published release (stop-delivering-a-change-whose-check-saw, AC4): { running, latest }, or null when it is

@@ -90,5 +90,10 @@ test('the library line is a fact: the version followed, that a newer one exists 
   const { libraryLine } = await import('../../panel/claude/hooks/words.js'); const f = newer => ({ follows: { name: 'our-library', version: 'v0.12.1', newer } });
   assert.equal(libraryLine(f('v0.12.6'), 'es'), 'Este proyecto sigue la biblioteca our-library v0.12.1 · existe la v0.12.6');
   assert.equal(libraryLine(f(null), 'en'), 'This project follows the library our-library v0.12.1');
+  const c = (o, l) => libraryLine({ follows: { name: 'our-library', version: 'v0.12.1', newer: null, checked: '2026-12-28T02:42:18Z', failed: false, ...o } }, l);
+  assert.match(c({}, 'es'), /^Este proyecto sigue la biblioteca our-library v0\.12\.1 · versiones revisadas: .+$/); assert.match(c({}, 'en'), / · versions checked .+$/);
+  assert.equal(c({ newer: 'v0.12.6' }, 'es'), 'Este proyecto sigue la biblioteca our-library v0.12.1 · existe la v0.12.6');
+  assert.equal(c({ failed: true }, 'es'), 'Este proyecto sigue la biblioteca our-library v0.12.1 · no pude revisar sus versiones');
+  assert.equal(c({ newer: 'v0.12.6', failed: true }, 'en'), 'This project follows the library our-library v0.12.1 · v0.12.6 exists · could not check its versions');
   assert.equal(libraryLine({ follows: null }, 'es'), ''); assert.equal(libraryLine({}, 'en'), '');
 });

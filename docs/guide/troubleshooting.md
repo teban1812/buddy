@@ -46,7 +46,7 @@ Problems people have really met with Buddy, and their fixes. If yours is not her
 
 **What you see**: at the start of a session Buddy tells you, once, that he could not check whether your library has a newer version.
 
-**Why**: at each session start Buddy asks the library for its latest version and gives up after 20 seconds; with a library that takes longer (some Azure DevOps servers are slow), no network, or a library that cannot be reached or read, he says so and goes on with the work. The next session tries again, and the board and the digest keep their own once-a-day check, which tries again in an hour when it got no answer. `buddy library update`, which you ask for, waits up to two minutes.
+**Why**: at each session start Buddy asks the library for its latest version and gives up after 20 seconds; with a library that takes longer (some Azure DevOps servers are slow), no network, or a library that cannot be reached or read, he says so and goes on with the work. The next session tries again, and the board and the digest keep their own once-a-day check, which tries again in an hour when it got no answer; the panel's *Check for new versions* asks at once. `buddy library update`, which you ask for, waits up to two minutes.
 
 **Fix**: nothing is needed; the work is not affected. To see it yourself, run `git ls-remote --tags <library url>` as in the section above.
 

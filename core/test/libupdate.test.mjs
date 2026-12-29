@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmp, run, g, put, project } from './_init.helper.mjs';
@@ -327,17 +328,38 @@ test('the library the project follows is told by name and version, with a newer 
   put(d, { 'docs/standards/ORIGIN.md': '# Origin\n\n- Library: `https://example.com/x/our-library.git`\n- Version requested: latest: `v1.0.0`\n' });
   assert.equal(libraryFollowed(d, null)?.version ?? null, readPin(d).version);
   put(d, { 'docs/standards/ORIGIN.md': '# Origin\n\n- Library: `https://example.com/x/our-library.git`\n- Version requested: `v1.0.0`\n' });
-  assert.deepEqual(libraryFollowed(d, null), { name: 'our-library', version: 'v1.0.0', newer: null });
+  assert.deepEqual(libraryFollowed(d, null), { name: 'our-library', version: 'v1.0.0', newer: null, checked: null, failed: false });
   assert.equal(libraryFollowed(d, { latest: 'v1.1.0' }).newer, 'v1.1.0'); assert.equal(libraryFollowed(d, { unreadable: 'credentials' }).newer, null);
 });
 
-test('a library that does not answer in time is told apart, and keeps what was known: asked again in an hour, not taken as nothing new for a day', () => {
+test('a library that does not answer in time is told apart, and keeps what was known: asked again in an hour, not taken as nothing new for a day', async t => {
+  const mute = net.createServer(); await new Promise(ok => mute.listen(0, '127.0.0.1', ok)); t.after(() => mute.close());   // a server that takes the call and never answers
   const lib = library(); const d = born(lib); publish(lib, V2, 'v1.1.0');
-  const late = () => newestTag({ library: lib, local: true }, 1);
+  const late = () => newestTag({ library: `git://127.0.0.1:${mute.address().port}/lib`, local: false }, 300);
   assert.throws(late, e => e.slow === true && unreadable(e.git) === null);
   const real = () => newestTag({ library: lib, local: true });
   assert.equal(libraryNews(d, '2026-11-26T10:00:00Z', late), null, 'nothing known yet: silent');
   assert.equal(libraryNews(d, '2026-11-26T10:30:00Z', real), null, 'within the hour: not asked again');
   assert.equal(libraryNews(d, '2026-11-26T11:30:00Z', real).latest, 'v1.1.0', 'after it: asked again, the same day');
   assert.equal(libraryNews(d, '2026-11-27T12:00:00Z', late).latest, 'v1.1.0', 'too slow the next day: what was known stays');
+});
+
+test('the panels\' button asks the library now, whatever the day\'s answer; a failed try says so and keeps what was known', () => {
+  const lib = library(); const d = born(lib); const at = h => `2026-11-26T${h}:00:00Z`; const real = () => newestTag({ library: lib, local: true });
+  const off = said => () => { throw Object.assign(new Error(said), { git: said }); };
+  const seen = news => { const { newer, checked, failed } = libraryFollowed(d, news); return { newer, checked, failed }; };
+  assert.equal(libraryNews(d, at(10), real), null); publish(lib, V2, 'v1.1.0');
+  assert.equal(libraryNews(d, at(11), real), null, 'the day\'s answer');
+  const n = libraryNews(d, at(12), real, true); assert.equal(n.latest, 'v1.1.0'); assert.ok(n.changes.length); assert.deepEqual(seen(n), { newer: 'v1.1.0', checked: at(12), failed: false });
+  assert.deepEqual(libraryNews(d, at(13), real, true), n, 'asked again with the same version: the same changes');
+  const o = libraryNews(d, at(14), off('could not resolve host'), true); assert.deepEqual(o, n); assert.deepEqual(seen(o), { newer: 'v1.1.0', checked: at(14), failed: true });
+  assert.equal(seen(libraryNews(d, at(15), off('Authentication failed'), true)).failed, true);
+});
+
+test('board --check asks the library now; without it, the day\'s answer is kept', () => {
+  const lib = library(); const d = born(lib); const now = new Date().toISOString().slice(0, 19) + 'Z';
+  put(d, { '.buddy/buddy-check.json': JSON.stringify({ checked: now, latest: 'v0.0.1' }) });
+  const follows = (...a) => { const r = run(['board', '--json', ...a], d, { env: { GIT_ALLOW_PROTOCOL: 'file' } }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout).follows; };   // no network: Buddy's own check fails at once
+  assert.equal(follows().newer, null); publish(lib, V2, 'v1.1.0'); assert.equal(follows().newer, null);
+  assert.equal(follows('--check').newer, 'v1.1.0');
 });

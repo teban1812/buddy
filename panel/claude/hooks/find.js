@@ -4,7 +4,7 @@
 // (CLAUDE_CONFIG_DIR moves the folder), except from a catalogue that is a folder of this machine: Claude Code reads the plugin there and leaves the cache old, so the folder's wins; Antigravity's is where `agy plugin install` puts it, ~/.gemini/config/plugins/buddy/bin/buddy.mjs. Claude Code's panel
 // looks in its own first; Antigravity's passes `antigravity` and looks in its own first. The project is the nearest folder holding docs/buddy, going up from
 // the folder it runs in (the conversation's folder may have moved into one inside the project, such as docs/buddy/milestones: R287), and everything below runs
-// there; a project inside another is itself. It answers 3 when no folder up to the root holds docs/buddy and 4 when no program is found. `json` prints the board, `check` too after asking now for a newer Buddy and a newer version of the project's library; `open` writes its full page to .buddy/board.html (local,
+// there; a project inside another is itself. It answers 3 when no folder up to the root holds docs/buddy and 4 when no program is found. `json` prints the board, `check` too, having Buddy look now for a newer Buddy and a newer version of the project's library (in a process of its own: a later `json` shows what was found); `open` writes its full page to .buddy/board.html (local,
 // ignored by git) and opens it in the browser (open on macOS, start on Windows, xdg-open elsewhere). Windows is written but not tried on one.
 // `language` prints the person's language from Buddy's setting of the machine ($BUDDY_HOME or ~/.buddy/environment.json, key `language`), empty when unset or
 // unreadable: a small read of the file instead of running `buddy tools` (which asks the tools for their models and is slow), and it works in any folder.

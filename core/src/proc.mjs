@@ -1,21 +1,35 @@
 // Portable process helpers (Windows and Linux). Git is always run with an argument array, never through a shell string,
 // so quoting, pipes and pathspecs behave the same on cmd.exe, PowerShell and POSIX shells.
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync as spawnOnce } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MAX = 1 << 27;
 
-// Runs `git <args>` in cwd and returns stdout, or '' on failure (with `stdoutOnError`, whatever stdout had); `env` adds variables (e.g. GIT_INDEX_FILE).
-export function git(args, cwd, { stdoutOnError = false, env } = {}) {
-  try { return execFileSync('git', args.filter(a => a !== ''), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: MAX, ...(env ? { env: { ...process.env, ...env } } : {}) }); }
-  catch (e) { return stdoutOnError ? (e.stdout || '').toString() : ''; }
+// `spawnSync` as Node has it, but a program the system refused to start is asked for again, a little later: Windows does it now and then (EPERM) when an
+// antivirus is busy with many starts, and nothing ran, so asking again is safe. Without it a question to git went unanswered and Buddy read it as an answer
+// ("the code changed"). A program that started, whatever it answered, is never run twice. Buddy's modules start programs with this one.
+export const refusedStart = e => ['EPERM', 'EAGAIN', 'EBUSY'].includes(e?.code) && /^spawn/.test(e.syscall ?? '');
+export const START_WAITS = [250, 1000, 3000];   // ms before each new try
+const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export function spawnSync(cmd, args, options, { spawn = spawnOnce, wait = pause } = {}) {
+  let r = spawn(cmd, args, options);
+  for (const ms of START_WAITS) { if (!refusedStart(r.error)) break; wait(ms); r = spawn(cmd, args, options); }
+  return r;
+}
+
+// Runs `git <args>` in cwd and returns stdout, or '' on failure (with `stdoutOnError`, whatever stdout had; with `orNull`, null, to tell a failure from an
+// empty answer); `env` adds variables (e.g. GIT_INDEX_FILE).
+export function git(args, cwd, { stdoutOnError = false, orNull = false, env } = {}) {
+  const r = spawnSync('git', args.filter(a => a !== ''), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: MAX, ...(env ? { env: { ...process.env, ...env } } : {}) });
+  return !r.error && r.status === 0 ? r.stdout : stdoutOnError ? r.stdout || '' : orNull ? null : '';
 }
 
 // True when `git <args>` exits with 0 (for questions such as "is this branch merged?").
 export function gitOk(args, cwd) {
-  try { execFileSync('git', args, { cwd, stdio: 'ignore' }); return true; } catch { return false; }
+  return spawnSync('git', args, { cwd, stdio: 'ignore' }).status === 0;
 }
 
 // Where a branch stands against the trunk, read from git when asked and never stored (R63): 'merged' (the branch exists and is in main),
@@ -28,17 +42,37 @@ export function branchState(repo, branch) {
   return { state: gitOk(['merge-base', '--is-ancestor', branch, trunk], repo) ? 'merged' : 'pending', trunk };
 }
 
+// Which of `files` git says have changed, and which of them it does not know: asked in one call for all, not one per file (each is a program started). When one
+// call cannot answer as one per file would (a path outside the repository or in a submodule fails the whole call, a nested repository is named as its folder,
+// git names a path otherwise than it was given), each file is asked apart.
+const covers = (f, p) => p === f || p.startsWith(`${f}/`);
+function changedAmong(repo, prefix, files) {
+  const each = () => files.filter(f => git(['status', '--porcelain', '--', f], repo).trim());
+  if (files.length < 2) return each();
+  const out = git(['--literal-pathspecs', 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', ...files], repo, { orNull: true });
+  const paths = out?.split('\0').filter(Boolean).map(l => l.slice(3));   // named from the top of the repository, after two letters of state and a space
+  if (!paths || paths.some(p => !files.some(f => covers(prefix + f, p)))) return each();
+  return files.filter(f => paths.some(p => covers(prefix + f, p)));
+}
+function unknownAmong(repo, files) {
+  const each = () => files.filter(f => !gitOk(['ls-files', '--error-unmatch', '--', f], repo));
+  if (files.length < 2) return each();
+  const paths = git(['--literal-pathspecs', 'ls-files', '-z', '--', ...files], repo, { orNull: true })?.split('\0').filter(Boolean);   // named from the folder asked in
+  if (!paths || paths.some(p => !files.some(f => covers(f, p)))) return each();
+  return files.filter(f => !paths.some(p => covers(f, p)));
+}
+
 // Commits at once the files an approval of the owner wrote, and only those (R281): `git commit --only`, so whatever else is changed or staged
 // (Dev's work in progress) stays as it was. A file new to git is marked first so git knows it. Returns { committed, sha, files } or, when git
 // cannot make the commit (not a repository, a hook refuses, .git read-only), { committed: false, why, files }: the approval stays written, it is
 // never retried another way. approvalNote is the line the commands print about it.
 export const APPROVAL = "chore: record the owner's ";   // the subject every such commit starts with: settle leaves them out
 export function commitApproval(repo, files, what) {
-  const top = git(['rev-parse', '--show-toplevel'], repo).trim(); const rel = [...new Set(files.filter(Boolean).map(f => path.relative(repo, path.resolve(repo, f)).split(path.sep).join('/')))];
+  const [top = '', prefix = ''] = git(['rev-parse', '--show-toplevel', '--show-prefix'], repo).split('\n').map(l => l.trim()); const rel = [...new Set(files.filter(Boolean).map(f => path.relative(repo, path.resolve(repo, f)).split(path.sep).join('/')))];
   if (!top) return { committed: false, why: 'this folder is not a git repository', files: rel };
-  const changed = rel.filter(f => git(['status', '--porcelain', '--', f], repo).trim()); if (!changed.length) return { committed: false, nothing: true, files: rel };
+  const changed = changedAmong(repo, prefix, rel); if (!changed.length) return { committed: false, nothing: true, files: rel };
   const run = args => spawnSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const fresh = changed.filter(f => !gitOk(['ls-files', '--error-unmatch', '--', f], repo)); if (fresh.length) run(['add', '--intent-to-add', '--', ...fresh]);
+  const fresh = unknownAmong(repo, changed); if (fresh.length) run(['add', '--intent-to-add', '--', ...fresh]);
   const c = run(['commit', '--only', '-q', '-m', `${APPROVAL}${what}`.slice(0, 100), '--', ...changed]);
   if (c.status !== 0) { if (fresh.length) run(['reset', '-q', '--', ...fresh]); return { committed: false, why: (`${c.stderr || ''}${c.stdout || ''}`.trim().split('\n').filter(Boolean).pop() || c.error?.message || 'git refused the commit').slice(0, 200), files: changed }; }
   return { committed: true, sha: git(['rev-parse', '--short', 'HEAD'], repo).trim(), files: changed };
@@ -63,8 +97,9 @@ export function npmScriptCommand(repo, name) {
 
 // How to run the project's validate command for a test level (`fast`, `full` or `deep`), or null when there is none (R200, R239):
 // `fast` (default) uses validate.sh or npm `validate`; `full` uses npm `validate:full` and falls back to `fast` when absent;
-// `deep` uses npm `validate:deep` with no fallback.
+// `deep` uses npm `validate:deep` with no fallback. `failed` is npm `validate:failed`, the project's way to repeat only the tests named to it.
 export function validateCommand(repo, level = 'fast') {
+  if (level === 'failed') return npmScriptCommand(repo, 'validate:failed');
   if (level === 'deep') return npmScriptCommand(repo, 'validate:deep');
   if (level === 'full') { const full = npmScriptCommand(repo, 'validate:full'); if (full) return full; }
   const sh = fs.existsSync(path.join(repo, 'validate.sh'));
@@ -72,32 +107,144 @@ export function validateCommand(repo, level = 'fast') {
   return npmScriptCommand(repo, 'validate');
 }
 
-// Runs the project's validate command and returns { status, stdout, stderr, timedOut }. It is stopped after `timeoutSec` seconds (default
+// The names of the tests a run reports as failed (R155), read line by line from its output in the common formats: node --test (TAP "not ok N - name"
+// and the spec reporter's "✖ name (12ms)"), dotnet test ("Failed Name [12 ms]") and vitest ("FAIL file > name", "× name"); `reported` is how many
+// failed by the runner's own count ("fail 3", "Failed: 3", "Tests 3 failed"), null when it says none, to know whether every name was read.
+const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+const FAILED = [/^\s*not ok \d+ - (.+?)\s*(?:#.*)?$/, /^\s*✖ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?\s*$/, /^\s*Failed (\S.*?) \[[^\]]*\]\s*$/, /^\s*FAIL\s+(\S.*?)\s*$/, /^\s*[×✗] (.+?)(?: \d+(?:\.\d+)?m?s)?\s*$/];
+const COUNTED = [/^\s*(?:ℹ|#) fail (\d+)\s*$/, /^\s*(?:Failed!|Passed!).*?\bFailed:\s*(\d+)/, /^\s*Failed:\s*(\d+)\s*$/, /^\s*Tests\s+(\d+) failed\b/];
+function failureReader() {
+  const names = new Set(); let reported = null;
+  return {
+    line(raw) {
+      const line = raw.replace(ANSI, '').replace(/\r$/, '');
+      for (const re of COUNTED) { const m = re.exec(line); if (m) { reported = (reported ?? 0) + Number(m[1]); return; } }
+      if (/^\s*✖ failing tests:?\s*$/.test(line)) return;
+      for (const re of FAILED) { const m = re.exec(line); if (m) { if (m[1].trim()) names.add(m[1].trim()); return; } }
+    },
+    result: () => ({ names: [...names], reported }),
+  };
+}
+export function readFailures(output) { const r = failureReader(); for (const l of String(output || '').split('\n')) r.line(l); return r.result(); }
+export const failedTestNames = output => readFailures(output).names;
+
+// One check at a time tests on the computer (queue-checks-on-one-machine). The turn is one small file in the system's temporary folder naming who tests;
+// validaterun.mjs takes it, waiting while another check holds it, and touches it while the tests run. One not touched for `staleMs` is left over from a
+// check that was cut, and the next takes it. It belongs to the process of the check, not to one run: the parts and the repeat of the failed tests are
+// one turn, given back by `inTurn` when the check's tests end. Queueing is a help, never a reason not to test: where the file cannot be written, or after
+// `maxWaitMs`, the check tests anyway. What the tests run is told it is inside a turn (BUDDY_IN_TURN), so a check of theirs does not wait for its parent;
+// a test under `node --test` queues only with a file of its own (BUDDY_TURN_FILE).
+export const TURN = { touchMs: 5000, staleMs: 40_000, pollMs: 2000, maxWaitMs: 60 * 60_000 };
+export const turnFile = (env = process.env) => env.BUDDY_IN_TURN ? null : env.BUDDY_TURN_FILE || (env.NODE_TEST_CONTEXT ? null : path.join(os.tmpdir(), 'buddy-testing.json'));
+const readTurn = file => {
+  let at; try { at = fs.statSync(file).mtimeMs; } catch { return null; }
+  let held = {}; try { held = JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}; } catch { /* being written: its date says whether it is alive */ }
+  return { ...held, at };
+};
+const touch = file => { try { const now = new Date(); fs.utimesSync(file, now, now); } catch { /* gone: nothing to keep */ } };
+export function giveBack(file, id) { try { if (readTurn(file)?.id === id) fs.rmSync(file); } catch { /* left over: it grows stale */ } }
+
+// One try to take the turn for `me` ({ id, project, pid }): { got }, { holder } (another has it), { cannot } (the file cannot be written) or {} (ask again).
+export function tryTurn(file, me, { staleMs = TURN.staleMs } = {}) {
+  const sign = () => JSON.stringify({ ...me, since: new Date().toISOString() });
+  try { fs.writeFileSync(file, sign(), { flag: 'wx' }); return { got: true }; } catch (e) { if (e.code !== 'EEXIST' && !fs.existsSync(file)) return { cannot: true }; }
+  const held = readTurn(file);
+  if (!held) return {};
+  if (held.id === me.id) { touch(file); return { got: true }; }
+  if (Date.now() - held.at < staleMs) return { holder: held };
+  // Left over. Of those that see it at once only one may take it: each claim is a file made once (never removed to be made again while the left-over is there),
+  // and a claim that was itself cut is passed over with the next number. Whoever claims looks again before writing.
+  const claim = `${file}.taking-${String(held.id).replace(/[^\w-]/g, '')}`;
+  for (let n = 1; n <= 20; n++) {
+    const mine = `${claim}-${n}`;
+    try { fs.writeFileSync(mine, '', { flag: 'wx' }); } catch (e) {
+      if (e.code !== 'EEXIST') return { cannot: true };
+      try { if (Date.now() - fs.statSync(mine).mtimeMs < staleMs) return { holder: held }; } catch { return {}; }
+      continue;
+    }
+    try {
+      const again = readTurn(file);
+      if (!again || again.id !== held.id || Date.now() - again.at < staleMs) return {};
+      fs.writeFileSync(file, sign()); return { got: true };
+    } catch { return { cannot: true }; } finally { fs.rmSync(mine, { force: true }); }
+  }
+  return { cannot: true };
+}
+// Waits for the turn, saying once for whom, and returns { got?, gaveUp?, cut?, waitedMs }: `cut` when `alive` says the check that asked is gone.
+export async function waitTurn(file, me, { say = () => {}, alive = () => true, pollMs = TURN.pollMs, maxWaitMs = TURN.maxWaitMs, staleMs } = {}) {
+  const t0 = Date.now(); const said = new Set(); let waited = false, cannot = 0;
+  const took = () => (waited ? Date.now() - t0 : 0);
+  for (;;) {
+    if (!alive()) return { cut: true };
+    const r = tryTurn(file, me, { staleMs });
+    if (r.got) return { got: true, waitedMs: took() };
+    cannot = r.cannot ? cannot + 1 : 0;
+    if (cannot >= 3) return { waitedMs: took() };
+    if (r.holder) {
+      waited = true; const who = r.holder.project;
+      if (who && !said.has(who)) { said.add(who); say(`Waiting for the tests of ${who} to end on this computer`); }
+    }
+    if (waited && Date.now() - t0 >= maxWaitMs) { say(`Waited ${Math.round(maxWaitMs / 60_000)} minutes for the tests of ${[...said].pop() ?? 'another check'}: testing without waiting any longer`); return { gaveUp: true, waitedMs: took() }; }
+    await new Promise(done => setTimeout(done, r.cannot || r.holder ? pollMs : 20));
+  }
+}
+// Keeps the turn fresh while the tests run; gives it back if the check that asked for them is gone. -> stop(), which touches it a last time.
+export function holdTurn(file, me, alive, { touchMs = TURN.touchMs } = {}) {
+  const beat = setInterval(() => {
+    if (!alive()) { clearInterval(beat); giveBack(file, me.id); } else if (readTurn(file)?.id === me.id) touch(file);
+  }, touchMs);
+  return () => { clearInterval(beat); if (readTurn(file)?.id === me.id) touch(file); };
+}
+
+const MY_TURN = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+let gaveUp = false;   // one longest wait for each check, not one for each of its scripts
+// Runs `fn`, which runs the tests of one check, and gives the turn back when they end.
+export function inTurn(fn) {
+  try { return fn(); } finally { gaveUp = false; const file = turnFile(); if (file) giveBack(file, MY_TURN); }
+}
+
+// Runs the project's validate command and returns { status, stdout, stderr, timedOut, failed }. It is stopped after `timeoutSec` seconds (default
 // 30 minutes; the environment variable BUDDY_VALIDATE_TIMEOUT, in seconds, changes it) and everything it started is ended with it.
 // A stopped validate has status 124 and says so in stderr.
 export const VALIDATE_TIMEOUT_SEC = 30 * 60;
-export function runValidate(repo, { timeoutSec, level = 'fast' } = {}) {
-  const c = validateCommand(repo, level);
+export const validateLimit = timeoutSec => { const env = Number(process.env.BUDDY_VALIDATE_TIMEOUT); return timeoutSec ?? (env > 0 ? env : VALIDATE_TIMEOUT_SEC); };
+// `script` names an npm script to run in place of the level's command (a part of the quick tests).
+export function runValidate(repo, { timeoutSec, level = 'fast', env: extra, script } = {}) {
+  const c = script ? npmScriptCommand(repo, script) : validateCommand(repo, level);
   if (!c) return { status: 127, missing: true, stdout: '', stderr: level === 'deep' ? 'no npm validate:deep script found in package.json' : 'no validate.sh and no npm validate script found' };
-  const env = Number(process.env.BUDDY_VALIDATE_TIMEOUT); const sec = timeoutSec ?? (env > 0 ? env : VALIDATE_TIMEOUT_SEC);
-  const run = spawnSync(process.execPath, [fileURLToPath(new URL('./validaterun.mjs', import.meta.url)), JSON.stringify({ c, cwd: repo, timeoutMs: sec * 1000 })], { encoding: 'utf8', maxBuffer: MAX, timeout: sec * 1000 + 30000, killSignal: 'SIGKILL' });
+  const sec = validateLimit(timeoutSec);
+  const file = gaveUp ? null : turnFile();
+  const turn = file ? { file, me: { id: MY_TURN, pid: process.pid, project: path.basename(path.resolve(repo)) } } : undefined;
+  // the time limit is of the tests: the wait for the turn is added to it, and what validaterun says while it waits goes straight to standard error
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('./validaterun.mjs', import.meta.url)), JSON.stringify({ c, cwd: repo, timeoutMs: sec * 1000, turn })], { env: { ...process.env, ...extra }, encoding: 'utf8', stdio: ['pipe', 'pipe', turn ? 'inherit' : 'pipe'], maxBuffer: MAX, timeout: sec * 1000 + 30000 + (turn ? TURN.maxWaitMs : 0), killSignal: 'SIGKILL' });
   let r; try { r = JSON.parse(run.stdout); } catch { return { status: 124, timedOut: true, stdout: '', stderr: `validate did not report back after ${sec} seconds and was stopped` }; }
-  if (r.timedOut) return { status: 124, timedOut: true, stdout: r.stdout, stderr: `${r.stderr}\nvalidate was stopped after ${sec} seconds (BUDDY_VALIDATE_TIMEOUT or --validate-timeout, in seconds, changes the limit); everything it started was ended` };
-  return { status: r.status, stdout: r.stdout, stderr: r.stderr, timedOut: false };
+  gaveUp ||= !!r.gaveUp;
+  const waited = r.waitedMs ? { waitedMs: r.waitedMs } : {};
+  if (r.timedOut) return { ...waited, status: 124, timedOut: true, failed: r.failed, stdout: r.stdout, stderr: `${r.stderr}\nvalidate was stopped after ${sec} seconds (BUDDY_VALIDATE_TIMEOUT or --validate-timeout, in seconds, changes the limit); everything it started was ended` };
+  return { ...waited, status: r.status, stdout: r.stdout, stderr: r.stderr, timedOut: false, failed: r.failed };
+}
+
+// The same for a program that is not waited for: Node throws this refusal when it is started.
+export async function startAgain(start, { wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  for (const ms of START_WAITS) { try { return start(); } catch (e) { if (!refusedStart(e)) throw e; await wait(ms); } }
+  return start();
 }
 
 // Runs a command given by npmScriptCommand/validateCommand with a time limit, so it never hangs silently. On timeout the
 // whole process tree is stopped (taskkill /T on Windows, the process group elsewhere): npm runs its script in a child
-// shell, and stopping npm alone would leave that shell running. Resolves { status, stdout, stderr, timedOut, ms };
-// status is null when it was stopped.
-export function runWithTimeout(c, { cwd, timeoutMs }) {
+// shell, and stopping npm alone would leave that shell running. Resolves { status, stdout, stderr, timedOut, ms, failed };
+// status is null when it was stopped. Only the end of the output is kept; `failed` (readFailures) is read from all of it as it arrives.
+export async function runWithTimeout(c, { cwd, timeoutMs }) {
+  const child = await startAgain(() => spawn(c.cmd, c.args, { cwd, shell: c.shell, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] }));
   const win = process.platform === 'win32'; const t0 = Date.now(); const KEEP = 1 << 16;
   return new Promise(resolve => {
     let out = '', err = '', timedOut = false, done = false;
     const keep = (s, d) => (s + d).slice(-KEEP);
-    const finish = status => { if (done) return; done = true; clearTimeout(timer); resolve({ status, stdout: out, stderr: err, timedOut, ms: Date.now() - t0 }); };
-    const child = spawn(c.cmd, c.args, { cwd, shell: c.shell, windowsHide: true, detached: !win, stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.on('data', d => { out = keep(out, d); }); child.stderr.on('data', d => { err = keep(err, d); });
+    const failures = failureReader(); const half = { out: '', err: '' };   // the line of each stream not yet ended
+    const read = (k, d) => { const lines = (half[k] + d).split('\n'); half[k] = lines.pop().slice(-KEEP); for (const l of lines) failures.line(l); };
+    const finish = status => { if (done) return; done = true; clearTimeout(timer); failures.line(half.out); failures.line(half.err); resolve({ status, stdout: out, stderr: err, timedOut, ms: Date.now() - t0, failed: failures.result() }); };
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');   // a character cut between two pieces stays whole
+    child.stdout.on('data', d => { out = keep(out, d); read('out', d); }); child.stderr.on('data', d => { err = keep(err, d); read('err', d); });
     const timer = setTimeout(() => {
       timedOut = true;
       try { if (win) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }

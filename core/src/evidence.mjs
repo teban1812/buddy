@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { git, copyIndex } from './proc.mjs';
+import { git, copyIndex, hasNpmScript, validateCommand } from './proc.mjs';
 
 // The fingerprint of the code (R71, R75): the files of the work as they are, committed or not, without Buddy's records and the documents
 // (everything under docs/ and every *.md; .git/ is never in the index). Recording an acceptance, an answer or a document leaves it as it was.
@@ -20,6 +20,68 @@ function withTreeNow(repo, fn) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 export const codeHash = repo => withTreeNow(repo, env => codeHashOf(repo, env));
+
+// The parts a project names for its quick tests, in its package.json: `"buddy": { "parts": { "<name>": { "files": ["web/"], "run": "validate:web" } }, "shared": [...] }`.
+// -> null when it names none; { why } when the declaration cannot be used (everything runs then); else { parts: [{ name, files, run }], shared, declared }.
+export function testParts(repo) {
+  let b; try { b = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).buddy; } catch { return null; }
+  if (b?.parts === undefined) return null;
+  const texts = l => Array.isArray(l) && l.every(x => typeof x === 'string' && x);
+  const object = o => !!o && typeof o === 'object' && !Array.isArray(o);
+  if (!object(b.parts) || !Object.keys(b.parts).length) return { why: 'buddy.parts in package.json names no part' };
+  if (b.shared !== undefined && !texts(b.shared)) return { why: 'buddy.shared in package.json is not a list of folders and files' };
+  if (!validateCommand(repo)) return { why: 'there is no validate script, which runs every part to close a milestone' };
+  for (const [name, p] of Object.entries(b.parts)) {
+    if (!object(p) || !texts(p.files) || !p.files.length) return { why: `the part ${name} names no files` };
+    if (typeof p.run !== 'string' || !/^[a-z][a-z0-9:-]*$/.test(p.run) || !hasNpmScript(repo, p.run)) return { why: `the part ${name} runs a script package.json does not have: ${p.run ?? '(none)'}` };
+  }
+  return { parts: Object.entries(b.parts).map(([name, p]) => ({ name, files: p.files, run: p.run })), shared: b.shared ?? [], declared: JSON.stringify([b.parts, b.shared ?? []]) };
+}
+// The fingerprint of each part: the code files (as codeHash counts them) under its folders, plus those every part answers for (of no part, shared, and the
+// root package.json, which holds the scripts), and the declaration itself. One listing of git. A folder ends with `/`; anything else is one file.
+// Written `code:<hex>`, as the blobs are, so that a secret scanner does not take it for a key beside a part called `auth`.
+export function partCodes(repo, { parts, shared, declared }) {
+  const lines = withTreeNow(repo, env => git(['ls-files', '-s', '-z', '--', ...CODE_PATHS], repo, { env })).split('\0').filter(Boolean);
+  const under = (file, list) => list.some(x => (x.endsWith('/') ? file.startsWith(x) : file === x));
+  const hashes = parts.map(p => crypto.createHash('sha256').update(JSON.stringify([p.name, declared])));
+  for (const line of lines) {
+    const file = line.slice(line.indexOf('\t') + 1);
+    const every = file === 'package.json' || under(file, shared) || !parts.some(p => under(file, p.files));
+    parts.forEach((p, i) => { if (every || under(file, p.files)) hashes[i].update(`${line}\0`); });
+  }
+  return Object.fromEntries(parts.map((p, i) => [p.name, `code:${hashes[i].digest('hex').slice(0, 16)}`]));
+}
+// Which parts need not run: those with a pass on exactly their present code (`codes`), got with the same tools, that no later failure (or pass only on the
+// repeat) of that part on that code follows. A pass `buddy suite` kept is not used when the part failed on that code at any time, nor when a run of
+// everything failed on the whole code (X1). -> { passes: { name: { passed_at, from, by } }, held: [names that had a pass and run again] }.
+export function partPasses(repo, files, codes, code, environment = currentEnvironment()) {
+  const found = files.map(f => ({ f, s: readSummary(f) })).filter(x => x.s && sameEnvironment(x.s.environment, environment));
+  const wholeRed = found.some(({ s }) => !s.parts && s.code_hash === code && red(s));
+  const passes = {}; const held = [];
+  for (const [name, part] of Object.entries(codes)) {
+    let best = null, failed = '';
+    for (const { f, s } of found) {
+      const p = s.parts?.[name]; if (p?.code !== part) continue;
+      if (PART_RED.includes(p.result)) { const when = String(p.failed_at ?? s.when); if (when > failed) failed = when; }
+      else if (p.result === 'passed' && p.passed_at && (!best || String(p.passed_at) > String(best.passed_at))) best = { passed_at: p.passed_at, from: p.from ?? path.relative(repo, f).split(path.sep).join('/'), by: p.by };
+    }
+    if (!best) continue;
+    if (failed >= String(best.passed_at) || (best.by === 'suite' && (failed || wholeRed))) held.push(name); else passes[name] = best;
+  }
+  return { passes, held };
+}
+// What the owner reads of a run with parts: which were tested, and which were not repeated and since when they stand passed.
+const PART_WORDS = { failed: ' (failed)', unstable: ' (passed only when repeated)', stopped: ' (stopped for time)', changed: ' (its code changed while it ran)' };
+const PART_RED = ['failed', 'unstable'];
+export function partsText(parts) {
+  const all = Object.entries(parts); const tested = all.filter(([, p]) => p.ran); const kept = all.filter(([, p]) => !p.ran && p.result === 'passed');
+  const never = all.filter(([, p]) => p.result === 'not run'); const utc = w => `${String(w).slice(0, 16).replace('T', ' ')} UTC`;
+  const names = l => l.map(([n, p]) => `${n}${PART_WORDS[p.result] ?? ''}`).join(', ');
+  const times = new Set(kept.map(([, p]) => utc(p.passed_at)));
+  return [tested.length && `${tested.length === all.length ? 'All the parts were tested' : 'Tested'}: ${names(tested)}.`,
+    kept.length && (times.size === 1 ? `Not repeated, unchanged since they passed (${[...times][0]}): ${names(kept)}.` : `Not repeated, unchanged since they passed: ${kept.map(([n, p]) => `${n} (${utc(p.passed_at)})`).join(', ')}.`),
+    never.length && `Not run, the time ran out: ${names(never)}.`].filter(Boolean).join(' ');
+}
 
 // What an acceptance covers (R71): the files the slice's own work touched, without docs/ and *.md, each with the blob it has in the index
 // `env` names (null: the file is gone). The checkpoint records them; acceptance compares them with the slice's own last commits (blobsAsOwned), so a change made
@@ -97,12 +159,27 @@ export function suiteGreen(repo, files, { need = FULL_TESTS, now = new Date(), e
   const refusals = []; const r = sharedValidate(repo, files, codeHash(repo), need, { now, environment, refusals });
   return r ? { ok: true, from: r.file, when: r.e.when ?? null, slice: r.e.slice ?? null } : { ok: false, why: refusals[0] ?? 'it has not run on this code' };
 }
-export function sharedValidate(repo, files, code, need = FULL_TESTS, { now = new Date(), environment = currentEnvironment(), refusals = [] } = {}) {
-  let best = null;
+// What a checkpoint does not reuse (X1 of reuse-tests-dev-ran): a pass `buddy suite` kept, itself or through an earlier check that reused it, when any
+// evidence shows that the tests failed on the same code with the same tools, before or after it. A pass a checkpoint got itself is not held back.
+// Acceptance and milestones do not ask this: after a red the machine caused, they must be able to go green on the same code.
+const keptBySuite = e => (e.validate_reused ? /-(quick|suite|deep)\.json$/.test(e.validate_reused.from ?? '') : e.decision === 'SUITE') || Object.values(e.parts ?? {}).some(p => p.by === 'suite');
+const red = s => !!s.validate_rerun || !!s.times?.rerun || (!!s.validate_exit && s.checks?.validate !== 'not run' && !s.reasons.includes(TIMED_OUT)) || Object.values(s.parts ?? {}).some(p => PART_RED.includes(p.result));
+// Whether any of `files` shows such a failure: validate red, or passed only on its repeat (a repeat, even one stopped, says the first run failed).
+// A run stopped for time or with no tests is not a failure. Read from the summaries.
+export const failedOn = (files, code, environment = currentEnvironment()) => files.some(f => {
+  const s = readSummary(f); return s?.code_hash === code && sameEnvironment(s.environment, environment) && red(s);
+});
+export const suiteRefused = (e, files, code) => keptBySuite(e) && failedOn(files, code);
+// A run during which the code of a part changed is no pass of the code it started on either.
+export const partChanged = e => Object.values(e.parts ?? {}).some(p => p.result === 'changed');
+// `checking`: the caller is a checkpoint, which holds to the rule above.
+export function sharedValidate(repo, files, code, need = FULL_TESTS, { now = new Date(), environment = currentEnvironment(), refusals = [], checking = false } = {}) {
+  let best = null; let failed;
   for (const f of files) {
     const e = readSummary(f); if (!e) continue;
-    if (e.code_hash !== code || e.validate_exit !== 0 || e.validate_rerun || !testsCover(testsOf(e), need)) continue;   // passed only on its rerun: not shared (R155)
+    if (e.code_hash !== code || e.validate_exit !== 0 || e.validate_rerun || partChanged(e) || !testsCover(testsOf(e), need)) continue;   // passed only on its rerun: not shared (R155)
     const refused = reuseRefusal(e, { now, environment }); if (refused) { refusals.push(refused); continue; }   // a reused result counts from the run that really happened
+    if (checking && keptBySuite(e) && (failed ??= failedOn(files, code, environment))) { refusals.push('the tests failed or passed only when repeated on this same code, so a pass kept by buddy suite is not used'); continue; }
     if (!best || String(e.when) > String(best.e.when)) best = { f, e };
   }
   if (!best) return null;
@@ -123,7 +200,7 @@ const pickReview = r => (r ? Object.fromEntries(['does_what_was_asked', 'weakens
 export const evidenceSummary = e => ({
   schema: 'buddy/evidence-summary@1', when: e.when ?? null, slice: e.slice ?? null, decision: e.decision ?? null, reasons: e.reasons || [], checks: e.checks || {},
   code_hash: e.code_hash ?? null, ...(e.goal_hash ? { goal_hash: e.goal_hash } : {}), ...(e.environment ? { environment: e.environment } : {}), files_hash: !!e.files_hash, validate_exit: e.validate_exit ?? null, ...(e.tests ? { tests: e.tests } : {}),
-  review: pickReview(e.review), ...(e.review_reused ? { review_reused: e.review_reused } : {}), ...(e.validate_reused ? { validate_reused: e.validate_reused } : {}), ...(e.validate_rerun ? { validate_rerun: e.validate_rerun } : {}), ...(e.reclassified ? { reclassified: e.reclassified } : {}), ...(e.times ? { times: e.times } : {}),
+  review: pickReview(e.review), ...(e.review_reused ? { review_reused: e.review_reused } : {}), ...(e.validate_reused ? { validate_reused: e.validate_reused } : {}), ...(e.validate_rerun ? { validate_rerun: e.validate_rerun } : {}), ...(e.validate_failed ? { validate_failed: e.validate_failed } : {}), ...(e.reclassified ? { reclassified: e.reclassified } : {}), ...(e.times ? { times: e.times } : {}), ...(e.parts ? { parts: e.parts } : {}),
 });
 // The summary of evidence file `f`: its summary file when there is one that reads, else made from the whole file; null when neither reads.
 export function readSummary(f) {
@@ -192,7 +269,7 @@ export function openNotes(ev, data) {
 export const notVerifiedOf = review => (Array.isArray(review?.not_verified) ? review.not_verified.map(x => (x && typeof x === 'object' ? [x.screen, x.why].filter(Boolean).join(': ') : String(x ?? '')).trim()).filter(Boolean) : []);
 // What would let a reviewer verify those screens next time, as the reviewer said it: ["screen: how"].
 export const verifyHintsOf = review => (Array.isArray(review?.not_verified) ? review.not_verified.filter(x => x && typeof x === 'object' && String(x.how_to_verify ?? '').trim()).map(x => `${x.screen ? `${x.screen}: ` : ''}${String(x.how_to_verify).trim()}`) : []);
-export const unstableOf = ev => (ev?.validate_rerun ? (ev.validate_rerun.names?.length ? ev.validate_rerun.names.join(', ') : 'names not readable') : null);
+export const unstableOf = ev => { const r = ev?.validate_rerun; return r ? (r.names?.length ? `${r.names.join(', ')}${r.names_readable === false ? ' (and others whose names could not be read)' : ''}` : 'names not readable') : null; };
 export const apartOf = ev => [...(unstableOf(ev) ? [`unstable test(s) to fix: ${unstableOf(ev)}`] : [])];   // a screen nobody could verify is an exception, not something said apart
 
 // The decisions the reviewer found that nobody specified (R114, R136): [{ n, text, costly, reclassified? }]. The reviewer marks each costly
@@ -220,7 +297,7 @@ export const exceptionsText = (list, n = 3) => list.slice(0, n).map(x => String(
 
 // How long each part of a check took (measure-check-times): the checkpoint times them itself and keeps them in its evidence, in seconds (`times`); a part reused
 // from an earlier check took 0 and says so. The machine is the system the evidence names. A check of before has no times: not measured, never zero, out of the sums.
-export const TIME_PARTS = ['validate', 'rerun', 'scan', 'reviewer', 'rest'];
+export const TIME_PARTS = ['waited', 'validate', 'rerun', 'scan', 'reviewer', 'rest'];   // waited: for another check's tests on the same computer
 export const machineOf = e => ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[e?.environment?.platform] ?? e?.environment?.platform ?? 'unknown machine';
 const minutesOf = s => Math.round(s / 6) / 10;
 // The time of the checks `evs` (evidence or summaries) by machine, the slowest machine first and in each its parts slowest first, in minutes with one decimal:
@@ -237,14 +314,14 @@ export function checkTimes(evs) {
     }
   }
   const machines = [...by.values()].sort((a, b) => b.seconds - a.seconds).map(m => ({ machine: m.machine, checks: m.checks, minutes: minutesOf(m.seconds),
-    parts: Object.values(m.parts).sort((a, b) => b.seconds - a.seconds || TIME_PARTS.indexOf(a.part) - TIME_PARTS.indexOf(b.part)).map(p => ({ part: p.part, minutes: minutesOf(p.seconds), ...(p.reused ? { reused: p.reused } : {}) })) }));
+    parts: Object.values(m.parts).filter(p => p.part !== 'waited' || minutesOf(p.seconds)).sort((a, b) => b.seconds - a.seconds || TIME_PARTS.indexOf(a.part) - TIME_PARTS.indexOf(b.part)).map(p => ({ part: p.part, minutes: minutesOf(p.seconds), ...(p.reused ? { reused: p.reused } : {}) })) }));
   return { measured: evs.length - notMeasured, not_measured: notMeasured, machines };
 }
 // "tests 22 min, reviewer 6 min, scan 1 min, total 29 min, Windows": one such line for each machine, and how many checks were not measured; '' with no check.
 // In English or Spanish: the panels (panel/claude/hooks/words.js) keep a copy and core/test/checktimes.test.mjs fails when the two say it differently.
 export const TIME_WORDS = {
-  en: { head: 'check time', validate: 'tests', rerun: 'tests rerun', scan: 'scan', reviewer: 'reviewer', rest: 'the rest', total: 'total', reused: 'reused', of: (k, n) => ` in ${k} of ${n} checks`, checks: n => `${n} check${n === 1 ? '' : 's'}`, none: n => `${n} check${n === 1 ? '' : 's'} not measured` },
-  es: { head: 'tiempo de las comprobaciones', validate: 'pruebas', rerun: 'repetición de pruebas', scan: 'escaneo', reviewer: 'revisor', rest: 'el resto', total: 'total', reused: 'reutilizado de una comprobación anterior', of: (k, n) => ` en ${k} de ${n} comprobaciones`, checks: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'}`, none: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'} sin medir` },
+  en: { head: 'check time', waited: 'waited', validate: 'tests', rerun: 'tests rerun', scan: 'scan', reviewer: 'reviewer', rest: 'the rest', total: 'total', reused: 'reused', of: (k, n) => ` in ${k} of ${n} checks`, checks: n => `${n} check${n === 1 ? '' : 's'}`, none: n => `${n} check${n === 1 ? '' : 's'} not measured` },
+  es: { head: 'tiempo de las comprobaciones', waited: 'espera', validate: 'pruebas', rerun: 'repetición de pruebas', scan: 'escaneo', reviewer: 'revisor', rest: 'el resto', total: 'total', reused: 'reutilizado de una comprobación anterior', of: (k, n) => ` en ${k} de ${n} comprobaciones`, checks: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'}`, none: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'} sin medir` },
 };
 export const checkTimesText = (t, l = 'en') => { const w = TIME_WORDS[l] ?? TIME_WORDS.en; return [...t.machines.map(m => `${m.parts.map(p => `${w[p.part]} ${p.minutes} min${p.reused ? ` (${w.reused}${m.checks > 1 ? w.of(p.reused, m.checks) : ''})` : ''}`).join(', ')}, ${w.total} ${m.minutes} min, ${m.machine}${m.checks > 1 ? `, ${w.checks(m.checks)}` : ''}`),
   ...(t.not_measured ? [w.none(t.not_measured)] : [])].join('; '); };

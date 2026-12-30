@@ -7,6 +7,7 @@ import { digest, digestText, writeMark } from '../src/digest.mjs';
 import { sayScanOnce } from '../src/board.mjs';
 import { refreshIndex } from '../src/index.mjs';
 import { libraryNews, buddyNews } from '../src/libupdate.mjs';
+import { startCheck } from '../src/versioncheck.mjs';
 import { buddyVersion } from '../src/feedback.mjs';
 import { dailyModelNotice } from '../src/tools.mjs';
 import { buddyDir } from '../src/gitdir.mjs';
@@ -18,8 +19,9 @@ for (const [k, v] of [['--now', now], ['--since', o.since]]) if (v && !T.test(v)
 try {
   const { index } = refreshIndex(repo);   // the index of the records, rebuilt from what changed and left up to date (R138, R148)
   const d = digest(repo, now, { index, since: o.since, staleMinutes: o['stale-minutes'] ? Number(o['stale-minutes']) : undefined });
-  d.library = libraryNews(repo, now);   // a newer version of the project's library, asked at most once a day (update-from-library)
-  d.buddy = buddyNews(repo, buddyVersion(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url))), now);   // behind the latest published release, asked at most once a day
+  const later = kind => () => startCheck(repo, kind, now);   // asked in a process of their own: the digest says what is already known and never waits
+  d.library = libraryNews(repo, now, undefined, false, later('library'));   // a newer version of the project's library, asked at most once a day (update-from-library)
+  d.buddy = buddyNews(repo, buddyVersion(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url))), now, undefined, false, later('buddy'));   // behind the latest published release, asked at most once a day
   d.new_models = dailyModelNotice(path.join(buddyDir(repo), 'models-check.json'), now);   // unseen Antigravity model family (R373), asked at most once a day; seeds silently on first run
   if (!o.json) sayScanOnce(repo, d);
   console.log(o.json ? JSON.stringify(d, null, 1) : digestText(d).trimEnd());

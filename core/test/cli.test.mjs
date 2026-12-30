@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync, execSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { decideV0 } from '../src/decide.mjs';
 import { verify } from '../src/verify.mjs';
 
@@ -72,7 +72,7 @@ test('decide writes an ADR in MADR 4 that the verifier accepts; superseding mark
   assert.ok(verify([d]).problems.some(p => p.message === `superseded by ${two.id} but status is superseded by D-2026-01-01-ffff`));
 });
 test('buddy decide through the CLI writes to docs/decisions; the old numbered format is no longer written', () => {
-  const d = tmp(); execSync('git init -q', { cwd: d });
+  const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d });
   const common = ['--title', 'Keep a flag', '--requested-by', 'owner', '--context', 'c', '--options', 'a; b', '--outcome', 'a', '--reason', 'simple'];
   const v0 = run(['decide', ...common, '--decided-by', 'agent', '--rule', 'flags are enough|agent', '--built', 'not built', '--consulted', 'the architect'], d); assert.equal(v0.status, 0, v0.stderr); assert.match(v0.stdout, /wrote docs\/decisions\/D-/);
   const t = fs.readFileSync(path.join(d, v0.stdout.trim().slice(6)), 'utf8'); assert.match(t, /decision-makers: \[Buddy\]\nconsulted: \[the architect\]\n/); assert.match(t, /\nbuilt: not built\n/);
@@ -90,13 +90,13 @@ test('AC2: Buddy\'s instructions write an ADR, unasked, when the owner chooses b
   assert.doesNotMatch(md, /--format madr/);
 });
 test('buddy scan prints JSON for a range', () => {
-  const d = tmp(); const g = c => execSync(`git -c user.name=t -c user.email=t@t ${c}`, { cwd: d });
+  const d = tmp(); const g = c => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...c.split(' ')], { cwd: d });
   g('init -q -b main'); fs.writeFileSync(path.join(d, 'a.test.ts'), "it('a',()=>{expect(1).toBe(1)})\n"); g('add -A'); g('commit -q -m base'); fs.rmSync(path.join(d, 'a.test.ts')); g('add -A'); g('commit -q -m del');
   const r = run(['scan', d, 'HEAD~1', 'HEAD']); assert.equal(r.status, 0); assert.deepEqual(JSON.parse(r.stdout).deleted_tests, ['a.test.ts']);
 });
 // An option a command does not have is refused, naming it, never ignored (link-question-batch-to-slice, AC2).
 test('a command refuses an option it does not know, naming it, and runs as before with the options it knows', () => {
-  const d = tmp(); execSync('git init -q', { cwd: d });
+  const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d });
   for (const [args, name] of [[['board', '--bogus'], '--bogus'], [['queue', 'new', '--sliec', 'x'], '--sliec'], [['slice', 'list', '--nope'], '--nope'], [['step', 'done', 'x', '1', '--bogus'], '--bogus']]) {
     const r = run(args, d); assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, new RegExp(`unknown option ${name}`)); assert.match(r.stderr, /buddy help/);
   }

@@ -19,7 +19,8 @@ const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape
 
 // Buddy's program is found by hooks/find.js (a small Node program: see there). `json` reads the board; `open` writes its full page and opens it.
 const FIND = ['node', '-e', SCRIPT, 'json']
-// `check` also asks Buddy's repository and the project's library now: a slow library is waited for (R375).
+// `check` also has Buddy's repository and the project's library asked now: Buddy answers at once that he is looking, and a later refresh shows what
+// he found. Its longer limit is for an older Buddy, which waits for the library.
 const CHECK = ['node', '-e', SCRIPT, 'check']
 const OPEN = ['node', '-e', SCRIPT, 'open']
 const LANGUAGE = ['node', '-e', SCRIPT, 'language']
@@ -150,7 +151,7 @@ const askLabel = (it: Waiting, l: Lang) => cut(`${TEXT[l].act[actOf(it)]}: ${it.
 const clock = (iso: string, l: Lang) => (iso ? `${UPDATED[l]} ${new Date(iso).toLocaleTimeString(TEXT[l].time, { hour: '2-digit', minute: '2-digit' })}` : '')
 
 let fallbackProject = ''
-async function refresh($: EngineInterface, find = FIND): Promise<void> {
+async function query($: EngineInterface, find: string[]): Promise<void> {
   let snap: Snapshot
   let l: Lang = 'en'
   try {
@@ -167,6 +168,29 @@ async function refresh($: EngineInterface, find = FIND): Promise<void> {
   if (!snap.error) await update($, fold, f => foldOf(f, snap.waiting))
 }
 
+// One query of the board at a time, whoever asks: asked while one runs, the caller gets that one. A press of the check button is kept and asked
+// when it ends, since the running query may not be a check.
+let running: Promise<void> | null = null
+let checkWaits = false
+function refresh($: EngineInterface, find = FIND): Promise<void> {
+  if (running) {
+    checkWaits ||= find === CHECK
+    return running
+  }
+  running = (async () => {
+    try {
+      await query($, find)
+      while (checkWaits) {
+        checkWaits = false
+        await query($, CHECK)
+      }
+    } finally {
+      running = null
+    }
+  })()
+  return running
+}
+
 async function openBoard($: EngineInterface): Promise<void> {
   const s = await read($, snapshot)
   const w = TEXT[s?.lang ?? 'en']
@@ -178,13 +202,27 @@ async function openBoard($: EngineInterface): Promise<void> {
   }
 }
 
-// The refresh every 30 seconds. A reload of the mod runs `register` again in a fresh copy (its old timer stops) and may or may not raise
+// Only the pane the surface shows: closed, it is not listed; behind another tab or waiting undrawn, it says so (`$.ui.panes`, the engine's record).
+// A Claude Code without that call, or one that does not answer it, goes on refreshing as before.
+async function isShown($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.ui.panes()).some(p => p.id === PANE && p.isShown && p.isPlaced)
+  } catch {
+    return true
+  }
+}
+
+// The refresh every 30 seconds, while the panel is shown. A reload of the mod runs `register` again in a fresh copy (its old timer stops) and may or may not raise
 // `session.start` again, so the timer is also started from the first thing the panel does (a command, a drawing): `ensure` starts it when
 // this copy has none, `restart` (session.start) always replaces it, so there is never more than one.
 let tick: { cancel: () => void } | null = null
+let away = false   // the last tick found the panel not shown: its next drawing asks at once
 function restart($: EngineInterface): void {
   tick?.cancel()
-  tick = $.clock.every(EVERY_MS, () => refresh($))
+  tick = $.clock.every(EVERY_MS, async () => {
+    away = !(await isShown($))
+    if (!away) await refresh($)
+  })
 }
 function ensure($: EngineInterface): void {
   if (!tick) restart($)
@@ -208,6 +246,7 @@ export const register: Register = on => {
 
   on('command.run', { command: 'buddy-panel' }, async $ => {
     ensure($)
+    away = false   // this command reads the board itself, so the drawing its open raises does not ask a second time
     await $.ui.open({ id: PANE, title: TITLE })
     await refresh($)
     return { text: TEXT[(await read($, snapshot))?.lang ?? 'en'].opened }
@@ -216,6 +255,13 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     ensure($)
+    // Shown again after a tick that skipped it: ask now and count the 30 seconds from here. Asked from a timer, since a drawing may not write
+    // state; `away` is already false when the answer redraws the pane, so this does not loop.
+    if (away && (await isShown($))) {
+      away = false
+      restart($)
+      $.clock.after(0, () => refresh($))
+    }
     const s = await read($, snapshot)
     const fill = (text: string) => $.prompt.fill({ text, mode: 'replace' })
 
@@ -299,10 +345,10 @@ export const register: Register = on => {
           {s.next ? What({ it: s.next, $e: { Box, Text }, l }) : <Text dimColor>{w.queue}</Text>}
         </Box>
 
-        <Box flexDirection="row" gap={1}>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
           <Button key="refresh" onPress={() => refresh($)}>{w.refresh}</Button>
           <Button key="page" onPress={() => openBoard($)}>{w.page}</Button>
-          <Text dimColor>{clock(s.at, l)}</Text>
+          <Box flexShrink={0}><Text dimColor>{clock(s.at, l)}</Text></Box>
         </Box>
         {s.library && <Text dimColor>{s.library}</Text>}
         {s.version && (

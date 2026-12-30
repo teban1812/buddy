@@ -11,6 +11,7 @@ import { digest, boardMeasures } from '../src/digest.mjs';
 import { loadBoard, boardHtml, refreshBoardPage } from '../src/board.mjs';
 import { refreshIndex } from '../src/index.mjs';
 import { toReady, withWays } from './_ready.helper.mjs';
+import { timed } from './_speed.helper.mjs';
 
 // live-board, third piece: the owner's minutes, the time in each stage and the work mix on the board's page, all from the records and git.
 const at = (d, h, m = 0) => () => new Date(Date.UTC(2026, 9, d, h, m, 0)); const iso = (d, h, m = 0) => at(d, h, m)().toISOString().slice(0, 19) + 'Z';
@@ -73,8 +74,8 @@ test('the folded end of the page shows the open milestone\'s asks and waits, its
   assert.ok(!boardHtml(b).includes('Work mix'));   // without the measures the page is as it was
 });
 
-test('rewriting the open page with the measures stays fast', () => {
+test('rewriting the open page with the measures stays fast', t => {
   const { d } = life(); fs.mkdirSync(path.join(d, '.buddy'), { recursive: true }); fs.writeFileSync(path.join(d, '.buddy', 'board.html'), 'old');
-  const t = Date.now(); assert.equal(refreshBoardPage(d), true); assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
+  const run = timed(2000, () => assert.equal(refreshBoardPage(d), true)); t.diagnostic(run.said); assert.ok(run.ok, run.said);
   assert.match(fs.readFileSync(path.join(d, '.buddy', 'board.html'), 'utf8'), /Average time a change spent in each stage/);
 });

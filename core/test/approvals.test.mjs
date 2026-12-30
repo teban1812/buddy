@@ -13,10 +13,15 @@ const buddy = (args, cwd) => spawnSync(process.execPath, [BUDDY, ...args], { enc
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'approvals-'));
 const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 const write = (d, f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
+// A repository with its first commit, made once and copied: every test changes its own.
+let start;
 function repo() {
-  const d = tmp(); git(['init', '-q'], d); git(['config', 'user.email', 't@example.com'], d); git(['config', 'user.name', 'T'], d); git(['config', 'core.hooksPath', '.nohooks'], d);
-  for (const f of ['approved.md', 'dev-unstaged.js', 'dev-staged.js']) write(d, f, 'v1\n');
-  git(['add', '.'], d); git(['commit', '-qm', 'chore: start'], d);
+  if (!start) {
+    start = tmp(); git(['init', '-q'], start); git(['config', 'user.email', 't@example.com'], start); git(['config', 'user.name', 'T'], start); git(['config', 'core.hooksPath', '.nohooks'], start);
+    for (const f of ['approved.md', 'dev-unstaged.js', 'dev-staged.js']) write(start, f, 'v1\n');
+    git(['add', '.'], start); git(['commit', '-qm', 'chore: start'], start);
+  }
+  const d = tmp(); fs.cpSync(start, d, { recursive: true });
   write(d, 'dev-unstaged.js', 'dev work\n'); write(d, 'dev-staged.js', 'dev staged\n'); git(['add', 'dev-staged.js'], d); write(d, 'dev-new.js', 'new\n');   // Dev's work in progress
   return d;
 }
@@ -30,6 +35,20 @@ test('the helper commits only the files the approval wrote, a new one included; 
   assert.deepEqual(git(['show', '--name-only', '--format=', 'HEAD'], d).trim().split('\n'), ['approved.md', 'docs/new-record.md']);
   devUntouched(d); assert.equal(git(['diff', '--cached', '--', 'dev-staged.js'], d).includes('+dev staged'), true);
   assert.equal(commitApproval(d, ['approved.md'], 'again').nothing, true);   // nothing written since: no empty commit
+});
+
+// git is asked once about all the files: the answer must be the one it gives file by file.
+test('several files at once: odd names, a folder of the project inside the repository, and files that did not change, are ignored or lie outside', () => {
+  const d = repo(); const sub = path.join(d, 'app'); const odd = 'docs/año 1/a [1].md';
+  write(sub, 'kept.md', 'k\n'); write(sub, 'gone.md', 'g\n'); write(d, '.gitignore', '*.log\n');
+  git(['add', 'app', '.gitignore'], d); git(['commit', '-qm', 'chore: app', '--', 'app', '.gitignore'], d);
+  write(sub, odd, 'new\n'); write(sub, 'docs/año 1/a1.md', 'not asked\n'); write(sub, 'noise.log', 'x\n'); fs.rmSync(path.join(sub, 'gone.md'));
+  const r = commitApproval(sub, ['kept.md', odd, 'gone.md', 'noise.log'], 'acceptance of x');
+  assert.equal(r.committed, true, r.why); assert.deepEqual(r.files, [odd, 'gone.md']);
+  assert.deepEqual(git(['-c', 'core.quotePath=false', 'show', '--name-only', '--no-renames', '--format=', 'HEAD'], d).trim().split('\n').sort(), ['app/docs/año 1/a [1].md', 'app/gone.md']);
+  write(sub, 'kept.md', 'k2\n');
+  const out = commitApproval(sub, ['kept.md', '../../outside.md'], 'again');   // one path outside fails a call for all: each is then asked apart
+  assert.equal(out.committed, true, out.why); assert.deepEqual(out.files, ['kept.md']);
 });
 
 test('outside a git repository the approval stays written and the helper says so, naming the files', () => {

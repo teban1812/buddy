@@ -8,6 +8,7 @@ import { addRequest, setRequest, setPriority } from '../src/requests.mjs';
 import { decideV0 } from '../src/decide.mjs';
 import { loadBoard, boardHtml, refreshBoardPage } from '../src/board.mjs';
 import { withWays } from './_ready.helper.mjs';
+import { timed } from './_speed.helper.mjs';
 
 // live-board, fourth piece: the path to the release, my own test, and the pieces bar that counts abandoned and blocked apart; fifth piece (R248): the path only with two or more milestones ahead, no snapshot, no decisions, my own test only in the group waiting for me.
 const NOW = '2026-10-31T18:00:00Z';
@@ -72,7 +73,7 @@ test('my own test is only in the group waiting for me: what I try for each chang
   assert.doesNotMatch(none, /How to try it/);   // nothing waits for me: no way to try is shown
 });
 
-test('on a real project the page is rewritten in well under a second, with the new parts built from the records', () => {
+test('on a real project the page is rewritten in well under a second on a free machine, with the new parts built from the records', t_ => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bp-')); fs.mkdirSync(path.join(d, 'docs')); let min = 0; const now = () => new Date(Date.UTC(2026, 9, 31, 8, min++, 30));
   const goal = { criteria: ['Works'], excludes: ['Nothing beyond the criteria above'] };
   startMilestone({ repo: d, title: 'First release', name: 'mvp', request: 'r', ...goal, now });
@@ -83,8 +84,7 @@ test('on a real project the page is rewritten in well under a second, with the n
   withWays(d, a.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, a.id, to, { now });
   howtoSet(d, a.id, 'AC1', { steps: 'Open it', expect: 'See it', now });
   fs.mkdirSync(path.join(d, '.buddy'), { recursive: true }); fs.writeFileSync(path.join(d, '.buddy', 'board.html'), 'x');
-  const t0 = process.hrtime.bigint(); assert.equal(refreshBoardPage(d), true); const ms_ = Number(process.hrtime.bigint() - t0) / 1e6;
-  assert.ok(ms_ < 1000, `rewriting took ${ms_} ms`);
+  const run = timed(1000, () => assert.equal(refreshBoardPage(d), true)); t_.diagnostic(run.said); assert.ok(run.ok, run.said);
   const t = text(fs.readFileSync(path.join(d, '.buddy', 'board.html'), 'utf8'));
   assert.doesNotMatch(t, /Path to the release|In numbers/);   // one milestone ahead: no path (R248)
   assert.match(t, /Waiting for you \(1\)[\s\S]*First release: 1 change to try and accept/); assert.match(t, /Export the list[\s\S]*How to try it \(1\)[\s\S]*Open it See: See it/);   // the count, then the change once with its way to try

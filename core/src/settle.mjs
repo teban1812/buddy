@@ -3,7 +3,7 @@
 // no record in docs/buddy/ (R91): the evidence is kept in .buddy/settled/ and shown by the digest.
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, runValidate, APPROVAL } from './proc.mjs';
+import { git, runValidate, inTurn, APPROVAL } from './proc.mjs';
 import { aggregate, shortstat, isDoc, isTestFile } from './patch.mjs';
 import { analyse, RECORDS, generatedByName } from './scan.mjs';
 import { buddyDir, ensureBuddyDir } from './gitdir.mjs';
@@ -48,7 +48,7 @@ export function settle({ repo = process.cwd(), since, now = () => new Date(), va
   const files = aggregate(steps);
   const sc = analyse(files.map(f => ({ status: f.status, file: f.file })), files.flatMap(f => f.text.split('\n')), 'the commits made without a slice');
   const lines = files.reduce((n, f) => n + f.add + f.del, 0);
-  const v = validate(repo);
+  const v = inTurn(() => validate(repo));
   // Each warning names the commit(s) it comes from (R155): the commits whose patches touched the files it is about.
   const subject = new Map(commits.map(c => [c.hash.slice(0, 7), c.subject]));
   const fromText = hashes => { const u = [...new Set(hashes)].sort((a, b) => [...subject.keys()].indexOf(a) - [...subject.keys()].indexOf(b)); return u.length ? ` (from ${u.slice(0, 4).map(h => `${h} "${String(subject.get(h) ?? '').slice(0, 60)}"`).join(', ')}${u.length > 4 ? `, and ${u.length - 4} more` : ''})` : ''; };

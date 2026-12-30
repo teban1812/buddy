@@ -1,8 +1,8 @@
 // Final checkpoint: evidence produced by programs, an independent read-only review, review by exception.
 // Port of probes/dotnet/buddy-v2.mjs `final` (behaviour unchanged); differences: paths are not hard-coded, the reviewer can be replaced,
 // the simulated navigator of the research harness is an option (`navigator`; without it and without `human` the result is NEEDS_HUMAN), and the navigator log is written only when `log` is given.
-import { spawnSync } from 'node:child_process';
-import { git, gitOk, runValidate, copyIndex, hasNpmScript, tryCopyText } from './proc.mjs';
+import { git, gitOk, runValidate, inTurn, copyIndex, hasNpmScript, tryCopyText, readFailures, spawnSync } from './proc.mjs';
+export { failedTestNames } from './proc.mjs';
 import { readSlice, moveSlice, deliverChangeOf, stepsOf, batchesOf, changeDirOf } from './slicestore.mjs';
 import { readContext, riskState } from './context.mjs';
 import { unconfirmedDefaults } from './queue.mjs';
@@ -15,7 +15,8 @@ import { plan } from './tools.mjs';
 import { aggregate, shortstat, nameStatus, reviewDiff, isDoc, isTestFile } from './patch.mjs';
 import { screensBrief, manifestProblems } from './prototype.mjs';
 import { parseDocument } from './frontmatter.mjs';
-import { ESCALATED, TIMED_OUT, WAYS_UNPROVEN, checksText, codeHashOf, blobsOf, blobsForRecord, filesHash, isCodeFile, unspecifiedOf, costlyReason, withReclassified, sharedValidate, currentEnvironment, goalHashOf, reuseRefusal, testsOf, testsCover, FAST_TESTS, FULL_TESTS, EVIDENCE_FILE, evidenceName, writeEvidence, blobsForEvidence, notVerifiedOf, verifyHintsOf, unstableOf, checkTimes, checkTimesText } from './evidence.mjs';
+import { ESCALATED, TIMED_OUT, WAYS_UNPROVEN, checksText, codeHashOf, blobsOf, blobsForRecord, filesHash, isCodeFile, unspecifiedOf, costlyReason, withReclassified, sharedValidate, suiteRefused, currentEnvironment, goalHashOf, reuseRefusal, testsOf, testsCover, FAST_TESTS, FULL_TESTS, EVIDENCE_FILE, evidenceName, writeEvidence, blobsForEvidence, notVerifiedOf, verifyHintsOf, unstableOf, checkTimes, checkTimesText, testParts, partCodes, partsText, partChanged } from './evidence.mjs';
+import { runParts, quickParts, partsNotes } from './suite.mjs';
 import { inputs as recordInputs } from './index.mjs';
 import { confirmedAssumptions } from './slice.mjs';
 import { buddyDir, ensureBuddyDir } from './gitdir.mjs';
@@ -364,12 +365,12 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   const need = FAST_TESTS;
   const ranLevel = hasNpmScript(repo, 'validate:full') ? FAST_TESTS : FULL_TESTS;
   const goalHash = sl ? goalHashOf(sl.data) : null;   // the goal the reviewer judged against: a verdict given against other criteria does not stand
-  const green = slice ? [...pastFiles].reverse().find(({ e }) => e.slice === slice && e.code_hash === codeHash && e.validate_exit === 0 && !e.validate_rerun && e.checks?.scan === 'passed' && testsCover(testsOf(e), need) && !reuseRefusal(e, { now: now() })) : null;
+  const green = slice ? [...pastFiles].reverse().find(({ e }) => e.slice === slice && e.code_hash === codeHash && e.validate_exit === 0 && !e.validate_rerun && !partChanged(e) && e.checks?.scan === 'passed' && testsCover(testsOf(e), need) && !reuseRefusal(e, { now: now() }) && !suiteRefused(e, recordInputs(repo).evidence, codeHash)) : null;
   const origin = (x, field) => x.e[field] ?? { from: x.file, when: x.e.when };   // a result reused twice names the evidence that produced it
   // Validate alone is shared across slices (R148, R200): without a green of its own, a green validate any earlier check ran on the same code,
   // covering what this one needs (`fast`, covered by `fast`, `full` or `deep`), is reused, and the evidence names the check and the slice it
   // came from. The reviewer's verdict and the diff scan are never shared across slices.
-  const shareRefusals = []; const shared = green ? null : sharedValidate(repo, recordInputs(repo).evidence, codeHash, need, { now: now(), refusals: shareRefusals });
+  const shareRefusals = []; const shared = green ? null : sharedValidate(repo, recordInputs(repo).evidence, codeHash, need, { now: now(), refusals: shareRefusals, checking: true });
   const vsource = green ?? shared;
   const vOrigin = x => { const r = x.e.validate_reused; return r ? { ...r, slice: r.slice ?? x.e.slice ?? null } : { from: x.file, when: x.e.when, slice: x.e.slice ?? null, ...(x.e.environment ? { environment: x.e.environment } : {}) }; };   // a result reused again keeps the time and the tools of the run that really happened
   const validateReused = vsource ? vOrigin(vsource) : null;
@@ -377,16 +378,42 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   // and, likewise, every skip marker and deleted test, each found justified (R216)
   const editedJudged = e => { const said = new Map((Array.isArray(e.review?.edited_tests) ? e.review.edited_tests : []).map(t => [String(t?.file), t])); const flags = flagsSaid(e.review); return (e.scan?.modified_existing_tests || []).map(x => x.replace(/ \(.*$/, '')).every(f => said.get(f)?.weakened === false) && flagItems(e.scan || {}).every(x => flags.get(x)?.justified === true); };
   const reviewReused = green && green.e.checks?.reviewer === 'passed' && green.e.review && green.e.goal_hash === goalHash && editedJudged(green.e) && (green.e.review_input?.library?.commits || []).join() === (lib?.commits || []).join() ? origin(green, 'review_reused') : null;
-  let v = validateReused ? { status: 0, stdout: vsource.e.validate_tail || '', stderr: '' }   : timed('validate', () => runValidate(repo, { timeoutSec: validateTimeout, level: FAST_TESTS }));
-  // A red validate runs once more, never twice (R155, X1): a pass then names the tests that failed the first time as unstable, never a clean
-  // green. A validate that was stopped or did not run is not rerun: the rerun is for a test that fails at random, not for a machine that is slow.
-  let rerun = null;
-  if (!validateReused && !v.missing && !v.timedOut && v.status !== 0) {
-    const firstRun = v; const second = timed('rerun', () => runValidate(repo, { timeoutSec: validateTimeout, level: FAST_TESTS }));
-    if (second.status === 0) { const out = `${firstRun.stdout || ''}\n${firstRun.stderr || ''}`; const n = failedTestNames(out); rerun = { first_exit: firstRun.status, names: n, ...(n.length ? {} : { names_readable: false }), first_tail: out.trimEnd().split('\n').slice(-12).join('\n') }; }
-    v = second;
+  // With parts the project names, only those with no pass on their present code run (quickParts).
+  const declared = validateReused ? null : testParts(repo);
+  const byParts = { by: 'check', now, clock, timeoutSec: validateTimeout };
+  // The tests of this check are one turn to test on this computer (inTurn); the wait for it is kept apart from the time of each run (queue-checks-on-one-machine).
+  let waitedMs = 0; const testing = (part, fn) => { const r = timed(part, fn); waitedMs += r.waitedMs ?? 0; took[part] -= r.waitedMs ?? 0; return r; };
+  let v, byPart, parts, rerun = null, stillRed = null;
+  inTurn(() => {
+    v = validateReused ? { status: 0, stdout: vsource.e.validate_tail || '', stderr: '' }
+      : testing('validate', () => (declared?.parts ? quickParts(repo, declared, recordInputs(repo).evidence, codeHash, byParts) : runValidate(repo, { timeoutSec: validateTimeout, level: FAST_TESTS })));
+    // What the evidence keeps of each part; a result reused from an earlier run keeps what that run said, and where it is from.
+    byPart = v.parts ? v : null; parts = byPart?.parts ?? (vsource?.e.parts ? Object.fromEntries(Object.entries(vsource.e.parts).map(([n, p]) => [n, { from: vsource.file, ...p }])) : null);
+    // Where the project says how, only the tests that failed run again (repeatPlan); the names are kept whether the repeat passes or not.
+    // A red validate runs once more, never twice (R155, X1): a pass then names the tests that failed the first time as unstable, never a clean
+    // green. A validate that was stopped or did not run is not rerun: the rerun is for a test that fails at random, not for a machine that is slow.
+    if (!validateReused && !v.missing && v.status !== 0) {
+      const firstRun = v, read = failuresOf(firstRun); const incomplete = !read.names.length || read.reported > read.names.length;
+      let how = { repeated: 'none' }, names = read.names;
+      if (!v.timedOut) {
+        // by parts, only what failed: validate:failed for one failing part; two or more run again whole, since that script may know only the last run
+        const why = !byPart ? repeatPlan(repo, read).why : byPart.reds.length > 1 ? 'more than one part failed' : repeatPlan(repo, byPart.reds[0].failed).why;
+        how = why ? { repeated: byPart ? 'parts' : 'all', why_all: why } : { repeated: 'failed' };
+        v = testing('rerun', () => (byPart && why ? runParts(repo, { ...byParts, parts: byPart.reds, codes: byPart.codes })
+          : runValidate(repo, { timeoutSec: validateTimeout, ...(why ? { level: FAST_TESTS } : { level: 'failed', env: { BUDDY_FAILED_TESTS: JSON.stringify(read.names) } }) })));
+        for (const { name } of byPart?.reds ?? []) { const p = parts[name]; p.result = (v.parts ? v.parts[name].result === 'passed' : v.status === 0) ? 'unstable' : 'failed'; }   // passed only on its repeat: not a pass (R155)
+        if (v.status === 0) rerun = { first_exit: firstRun.status, names, ...(incomplete ? { names_readable: false } : {}), first_tail: `${firstRun.stdout || ''}\n${firstRun.stderr || ''}`.trimEnd().split('\n').slice(-12).join('\n'), ...how };
+        else names = [...new Set([...names, ...failuresOf(v).names])];
+      }
+      if (v.status !== 0) stillRed = { names, ...(incomplete ? { names_readable: false } : {}), ...how };
+    }
+  });
+  // A part whose code changed while the tests ran did not pass on what is there now: it is not kept as passed.
+  if (byPart && Object.values(parts).some(p => p.ran)) {
+    const after = testParts(repo); const codes = after?.parts ? partCodes(repo, after) : {};
+    for (const [n, p] of Object.entries(parts)) if (p.ran && p.result === 'passed' && codes[n] !== p.code) p.result = 'changed';
   }
-  const testsRan = validateReused ? testsOf(vsource.e) : ranLevel;
+  const testsRan = validateReused ? testsOf(vsource.e) : byPart ? FAST_TESTS : ranLevel;   // a run by parts never counts as the whole suite
   const vtail = ((v.stdout || '') + (v.stderr || '')).split('\n').slice(-12).join('\n');
   let sc, stat, names, view;
   timed('scan', () => { if (own.files) {   // the slice's own work, read from its patches: nothing another slice changed in the same files is counted
@@ -548,9 +575,9 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
     prototype_departures: !proto ? 'not applicable' : reviewerState === 'not run' ? 'not run' : protoChanged || review.undeclared_divergences?.length ? 'failed' : notVerified.length ? 'not run' : 'passed',   // screens nobody could check are not a pass
   };
   const sec = ms => Math.round(ms / 100) / 10, reused = { seconds: 0, reused: true };
-  const times = { validate: validateReused ? reused : { seconds: sec(took.validate ?? 0) }, ...(took.rerun != null ? { rerun: { seconds: sec(took.rerun) } } : {}), scan: { seconds: sec(took.scan ?? 0) }, ...(reviewWasReused ? { reviewer: reused } : took.reviewer != null ? { reviewer: { seconds: sec(took.reviewer) } } : {}), total: { seconds: sec(clock() - t0) } };
+  const times = { validate: validateReused ? reused : { seconds: sec(Math.max(0, took.validate ?? 0)) }, ...(waitedMs ? { waited: { seconds: sec(waitedMs) } } : {}), ...(took.rerun != null ? { rerun: { seconds: sec(took.rerun) } } : {}), scan: { seconds: sec(took.scan ?? 0) }, ...(reviewWasReused ? { reviewer: reused } : took.reviewer != null ? { reviewer: { seconds: sec(took.reviewer) } } : {}), total: { seconds: sec(clock() - t0) } };
   const ra = given?.rules ? routed(given.rules.rules) : null; const brief = a => a.map(r => ({ id: r.id, text: r.text, file: r.file, zone: r.zone }));
-  const evidence = { when: now().toISOString(), environment: currentEnvironment(), times, ...(ra && (given.rules.rules.length || given.rules.departed.length) ? { rules_applied: { reviewer: brief(ra.reviewer), program: brief(ra.program), owner: brief(ra.owner), departed: given.rules.departed.map(r => ({ id: r.id, adr: r.adr })) } } : {}), ...(!validateReused && shareRefusals.length ? { validate_not_shared: [...new Set(shareRefusals)] } : {}), ...(slice ? { slice } : {}), base, ...(slice ? { round } : {}), ...(contentHash ? { content_hash: contentHash } : {}), ...(goalHash ? { goal_hash: goalHash } : {}), code_hash: codeHash, ...(ownBlobs ? { files_hash: filesHash(ownBlobs), own_files: blobsForEvidence(ownBlobs) } : {}), ...(!v.missing ? { tests: testsRan } : {}), ...(validateReused ? { validate_reused: validateReused } : {}), ...(rerun ? { validate_rerun: rerun } : {}), ...(reviewWasReused ? { review_reused: reviewReused } : {}), ...(reclassified ? { reclassified } : {}), ...(consistency ? { consistency } : {}), handover, ...(own.loose?.length ? { slice_lines_not_trailers: own.loose.map(l => l.text) } : {}), ...(own.commits ? { commits: own.commits, measured: 'the patches of the slice\'s own commits and its uncommitted work' } : {}), review_input: { ...(given ? { given_files: given.files, criteria: given.criteria.length, exclusions: given.excludes.length, assumptions: given.assumptions.length } : {}), diff_chars: view.total, shown_chars: view.shown, not_shown: view.notShown, ...(lib ? { library: lib.missing ? { folder: lib.folder, missing: true } : { folder: lib.folder, commits: lib.commits, diff_chars: lib.total, shown_chars: lib.text.length } } : {}), ...(reviewer.agent ? { reviewer_opened: readNow, opened_by_the_reviewer: view.notShown.filter(n => !unseen.includes(n) && n.required).map(n => n.file), not_reviewed: view.notShown.filter(n => !n.required && !(opened && filesOpened([n.file], opened, repo, own.commits || []).length)).map(n => n.file) } : {}) }, ...(records ? { records } : {}), ...(proto ? { inputs: { screens: proto.names, prototype: proto.fingerprint, manifest: proto.items.map(i => ({ screen: i.name, origin: i.manifest?.origin ?? null })), departures_declared: (sl.data.divergences || []).length } } : {}), tree, checks, validate_exit: v.status, validate_tail: vtail, diff_stat: stat, files: names, ...(size?.advice ? { size_advice: { lines: size.lines, about: SIZE_ADVICE, text: size.advice } } : {}), scan: sc, review, unconfirmed, reasons };
+  const evidence = { when: now().toISOString(), environment: currentEnvironment(), times, ...(ra && (given.rules.rules.length || given.rules.departed.length) ? { rules_applied: { reviewer: brief(ra.reviewer), program: brief(ra.program), owner: brief(ra.owner), departed: given.rules.departed.map(r => ({ id: r.id, adr: r.adr })) } } : {}), ...(!validateReused && shareRefusals.length ? { validate_not_shared: [...new Set(shareRefusals)] } : {}), ...(slice ? { slice } : {}), base, ...(slice ? { round } : {}), ...(contentHash ? { content_hash: contentHash } : {}), ...(goalHash ? { goal_hash: goalHash } : {}), code_hash: codeHash, ...(ownBlobs ? { files_hash: filesHash(ownBlobs), own_files: blobsForEvidence(ownBlobs) } : {}), ...(!v.missing ? { tests: testsRan } : {}), ...(validateReused ? { validate_reused: validateReused } : {}), ...(rerun ? { validate_rerun: rerun } : {}), ...(stillRed ? { validate_failed: stillRed } : {}), ...(reviewWasReused ? { review_reused: reviewReused } : {}), ...(reclassified ? { reclassified } : {}), ...(parts ? { parts } : {}), ...(declared?.why ? { parts_ignored: declared.why } : {}), ...(consistency ? { consistency } : {}), handover, ...(own.loose?.length ? { slice_lines_not_trailers: own.loose.map(l => l.text) } : {}), ...(own.commits ? { commits: own.commits, measured: 'the patches of the slice\'s own commits and its uncommitted work' } : {}), review_input: { ...(given ? { given_files: given.files, criteria: given.criteria.length, exclusions: given.excludes.length, assumptions: given.assumptions.length } : {}), diff_chars: view.total, shown_chars: view.shown, not_shown: view.notShown, ...(lib ? { library: lib.missing ? { folder: lib.folder, missing: true } : { folder: lib.folder, commits: lib.commits, diff_chars: lib.total, shown_chars: lib.text.length } } : {}), ...(reviewer.agent ? { reviewer_opened: readNow, opened_by_the_reviewer: view.notShown.filter(n => !unseen.includes(n) && n.required).map(n => n.file), not_reviewed: view.notShown.filter(n => !n.required && !(opened && filesOpened([n.file], opened, repo, own.commits || []).length)).map(n => n.file) } : {}) }, ...(records ? { records } : {}), ...(proto ? { inputs: { screens: proto.names, prototype: proto.fingerprint, manifest: proto.items.map(i => ({ screen: i.name, origin: i.manifest?.origin ?? null })), departures_declared: (sl.data.divergences || []).length } } : {}), tree, checks, validate_exit: v.status, validate_tail: vtail, diff_stat: stat, files: names, ...(size?.advice ? { size_advice: { lines: size.lines, about: SIZE_ADVICE, text: size.advice } } : {}), scan: sc, review, unconfirmed, reasons };
   // The evidence of a slice is versioned with its change (R87, R88: the checkpoint commits it); without a change folder it stays in .buddy/.
   const cdir = slice ? changeDirOf(repo, slice) : null; const keep = cdir ? path.join(cdir, 'evidence') : evDir; fs.mkdirSync(keep, { recursive: true });
   const evFile = path.join(keep, evidenceName(evidence.when, slice, id)); writeEvidence(evFile, evidence);   // and its summary beside it (R148)
@@ -561,8 +588,9 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   const unstable = unstableOf({ validate_rerun: rerun });
   const checkNotes = { ...(scanNotes.length ? { scan: scanNotes.join('; ') } : {}), ...(unstable ? { validate: `unstable: ${unstable}` } : {}), ...(notVerified.length ? { prototype_departures: `${notVerified.length} screen${notVerified.length === 1 ? '' : 's'} not verified${notVerified.length > openUnverified.length ? `, ${notVerified.length - openUnverified.length} left that way by the owner` : ''}` } : {}) };
   const checksLine = checksText(checks, checkNotes).replace(/^validate passed \(unstable/, 'validate passed on a rerun (unstable');
-  const notesText = [...(review.notes || []).map(n => `NOTE: the review tool: ${n}`), unstable && `NOTE: unstable test(s) to fix: ${unstable} (validate failed first, exit ${rerun.first_exit}, and passed on its one rerun)`, lib?.missing && `NOTE: the companion library named for this project (${lib.folder}) is not a git repository any more: its work was not shown to the reviewer (buddy library --local <folder>)`, notVerified.length && `NOTE: not verified by the reviewer (it could not compare them with the prototype; they do not pass): ${notVerified.join(' | ')}`].filter(Boolean).map(x => `${x}\n`).join('');
-  const reusedText = [validateReused && `validate: reused from ${validateReused.from} (${validateReused.when}${validateReused.slice && validateReused.slice !== slice ? `, a check of ${validateReused.slice}` : ''}): the code and tests are the same`, reviewWasReused && `reviewer: reused from ${reviewReused.from} (${reviewReused.when}): the code and tests are the same`].filter(Boolean).map(x => `${x}\n`).join('');
+  const repeat = rerun ?? stillRed;
+  const notesText = [...(review.notes || []).map(n => `NOTE: the review tool: ${n}`), stillRed && `NOTE: tests that failed: ${unstableOf({ validate_rerun: stillRed })}`, repeat?.repeated === 'failed' && 'NOTE: the repeat ran only the tests that failed', repeat?.repeated === 'all' && `NOTE: the repeat ran everything: ${repeat.why_all}`, repeat?.repeated === 'parts' && `NOTE: the repeat ran only the part(s) that failed, whole: ${repeat.why_all}`, unstable && `NOTE: unstable test(s) to fix: ${unstable} (validate failed first, exit ${rerun.first_exit}, and passed on its one rerun)`, lib?.missing && `NOTE: the companion library named for this project (${lib.folder}) is not a git repository any more: its work was not shown to the reviewer (buddy library --local <folder>)`, notVerified.length && `NOTE: not verified by the reviewer (it could not compare them with the prototype; they do not pass): ${notVerified.join(' | ')}`].filter(Boolean).map(x => `${x}\n`).join('');
+  const reusedText = [parts && partsText(parts), ...partsNotes(declared, byPart?.held), !validateReused && shareRefusals.length > 0 && (!byPart || Object.values(byPart.parts).some(p => p.ran)) && `validate: run by this check, not reused: ${[...new Set(shareRefusals)].join('; ')}`, validateReused && `validate: reused from ${validateReused.from} (${validateReused.when}${validateReused.slice && validateReused.slice !== slice ? `, a check of ${validateReused.slice}` : ''}): the code and tests are the same`, reviewWasReused && `reviewer: reused from ${reviewReused.from} (${reviewReused.when}): the code and tests are the same`].filter(Boolean).map(x => `${x}\n`).join('');
   // A Slice line git does not read as a trailer is said in the text; when it leaves the slice with no commit, it is named as why nothing was measured
   const looseText = (own.loose || []).map(l => `${l.text}\n`).join('');
   const zeroWhy = own.commits && !own.commits.length && own.loose?.length ? `; 0 commits because ${own.loose.map(l => l.text).join('; ')}` : '';
@@ -583,18 +611,18 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   return { decision: 'NEEDS_HUMAN', exit: 0, evidence, evidenceFile: evFile, text: `DECISION: NEEDS_HUMAN\nFINDINGS:\n${reasons.map(r => '- ' + r).join('\n')}\n\n${evText}` };
 }
 
-// The names of the tests a validate run reports as failed (R155), read from its output in the common formats: node --test (TAP "not ok N - name"
-// and the spec reporter's "✖ name (12ms)"), dotnet test ("Failed Name [12 ms]") and vitest ("FAIL file > name", "× name"). [] when none is readable.
-const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
-const FAILED = [/^\s*not ok \d+ - (.+?)\s*(?:#.*)?$/, /^\s*✖ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?\s*$/, /^\s*Failed (\S.*?) \[[^\]]*\]\s*$/, /^\s*FAIL\s+(\S.*?)\s*$/, /^\s*[×✗] (.+?)(?: \d+(?:\.\d+)?m?s)?\s*$/];
-export function failedTestNames(output) {
-  const names = [];
-  for (const line of String(output || '').replace(ANSI, '').split(/\r?\n/)) {
-    if (/^\s*✖ failing tests:?\s*$/.test(line)) continue;
-    for (const re of FAILED) { const m = re.exec(line); if (m) { const n = m[1].trim(); if (n && !names.includes(n)) names.push(n); break; } }
-  }
-  return names.slice(0, 20);
+// Whether a red validate can repeat only the tests that failed (R378): the project says how (npm `validate:failed`, which gets their names in
+// BUDDY_FAILED_TESTS as a JSON array) and every name was read, as many as the runner counted. Else `why` says why everything is repeated.
+export function repeatPlan(repo, { names, reported }) {
+  const why = !hasNpmScript(repo, 'validate:failed') ? 'this project has no validate:failed script to repeat only the failed tests'
+    : !names.length ? 'the names of the failed tests could not be read'
+    : reported === null ? 'the output does not say how many tests failed, so not every name may have been read'
+    : reported > names.length ? `only ${names.length} of the ${reported} failed tests could be read by name`
+    : JSON.stringify(names).length > 30000 ? 'too many tests failed to pass their names on' : null;   // one environment variable holds no more on Windows
+  return { why };
 }
+// The names a run reported: read while it ran (`failed`), or from what is kept of its output.
+const failuresOf = v => v.failed ?? readFailures(`${v.stdout || ''}\n${v.stderr || ''}`);
 
 const DIFF_CAP = 30000;
 const HOWTO_FROM = '2026-11-05';   // the day the rule of the way to try each criterion started: the changes opened before it were not asked (R174)

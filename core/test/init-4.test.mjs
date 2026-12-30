@@ -144,8 +144,8 @@ test('without a git identity init leaves everything uncommitted and says so plai
   assert.match(r.stdout, /skipped +the first commit \(git does not know who you are \(user\.name and user\.email are not set\), so everything init made is left uncommitted/);
   assert.notEqual(spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: d }).status, 0);
 });
-// A machine with Claude Code only (a stand-in on a scratch PATH that also reaches git and node): what init writes is what 0.4.0 wrote.
-const claudeOnly = () => { const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-')); for (const t of ['git', 'node']) { const real = onPath(t); fs.symlinkSync(real, path.join(bin, process.platform === "win32" ? path.basename(real) : t)); }; fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 }); return bin; };
+// A machine with Claude Code only (a stand-in on a scratch PATH that also reaches git and node; on Windows, where a link needs an administrator, on the PATH without the folders that hold either tool): what init writes is what 0.4.0 wrote.
+const claudeOnly = () => { const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-')); const win = process.platform === 'win32'; if (!win) for (const t of ['git', 'node']) fs.symlinkSync(onPath(t), path.join(bin, t)); fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 }); return win ? [bin, ...process.env.PATH.split(path.delimiter).filter(d => d && !['claude', 'agy'].some(t => ['.exe', '.cmd', ''].some(x => fs.existsSync(path.join(d, t + x)))))].join(path.delimiter) : bin; };
 test('in a folder that already had commits init commits only the files it made, by name; what the owner had staged stays out', () => {
   const d = project('shop'); g(d, 'init -q'); put(d, { 'notes.txt': 'mine\n' }); g(d, 'add notes.txt'); g(d, 'commit -q -m "chore: start"');
   put(d, { 'staged.txt': 'not init\'s\n' }); g(d, 'add staged.txt');

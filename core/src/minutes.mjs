@@ -7,9 +7,11 @@
 // waits of its questions and acceptances, so two things waiting at once count once. Checkpoint exceptions are not among the times the owner
 // was asked nor in that time (R139): they are counted apart, with the union of their own waits for a decision. The model cost of Dev or the
 // reviewer is not measured (X1). The records, the batches and the evidence are read from the index (R148).
+import fs from 'node:fs';
 import path from 'node:path';
 import { readIndex } from './index.mjs';
-import { git } from './proc.mjs';
+import { git, gitOk } from './proc.mjs';
+import { buddyDir, ensureBuddyDir, isGitRepo, writeAtomic } from './gitdir.mjs';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ms = t => { if (typeof t === 'number') return t; if (t == null || t === '') return null; const s = String(t); const v = Date.parse(DAY.test(s) ? `${s}T00:00:00Z` : s); return Number.isNaN(v) ? null : v; };
@@ -95,16 +97,46 @@ export function ownerMinutes(repo, { since, only, index, archived = false } = {}
 // when that is not committed yet. A change built in pieces is in the stage of its pieces (building if any is, else waiting for the owner if any is
 // delivered, else ready, else being defined); accepted and abandoned end the count. { [change id]: { refining, ready, building, delivered } }.
 const STAGE = { refining: 'refining', ready: 'ready', building: 'building', blocked: 'building', rework: 'building', delivered: 'delivered' };
-// The statuses a record went through, [[ms, status]], from one `git log` for all the records (the board reads it too, for how long each open change is in its stage).
-export function statusLines(repo) {
-  const ev = new Map(); let t = null; let cur = null; let from = null;
-  const out = git(['-c', 'core.quotePath=false', 'log', '--reverse', '--format=C %cI', '-G^status: ', '-p', '-U0', '-M', '--', 'docs/buddy'], repo);
+// What the history of the records says, commit by commit: [{ t, ops }], an op being ['s', file, status] or ['r', from, to]; null when git could not say.
+// One `git log` for all the records.
+function recordCommits(repo, range) {
+  const out = git(['-c', 'core.quotePath=false', 'log', '--reverse', '--format=C %cI', '-G^status: ', '-p', '-U0', '-M', ...range, '--', 'docs/buddy'], repo, { orNull: true });
+  if (out == null) return null;
+  const commits = []; let c = null; let cur = null; let from = null;
   for (const l of out.split('\n')) {
-    if (l.startsWith('C ')) t = ms(l.slice(2));
+    if (l.startsWith('C ')) commits.push(c = { t: ms(l.slice(2)), ops: [] });
     else if (l.startsWith('rename from ')) from = l.slice(12);
-    else if (l.startsWith('rename to ')) { const to = l.slice(10); if (from && ev.has(from)) { ev.set(to, [...(ev.get(to) || []), ...ev.get(from)]); ev.delete(from); } from = null; }
+    else if (l.startsWith('rename to ')) { if (from) c.ops.push(['r', from, l.slice(10)]); from = null; }
     else if (l.startsWith('+++ ')) cur = l.startsWith('+++ b/') ? l.slice(6) : null;
-    else if (cur && t != null && l.startsWith('+status: ')) ev.set(cur, [...(ev.get(cur) || []), [t, l.slice(9).trim()]]);
+    else if (cur && c?.t != null && l.startsWith('+status: ')) c.ops.push(['s', cur, l.slice(9).trim()]);
+  }
+  return commits;
+}
+// The same, read once and kept in .buddy/status-history.json (keep-board-from-waiting): later only the commits made since are read. All is read again when
+// the commit it reached is no longer in the history (it was rewritten, or another line of work is checked out), when a shallow clone's cut moved, or when
+// the file is damaged. A reading git could not make is never kept.
+const SCHEMA = 'buddy/status-history@1';
+const sound = k => k?.schema === SCHEMA && typeof k.head === 'string' && Array.isArray(k.commits) && k.commits.every(c => Array.isArray(c?.ops));
+function keptCommits(repo) {
+  const at = isGitRepo(repo) ? git(['rev-parse', 'HEAD', '--is-shallow-repository', '--git-path', 'shallow'], repo, { orNull: true }) : null;
+  if (at == null) return recordCommits(repo, []) ?? [];   // not the top of a repository, or no commit yet: nothing to keep
+  const [head, shallow, cutFile] = at.split(/\r?\n/);
+  let cut = ''; if (shallow === 'true') try { cut = fs.readFileSync(path.resolve(repo, cutFile), 'utf8'); } catch { /* read as none */ }
+  const file = path.join(buddyDir(repo), 'status-history.json'); let k = null; try { k = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none, or damaged */ }
+  if (!sound(k) || k.cut !== cut) k = null;
+  if (k?.head === head) return k.commits;
+  const since = k && gitOk(['merge-base', '--is-ancestor', k.head, head], repo) ? recordCommits(repo, [`${k.head}..${head}`]) : null;
+  const commits = since ? [...k.commits, ...since] : recordCommits(repo, [head]);
+  if (commits) try { ensureBuddyDir(repo); writeAtomic(file, JSON.stringify({ schema: SCHEMA, head, cut, commits })); } catch { /* not kept: read again next time */ }
+  return commits ?? [];
+}
+// The statuses a record went through, [[ms, status]] (the board reads it too, for how long each open change is in its stage). The commits are taken in the
+// order of their dates, so what was kept and what was read since fit together as in one reading.
+export function statusLines(repo) {
+  const ev = new Map();
+  for (const { t, ops } of [...keptCommits(repo)].sort((a, b) => a.t - b.t)) for (const [op, a, b] of ops) {
+    if (op === 's') ev.set(a, [...(ev.get(a) || []), [t, b]]);
+    else if (ev.has(a)) { ev.set(b, [...(ev.get(b) || []), ...ev.get(a)]); ev.delete(a); }
   }
   return r => {
     const e = (ev.get(r.file) || []).filter((v, i, a) => !i || a[i - 1][1] !== v[1]); const status = r.data.status; const last = e[e.length - 1];
@@ -113,8 +145,9 @@ export function statusLines(repo) {
     return e;
   };
 }
-export function stageTimes(repo, now, { index } = {}) {
-  const x = index ?? readIndex(repo); const line = statusLines(repo); const recs = x.changes; const end = ms(now); const result = {};
+// `line`: the history already read by the caller (statusLines), so one page reads it once.
+export function stageTimes(repo, now, { index, line = statusLines(repo) } = {}) {
+  const x = index ?? readIndex(repo); const recs = x.changes; const end = ms(now); const result = {};
   for (const c of recs.filter(r => !r.change)) {
     const parts = recs.filter(p => p.change === c.data.id); const lines = [[c, line(c)], ...parts.map(p => [p, line(p)])];
     const steps = lines.flatMap(([r, e]) => e.map(([at, st]) => ({ at, id: r.data.id, st }))).sort((a, b) => a.at - b.at);

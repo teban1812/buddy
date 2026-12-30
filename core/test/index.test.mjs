@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync, execSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { startSlice, startMilestone, moveSlice, stepAddTo, stepSetIn, readSlice, reclassifyDecision } from '../src/slicestore.mjs';
 import { createBatch, writeBatchFile } from '../src/queue.mjs';
 import { addRequest, setRequest, setPriority } from '../src/requests.mjs';
@@ -14,7 +14,7 @@ import { loadBoard } from '../src/board.mjs';
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const NOW = '2026-10-31T18:00:00Z';
 function fixture() {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-')); execSync('git init -q', { cwd: d }); let min = 0;
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-')); execFileSync('git', ['init', '-q'], { cwd: d }); let min = 0;
   const now = () => new Date(Date.UTC(2026, 9, 31, 8, min++, 30));
   const m = startMilestone({ repo: d, title: 'First release', request: 'r', criteria: ['Works'], excludes: ['Nothing beyond the criteria above'], now });
   withWays(d, m.id); for (const to of ['ready', 'building']) moveSlice(d, m.id, to, { now });                            // the owner's go-ahead (R147)
@@ -165,7 +165,7 @@ test('every reader of evidence finds a file under its short name for its piece, 
 });
 
 test('records of older layouts are not read as changes, and verify refuses --madr', () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'old-')); execSync('git init -q', { cwd: d });
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'old-')); execFileSync('git', ['init', '-q'], { cwd: d });
   const rec = id => `---\nschema: buddy/slice@1\nid: ${id}\ntitle: Old ${id}\nkind: feat\nstatus: refining\nrank: 1000\ncreated: 2026-01-01T00:00:00Z\nrequest: r\n---\n# Old ${id}\n`;
   const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
   put('docs/buddy/slices/flat-one.md', rec('flat-one')); put('docs/buddy/changes/2026-01-01-old-two/change.md', rec('old-two'));

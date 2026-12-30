@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, execSync } from 'node:child_process';
 import { mergeClaudeMd, BLOCK, BEGIN, END } from '../src/claudemd.mjs';
+import { g } from './_init.helper.mjs';
 
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cmd-'));
 const HOME = tmp();
 const run = (args, cwd) => { const e = { ...process.env, HOME, USERPROFILE: HOME }; delete e.BUDDY_LIBRARY; return spawnSync('node', [BUDDY, ...args], { encoding: 'utf8', cwd, env: e }); };
-const g = (cwd, c) => execSync(`git -c core.autocrlf=false -c user.name=t -c user.email=t@t ${c}`, { cwd, encoding: 'utf8' });
 const project = () => { const d = path.join(tmp(), 'shop'); fs.mkdirSync(d); return d; };
 const library = files => { const lib = tmp(); g(lib, 'init -q'); for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(lib, f)), { recursive: true }); fs.writeFileSync(path.join(lib, f), c); } g(lib, 'add -A'); g(lib, 'commit -q -m v1'); return lib; };
 const claude = d => fs.readFileSync(path.join(d, 'CLAUDE.md'), 'utf8');

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync, execSync } from 'node:child_process';
+import { spawnSync, execSync, execFileSync } from 'node:child_process';
 
 export const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 export const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'init-'));
@@ -12,7 +12,9 @@ export const run = (args, cwd, { home = HOME, env = {} } = {}) => {
   const e = { ...process.env, HOME: home, USERPROFILE: home }; delete e.BUDDY_LIBRARY;
   return spawnSync('node', [BUDDY, ...args], { encoding: 'utf8', cwd, env: { ...e, ...env } });
 };
-export const g = (cwd, c) => execSync(`git -c core.autocrlf=false -c user.name=t -c user.email=t@t ${c}`, { cwd, encoding: 'utf8' });
+// git is started itself, not through a shell (on Windows that is a second program for each call): the line is split at spaces, "quoted parts" kept whole.
+const words = line => (line.match(/(?:[^\s"]|"[^"]*")+/g) ?? []).map(w => w.replace(/"/g, ''));
+export const g = (cwd, c) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'user.name=t', '-c', 'user.email=t@t', ...words(c)], { cwd, encoding: 'utf8' });
 export const snapshot = dir => { const out = {}; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.name === '.git') continue; if (e.isDirectory()) { out[path.relative(dir, p) + '/'] = ''; walk(p); } else out[path.relative(dir, p)] = fs.readFileSync(p, 'utf8'); } }; walk(dir); return out; };
 
 // --- libraries: a small fake library, local and in git; never the network ---

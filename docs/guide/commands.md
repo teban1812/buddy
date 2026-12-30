@@ -57,7 +57,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy resume` | Where a slice stands, to pick up after a cut. |
 | `buddy step` | Plan a change's steps, tick one as done (Dev), or drop one a decision voided, with its reason (`step drop`). |
 | `buddy checkpoint` | Check a slice: tests, scan, independent review. |
-| `buddy suite` | Run the project's whole test suite once; closing a milestone rests on it while the code and the tools stay the same (`--deep` runs the deep checks, when the project has them). |
+| `buddy suite` | Run the project's whole test suite once; closing a milestone rests on it while the code and the tools stay the same (`--quick` runs only the quick tests, which Dev does when a piece is finished so the check does not repeat them; in a project that names parts, only those whose code changed since they passed; `--deep` runs the deep checks, when the project has them). A run during which the code changes is not kept. Only one check at a time tests on a computer: if another is testing, this one says which project it waits for, and shows the wait apart from the tests' time. |
 
 ## Accepting
 

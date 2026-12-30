@@ -33,7 +33,7 @@ You are talking with Buddy.
 
 ### Keep Buddy up to date
 
-Buddy tells you when there is a newer version (once a day, in the board and the digest); he never updates himself. In Claude Code, in the project's folder:
+Buddy tells you when there is a newer version (he looks once a day, without making the board or the digest wait, so it shows from the next time you look); he never updates himself. In Claude Code, in the project's folder:
 
 1. `claude plugin marketplace update buddy`
 2. `claude plugin update buddy@buddy` (with the panel installed, also `claude plugin update buddy-panel@buddy`)

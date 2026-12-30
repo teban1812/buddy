@@ -49,7 +49,7 @@ export function discoveryStage(repo) {
   return fs.existsSync(path.join(d, 'flows.md')) || fs.existsSync(path.join(d, 'wireframes')) ? 2 : 1;
 }
 
-export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = null } = {}) {
+export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = null, line = null } = {}) {
   const x = index ?? buildIndex(repo); const docs = path.join(repo, 'docs'); const batches = x.batches; const asked = x.requests;
   // Where a branch stands is read from git once per branch, not once per slice: every git call is a process, and on a machine that scans each one it is seconds.
   const seen = new Map(); const stateOf = br => { const k = br ?? ''; if (!seen.has(k)) seen.set(k, branchState(repo, br)); return seen.get(k); };
@@ -69,7 +69,7 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   const rows = all.filter(r => r.kind !== 'milestone' && !gone(r));
   // Rework as a cost (show-rework-as-cost), counted and never timed, only from what Buddy records when it happens (AC3): each check committed beside a record
   // (a check stopped because the machine did not finish in time is not a round), the states in each record's git history, a fix's `corrects`, and the QA reports.
-  let lines_ = null; const lineOf = r => (lines_ ??= statusLines(repo))(r); const moves = id => lineOf(rec.get(id)).map(([, s]) => s);
+  let lines_ = line; const lineOf = r => (lines_ ??= statusLines(repo))(r); const moves = id => lineOf(rec.get(id)).map(([, s]) => s);
   const checks = new Map(); for (const e of x.evidence) if (e.file.startsWith('docs/') && e.decision !== 'SUITE' && !e.reasons.some(t => t.startsWith(TIMED_OUT))) checks.set(e.slice, (checks.get(e.slice) || 0) + 1);
   for (const r of rows) r.rounds = Math.max(0, (checks.get(r.id) || 0) - 1);
   const reworkOf = (list, mid) => { const w = { built: 0, after_delivery: 0, to_definition: 0, rounds: 0, fixes: 0, partial: 0, qa: qaCounts(repo, list.map(c => rec.get(c.id).file)) };
@@ -531,7 +531,8 @@ export const panelLanguage = () => (languageSet() ? languageOf() : null);   // t
 export function refreshBoardPage(repo) {
   try {
     const f = path.join(repo, BUDDY_LOCAL, 'board.html'); if (!fs.existsSync(f)) return false;
-    const index = refreshIndex(repo).index; const b = loadBoard(repo, new Date().toISOString().slice(0, 19) + 'Z', { index, panelLang: panelLanguage() });
-    fs.writeFileSync(f, boardHtml(b, boardMeasures(repo, b, index))); return true;
+    const index = refreshIndex(repo).index; const line = statusLines(repo);   // the records' history, read once for the page
+    const b = loadBoard(repo, new Date().toISOString().slice(0, 19) + 'Z', { index, panelLang: panelLanguage(), line });
+    fs.writeFileSync(f, boardHtml(b, boardMeasures(repo, b, index, line))); return true;
   } catch { return false; }
 }

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync, execSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')).version;
@@ -14,7 +14,7 @@ const run = (args, cwd, home, extra = {}) => {
   const env = { ...process.env, HOME: home, USERPROFILE: home, ...extra }; delete env.BUDDY_FACTORY; Object.assign(env, extra);
   return spawnSync('node', [BUDDY, ...args], { encoding: 'utf8', cwd, env });
 };
-const project = () => { const d = path.join(tmp(), 'acme-shop'); fs.mkdirSync(d); execSync('git init -q', { cwd: d }); fs.mkdirSync(path.join(d, 'src')); return d; };
+const project = () => { const d = path.join(tmp(), 'acme-shop'); fs.mkdirSync(d); execFileSync('git', ['init', '-q'], { cwd: d }); fs.mkdirSync(path.join(d, 'src')); return d; };
 
 test('without a factory, feedback refuses and says how to set it; nothing is written', () => {
   const home = tmp(); const p = project();

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync, execSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { startSlice, moveSlice } from '../src/slicestore.mjs';
 import { buildIndex, readDecisions } from '../src/index.mjs';
 import { orphans, derivedDecisions, decisionTotals, decisionsLine, decisionsText, BUILT } from '../src/decisions.mjs';
@@ -17,7 +17,7 @@ const NOW = '2026-11-03T18:00:00Z';
 const HEAD = '| # | Date | Status | Built | Requirement | Where it lives |\n| :-- | :-- | :-- | :-- | :-- | :-- |\n';
 const row = (id, built, text = `**Decision ${id}** said`) => `| ${id} | 2026-11-01 | decided | ${built} | ${text} | \`x\` |\n`;
 function fixture(rows) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-')); execSync('git init -q', { cwd: d }); let min = 0;
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-')); execFileSync('git', ['init', '-q'], { cwd: d }); let min = 0;
   const now = () => new Date(Date.UTC(2026, 10, 3, 8, min++, 0));
   const later = startSlice({ repo: d, title: 'Report work mix', request: 'r', criteria: ['Shown'], now });
   const gone = startSlice({ repo: d, title: 'Commit at delivery', request: 'r', criteria: ['Asked'], now }); moveSlice(d, gone.id, 'abandoned', { now });
@@ -61,7 +61,7 @@ test('the board of a repository whose log says what is built has one line on its
 });
 
 test('a board whose log has no Built column shows no decisions line', () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-')); execSync('git init -q', { cwd: d }); fs.mkdirSync(path.join(d, 'docs', 'buddy', 'backlog'), { recursive: true });
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-')); execFileSync('git', ['init', '-q'], { cwd: d }); fs.mkdirSync(path.join(d, 'docs', 'buddy', 'backlog'), { recursive: true });
   fs.writeFileSync(path.join(d, 'docs', 'requirements-log.md'), '| R1 | 2026-10-29 | decided | v1 is for one developer | `a.md` |\n');
   assert.doesNotMatch(boardText(loadBoard(d, NOW)), /Decisions:/);
 });
@@ -103,7 +103,7 @@ test('the board and buddy decisions count a decision whose change was accepted a
   const before = fs.readFileSync(path.join(d, 'docs', 'requirements-log.md'), 'utf8');
   const run = args => spawnSync(process.execPath, [BUDDY, 'decisions', ...args], { encoding: 'utf8', cwd: d });
   assert.equal(decisionsLine(loadBoard(d, NOW).decisions), 'Decisions: 2 decided, 2 not built yet, 0 partly built (buddy decisions --state "not built")');
-  const f = execSync('git ls-files -o --exclude-standard', { cwd: d, encoding: 'utf8' }).split('\n').find(l => l.endsWith('/change.md') && fs.readFileSync(path.join(d, l), 'utf8').includes(`id: ${later.id}`));
+  const f = execFileSync('git', ['ls-files', '-o', '--exclude-standard'], { cwd: d, encoding: 'utf8' }).split('\n').find(l => l.endsWith('/change.md') && fs.readFileSync(path.join(d, l), 'utf8').includes(`id: ${later.id}`));
   fs.writeFileSync(path.join(d, f), fs.readFileSync(path.join(d, f), 'utf8').replace(/^status: .*$/m, 'status: accepted'));
   assert.equal(decisionsLine(loadBoard(d, NOW).decisions), 'Decisions: 2 decided, 1 not built yet, 0 partly built (buddy decisions --state "not built")');
   assert.deepEqual(JSON.parse(run(['--state', 'built', '--json']).stdout).map(r => r.id), ['R1']);

@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
 import { listProfiles, initProject } from '../src/init.mjs';
 import { readContext } from '../src/context.mjs';
+import { g } from './_init.helper.mjs';
 
 // The guide for library designers (core/LIBRARY-GUIDE.md) shows each component of a library with a minimal example. Each example is a fenced
 // block after a marker naming the library file it is (<!-- file: questions/general.md -->), or the owner's answers (<!-- answers -->). This test
@@ -18,7 +18,6 @@ const blocks = [...GUIDE.matchAll(BLOCK)].map(m => ({ file: m[1] || null, text: 
 const FILES = Object.fromEntries(blocks.filter(b => b.file).map(b => [b.file, b.text]));
 const ANSWERS = blocks.find(b => !b.file)?.text;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'guide-'));
-const g = (cwd, c) => execSync(`git -c core.autocrlf=false -c user.name=t -c user.email=t@t ${c}`, { cwd, encoding: 'utf8' });
 
 // Each component the guide must explain (AC1): its section's heading, and the library paths its examples must cover (AC2).
 const COMPONENTS = {

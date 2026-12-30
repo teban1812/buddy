@@ -2,6 +2,30 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.7 (2026-12-30)
+
+**Tests**
+- Dev runs the quick tests through Buddy when a piece is finished (`buddy suite --quick`), and the check uses that result on the same code instead of running them again. A run during which the code changed is not kept (also for `buddy suite` and `--deep`). When the tests also failed on that same code, or passed only when repeated, in any run or check, the check does not use a pass kept by `buddy suite`: it runs them itself and says why.
+- The summary to accept says when the tests that passed were run, and whether the check repeated them.
+- When the tests fail, the check's result names every test that failed, also when they fail again, however long the output is (for the runners whose names Buddy can read: `node --test`, `dotnet test` and vitest).
+- A project with an npm script `validate:failed` has only the failed tests repeated, not the whole run; a test that then passes is still named as unstable. Without the script, or when not every name could be read, everything is repeated as before and the result says why.
+- A project can say which folders each part of its quick tests answers for (`buddy.parts` in `package.json`, each part with its own script). The check and `buddy suite --quick` then run only the parts whose code changed since they passed; a file of no part, a shared one or `package.json` runs them all, and closing a milestone and publishing still run everything. The result and the summary to accept say which parts were tested and which were not repeated, and since when. A project that names no parts runs everything, as before.
+- On one computer only one check tests at a time, also across projects: the others wait, say which project they wait for, and start when it ends. A check that was cut frees the turn within a minute, and after an hour of waiting a check starts anyway. The time waited is shown apart from the time of the tests.
+
+**The board and the panels (0.4.2; update them with Buddy)**
+- The board, the digest and the panels no longer wait for your library or for Buddy's published versions: they show what Buddy already knows, and a newer version appears by itself a little later, also from a library that takes up to two minutes to answer. The panel no longer fails with "still running after 60000ms" for this reason.
+- *Check for new versions* answers at once that it is looking and shows the result by itself; the library's line says when it was last checked, also when a newer version is known.
+- A check that fails or gets no answer keeps what Buddy knew and is tried again within an hour.
+- The board keeps what it read of your project's history and then reads only what is new, so it answers much sooner from the second time on.
+- The panels ask for the board only while you can see them (not closed, nor behind another tab), and never start a new reading before the one before has ended.
+- In a narrow panel the time of the last update goes to its own line instead of breaking letter by letter.
+
+**On Windows**
+- When Windows refuses for an instant to start a program (it happens when an antivirus is busy), Buddy asks again instead of taking the silence for an answer.
+
+**On Linux and macOS**
+- A long answer of Buddy (the board of a large project, for a panel) arrives whole; before, it could be cut.
+
 ## 0.9.6 (2026-12-29)
 
 **The panels (0.4.1; update them with Buddy)**

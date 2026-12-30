@@ -19,7 +19,7 @@ import { git, validateCommand, hasNpmScript } from './proc.mjs';
 import { addStep, setStep, dropStep, canonicalText, NEXT, NO_STEPS, parseSteps, missingForReady, MAX_ASSUMPTIONS } from './slice.mjs';
 import { refreshBoardPage } from './board.mjs';
 import { MANIFEST, readManifest } from './prototype.mjs';
-import { suiteGreen, FAST_TESTS, FULL_TESTS, latestEvidence, latestEvidenceFile, withReclassified, reviewFileOf, openNotes, exceptionsText, blobsAsOwned, blobOfEvidence, unspecifiedOf, apartOf } from './evidence.mjs';
+import { suiteGreen, FAST_TESTS, FULL_TESTS, latestEvidence, latestEvidenceFile, withReclassified, reviewFileOf, openNotes, exceptionsText, blobsAsOwned, blobOfEvidence, unspecifiedOf, apartOf, partsText } from './evidence.mjs';
 import { vagueWarnings } from './vague.mjs';
 import { tryLineWarnings } from './plainwords.mjs';
 import { stepRecords, stepWaitingText } from './context.mjs';
@@ -734,6 +734,7 @@ function featureCard(repo, s, pieces, index) {
   const dv = pieces.filter(x => x.data.status === 'delivered').flatMap(x => { const d = doubtedOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)); return (x.data.divergences || []).filter(v => v.status !== 'accepted').map(v => ({ ...v, of: sn(x), doubted: d.get(v.id) })); });
   if (dv.length) o.push(...departureLines(dv, { goBack: 'its piece goes to rework' }));
   if (!exc.length && !dv.length) o.push('The checks found no exception in its pieces.', '');
+  testsLines(o, pieces.filter(x => x.data.status === 'delivered').map(x => [`   (${x.data.title} [${x.data.id}])`, latestEvidence(dir, x.data.id, cache, x.data.reclassified)]));
   apart(o, pieces.filter(x => x.data.status === 'delivered').flatMap(x => apartOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(a => `${a}   (${x.data.title} [${x.data.id}])`)));
   // the costly decisions nobody specified are among the exceptions above; the cheap ones are only counted (lighten-what-the-owner-confirms)
   const un = pieces.filter(x => x.data.status === 'delivered').flatMap(x => unspecifiedOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(d => ({ ...d, of: x })));
@@ -765,7 +766,7 @@ export function acceptCard(repo, id, { index } = {}) {
   const un = unspecifiedOf(ev); const costly = un.filter(d => d.costly);
   if (costly.length) o.push(`Costly decisions nobody specified, exceptions for you to decide (${costly.length}):`, ...costly.map(d => `  ${d.n}. ${d.text}`), '', 'Say for each whether it stays (it becomes an assumption you confirmed) or changes (the slice then goes to rework).', '');
   if ((s.data.unverified || []).length) o.push(`Screens you chose not to verify (${s.data.unverified.length}), still not a pass:`, ...s.data.unverified.map(u => `  ${u.screen}, decided ${u.at.slice(0, 10)}${u.note ? `: ${u.note}` : ''}`), '');
-  apart(o, apartOf(ev)); rulesLines(o, ev);
+  testsLines(o, [['', ev]]); apart(o, apartOf(ev)); rulesLines(o, ev);
   const self = (s.data.ready_met || []).filter(m => m.by === 'buddy');   // the ready rules Buddy checked himself (fix-what-the-trial-found, AC1)
   if (self.length) o.push(`Ready before building, checked by Buddy himself (${self.length}):`, ...self.map(m => `  ${m.id}  ${m.checked}`), '');
   const unasked = announced(o, [s]);
@@ -780,6 +781,17 @@ function rulesLines(o, ev) {
     return `  ${r.id}  ${a?.answer ?? 'not answered'}${a?.why ? `: ${a.why}` : ''}   (${r.text})`; }), ...ra.program.map(r => `  ${r.id}  checked by a program at the check   (${r.text})`), '');
   if (ra.owner.length) o.push(`Only you can check these (${ra.owner.length}): try each before you accept; skipping one is your decision, recorded as a departure:`, ...ra.owner.map(r => `  ${r.id}  ${r.text}`), '');
   if (ra.departed.length) o.push(`You departed from: ${ra.departed.map(r => `${r.id} [${r.adr}]`).join(', ')}`, '');
+}
+
+// When the tests that passed at the check were run: at the check itself, or before it on this same code, and then they were not repeated.
+function testsLines(o, list) {
+  const utc = w => `${String(w).slice(0, 16).replace('T', ' ')} UTC`;
+  const parts = ev => [ev.parts && ` ${partsText(ev.parts)}`, ev.parts_ignored && ` The parts this project names were not used, so everything was tested: ${ev.parts_ignored}.`].filter(Boolean).join('');
+  const lines = list.filter(([, ev]) => ev?.checks?.validate === 'passed').map(([of, ev]) => (ev.validate_reused
+    ? `The tests were not repeated at the check: they had already passed on this same code, run ${utc(ev.validate_reused.when)}.${parts(ev)}${of}`
+    : ev.parts && !Object.values(ev.parts).some(p => p.ran) ? `The tests were not repeated at the check: every part had already passed on its present code.${parts(ev)}${of}`
+      : `The tests ran at the check and passed, ${utc(ev.when)}.${parts(ev)}${of}`));
+  if (lines.length) o.push(...lines, '');
 }
 
 // What the checks said apart (R155): unstable tests to fix and screens the reviewer could not compare; findings to know, not exceptions.

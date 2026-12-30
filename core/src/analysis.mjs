@@ -1,9 +1,9 @@
 // Answer analysis: after the human answers, look for contradictions, newly opened decisions and moot recommendations.
 // Ask a follow-up only where deciding wrongly is costly (at most `maxFollowups`, at most `maxRounds` rounds in total);
 // everything else becomes an assumed default. Port of probes/queue/followup_analysis.py, with structured follow-ups.
-import { spawnSync } from 'node:child_process';
 import { createBatch } from './queue.mjs';
 import { plan } from './tools.mjs';
+import { spawnSync } from './proc.mjs';
 
 export const LIMITS = { maxFollowups: 3, maxRounds: 3 };   // round 1 = intake, so at most two follow-up rounds (design: 04 rule R7)
 

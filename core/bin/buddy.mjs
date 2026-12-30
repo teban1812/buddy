@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// buddy: one entry point for the core commands. Each command is a script in this folder; this dispatcher only forwards.
-import { spawnSync } from 'node:child_process';
+// buddy: one entry point for the core commands. Each command is a script in this folder; this dispatcher only runs it, in this process.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { usageOf, unknownOption } from '../src/proc.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +26,7 @@ const COMMANDS = {
   board: 'the board and what is waiting for you, from the records only (--out board.html, --json)',
   tools: 'the setting of this environment, kept in your home folder: the tools found, which builds and which reviews, the word of each level and its effort, what each tool offers today (dev|reviewer <tool>, word <tool> <level> <word> [<effort>], language <en|es>, seen, reset)',
   worker: 'the registry of the workers (Dev, Reviewer, processes) raised for a slice: register, seen, finish, list',
-  suite: 'run the project\'s whole test suite once and keep the result, which milestone acceptance rests on (--deep for validate:deep, --validate-timeout <seconds>)',
+  suite: 'run the project\'s whole test suite once and keep the result, which milestone acceptance rests on (--quick for the quick tests alone, which the check of a change then uses; --deep for validate:deep; --validate-timeout <seconds>)',
   settle: 'settle the commits made without a change (a quick fix, vibe work): classify them, run the checks, keep the record, say if the owner has to look (--since <commit>, --json)',
   digest: 'the digest: what changed since you last looked, what waits for you, what may be stalled (--mark records the look)',
   minutes: 'how many times each change asked you something and how long it waited for you, all time ([<change or milestone>], --json)',
@@ -37,6 +36,9 @@ const COMMANDS = {
 // Short forms from the design: `buddy start`, `buddy step`, `buddy status`, `buddy move`, `buddy criteria`, `buddy excludes`, `buddy milestone`,
 // `buddy assume`, `buddy try`, `buddy unverified` and `buddy decision` too. `buddy move-to` are `buddy slice start|step|list|move|criteria|excludes|milestone|move-to`.
 const ALIAS = { milestone: ['slice', 'milestone'], 'move-to': ['slice', 'move-to'], start: ['slice', 'start'], step: ['slice', 'step'], status: ['slice', 'list'], move: ['slice', 'move'], criteria: ['slice', 'criteria'], excludes: ['slice', 'excludes'], assume: ['slice', 'assume'], try: ['slice', 'try'], unverified: ['slice', 'unverified'], decision: ['slice', 'decision'] };
+// Outside Windows, Node hands a pipe what fits and keeps the rest for later, and process.exit drops that rest: a long `--json` would arrive cut.
+// Blocking writes, as Node itself does on Windows, let every command end with process.exit and still arrive whole.
+if (process.platform !== 'win32') for (const s of [process.stdout, process.stderr]) if (!s.isTTY) s._handle?.setBlocking?.(true);
 let [cmd, ...rest] = process.argv.slice(2);
 // A command's full usage, with an example: `buddy help <command>` or `buddy <command> --help`, from the comment at the head of its script.
 const asked = cmd === 'help' || cmd === '--help' ? rest[0] : rest[0] === '--help' ? cmd : null;
@@ -56,5 +58,7 @@ if (!cmd || cmd === 'help' || cmd === '--help' || !(cmd in COMMANDS)) {
 }
 const bad = unknownOption(path.join(HERE, `${cmd}.mjs`), rest);
 if (bad) { console.error(`unknown option ${bad} for buddy ${cmd}; buddy help ${cmd} lists its options.`); process.exit(2); }
-const r = spawnSync(process.execPath, [path.join(HERE, `${cmd}.mjs`), ...rest], { stdio: 'inherit' });
-process.exit(r.status ?? 1);
+// The command runs here, not in a second Node (every program started costs time, above all on Windows), with the arguments it would have had on its own.
+const script = path.join(HERE, `${cmd}.mjs`);
+process.argv = [process.argv[0], script, ...rest];
+await import(pathToFileURL(script).href);

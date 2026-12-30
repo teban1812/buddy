@@ -18,6 +18,14 @@ Problems people have really met with Buddy, and their fixes. If yours is not her
 
 **Fix**: ask whoever manages the machine to exclude your development folders from real-time scanning. Meanwhile, a checkpoint stops its tests after 30 minutes and says so; Buddy can give it more time (`--validate-timeout <seconds>`).
 
+## A check says it is waiting for another project's tests
+
+**What you see**: `Waiting for the tests of <project> to end on this computer`.
+
+**Why**: two test runs at once on one computer make both much slower, so Buddy's checks take turns, across projects and sessions.
+
+**Fix**: nothing; it starts when the other ends. If that session was closed or cut, it starts within a minute. After 60 minutes of waiting it starts anyway. The time waited is shown apart from the time of your tests and does not count against their time limit.
+
 ## Buddy keeps asking permission for his own commands
 
 **What you see**: after a plugin update, Claude Code asks you to approve Buddy's program, the project's checks or local git, which it did not ask before.
@@ -54,9 +62,9 @@ Problems people have really met with Buddy, and their fixes. If yours is not her
 
 **What you see**: the board and the digest show one line, such as "Buddy could not ask your library for new versions: it asks for credentials", with what to do.
 
-**Why**: once a day Buddy asks the library for its newest version. When that fails for a reason other than having no internet (with no internet he says nothing), he says why: the library asks for credentials git does not have, its address does not exist, or it refused. Until it can be read, you would not hear of a newer version.
+**Why**: once a day Buddy asks the library for its newest version, without making you wait for the answer. When that fails for a reason other than having no internet (with no internet he says nothing), he says why: the library asks for credentials git does not have, its address does not exist, or it refused. What he already knew stays shown, and he tries again within an hour; until the library can be read, you would not hear of a newer version than that.
 
-**Fix**: do what the line says. For credentials, run `git ls-remote <library url>` once in a terminal and sign in when it asks, so git keeps them; Buddy never asks for them. A library on Azure DevOps has two forms of address for the same organisation (`https://dev.azure.com/<org>/...` and `https://<org>.visualstudio.com/...`); git may have credentials only for the one you use daily, and the line names the other form of your library's address. The line goes once the next daily check reads the library.
+**Fix**: do what the line says. For credentials, run `git ls-remote <library url>` once in a terminal and sign in when it asks, so git keeps them; Buddy never asks for them. A library on Azure DevOps has two forms of address for the same organisation (`https://dev.azure.com/<org>/...` and `https://<org>.visualstudio.com/...`); git may have credentials only for the one you use daily, and the line names the other form of your library's address. The line goes once a later check reads the library: within an hour, or at once with the panel's *Check for new versions*.
 
 ## The checkpoint finds no work in a slice
 

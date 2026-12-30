@@ -2,8 +2,9 @@ import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextp
 import { TEXT, GROUPS, shown, actOf, isLong, heldOf, byKind, foldOf, summaryOf, headOf } from '../../claude/hooks/words.js';
 import { ask } from './view.js';
 
-// The panel's page: the short view of Claude Code's panel, drawn from what the `buddy_board` tool answers. It refreshes every 30 seconds by calling that
-// tool again; its buttons write a request into the conversation (app.sendMessage), open the full board, or refresh.
+// The panel's page: the short view of Claude Code's panel, drawn from what the `buddy_board` tool answers. While it is shown it refreshes every 30 seconds
+// by calling that tool again; hidden, it does not ask, and shown again it asks at once. One call of the tool for the board runs at a time. Its
+// buttons write a request into the conversation (app.sendMessage), open the full board, or refresh.
 const EVERY_MS = 30_000;
 const CONNECT = {
   en: { line: "I do not know which project is open yet.", button: 'Connect to this project', ask: "Open Buddy's panel for the project I have open: call the buddy_board tool with the folder of this project." },
@@ -13,7 +14,7 @@ const NO_PROGRAM = {
   en: "I did not find Buddy's program: install his plugin (agy plugin install <path to Buddy's repository>/core) or open Buddy's project.",
   es: 'No encontré el programa de Buddy: instala su plugin (agy plugin install <ruta del repositorio de Buddy>/core) o abre el proyecto de Buddy.',
 };
-const app = new App({ name: 'buddy-panel', version: '0.4.1' });
+const app = new App({ name: 'buddy-panel', version: '0.4.2' });
 const root = document.getElementById('root');
 const status = document.getElementById('status');
 const WORDS = { en: { updated: 'Updated', refreshing: 'Refreshing…', project: 'Project' }, es: { updated: 'Actualizado', refreshing: 'Actualizando…', project: 'Proyecto' } };
@@ -57,13 +58,29 @@ const section = (title, ...kids) => el('section', {}, el('h2', {}, title), ...ki
 async function say(text) {
   try { await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }); } catch (e) { note = String(e.message ?? e); draw(); }
 }
-async function refresh(manual, check) {
+// One query of the board at a time, whoever asks. What is pressed while one runs is kept, one of each kind, and asked when it ends; a tick is not.
+let running = null;
+const kept = new Map();
+function oneAtATime(kind, query) {
+  if (running) { if (kind) kept.set(kind, query); return running; }
+  running = (async () => {
+    try {
+      await query();
+      while (kept.size) { const [k, next] = kept.entries().next().value; kept.delete(k); await next(); }
+    } finally { running = null; }
+  })();
+  return running;
+}
+function refresh(manual, check) {
   if (manual && snap) say_(WORDS[snap.lang].refreshing);
+  return oneAtATime(check ? 'check' : manual ? 'refresh' : null, () => readBoard(manual, check));
+}
+async function readBoard(manual, check) {
   const sentProject = pinnedProject;
   const sentAt = pinnedAt;
   try {
     const args = sentProject ? (sentAt !== null ? { project: sentProject, followAfter: sentAt } : { project: sentProject }) : {};
-    const r = await app.callServerTool({ name: 'buddy_board', arguments: check ? { ...args, check } : args }, check ? { timeout: 200_000 } : undefined);   // a slow library is waited for (R375)
+    const r = await app.callServerTool({ name: 'buddy_board', arguments: check ? { ...args, check } : args }, check ? { timeout: 200_000 } : undefined);   // Buddy answers at once that he is looking; the longer limit is for an older Buddy, which waits (R375)
     if (r.structuredContent && sentProject === pinnedProject) {
       take(r.structuredContent);
       if (pinnedProject && snap.project && snap.project !== pinnedProject) { pinnedProject = null; pinnedAt = null; }
@@ -77,15 +94,17 @@ async function pickProject(nextPath) {
   if (!nextPath || nextPath === snap?.project) return;
   pinnedProject = nextPath;
   pinnedAt = snap?.stateUpdatedAt ?? Date.now();
-  try {
-    const r = await app.callServerTool({ name: 'buddy_board', arguments: { project: nextPath } });
-    if (r.structuredContent && pinnedProject === nextPath) {
-      take(r.structuredContent);
-      if (typeof snap.stateUpdatedAt === 'number') pinnedAt = snap.stateUpdatedAt;
-      fetched = new Date(); note = '';
-    }
-  } catch (e) { note = String(e.message ?? e); }
-  draw();
+  await oneAtATime('pick', async () => {
+    try {
+      const r = await app.callServerTool({ name: 'buddy_board', arguments: { project: nextPath } });
+      if (r.structuredContent && pinnedProject === nextPath) {
+        take(r.structuredContent);
+        if (typeof snap.stateUpdatedAt === 'number') pinnedAt = snap.stateUpdatedAt;
+        fetched = new Date(); note = '';
+      }
+    } catch (e) { note = String(e.message ?? e); }
+    draw();
+  });
 }
 async function openBoard() {
   const w = TEXT[snap?.lang ?? 'en'];
@@ -165,4 +184,8 @@ app.onhostcontextchanged = theme;
 app.ontoolresult = r => { if (r.structuredContent) { take(r.structuredContent); pinnedProject = null; pinnedAt = null; fetched = new Date(); note = ''; draw(); } };
 draw();
 app.connect().then(() => { theme(app.getHostContext()); return refresh(); }, e => { note = String(e.message ?? e); draw(); });
-setInterval(() => refresh(), EVERY_MS);
+// A host that does not say whether the page is hidden (`document.hidden` undefined) gets the refresh every 30 seconds, as before.
+let timer;
+const every = () => { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { every(); refresh(); } });
+every();

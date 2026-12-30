@@ -103,8 +103,8 @@ export const TEXT = {
 // Where the time of the open milestone's checks went (measure-check-times), worded from the numbers the board computed (`check_times`), never from its English text.
 // TIME_WORDS and checksText are a copy of TIME_WORDS and checkTimesText in core/src/evidence.mjs: core/test/checktimes.test.mjs fails when the two differ.
 export const TIME_WORDS = {
-  en: { head: 'check time', validate: 'tests', rerun: 'tests rerun', scan: 'scan', reviewer: 'reviewer', rest: 'the rest', total: 'total', reused: 'reused', of: (k, n) => ` in ${k} of ${n} checks`, checks: n => `${n} check${n === 1 ? '' : 's'}`, none: n => `${n} check${n === 1 ? '' : 's'} not measured` },
-  es: { head: 'tiempo de las comprobaciones', validate: 'pruebas', rerun: 'repetición de pruebas', scan: 'escaneo', reviewer: 'revisor', rest: 'el resto', total: 'total', reused: 'reutilizado de una comprobación anterior', of: (k, n) => ` en ${k} de ${n} comprobaciones`, checks: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'}`, none: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'} sin medir` },
+  en: { head: 'check time', waited: 'waited', validate: 'tests', rerun: 'tests rerun', scan: 'scan', reviewer: 'reviewer', rest: 'the rest', total: 'total', reused: 'reused', of: (k, n) => ` in ${k} of ${n} checks`, checks: n => `${n} check${n === 1 ? '' : 's'}`, none: n => `${n} check${n === 1 ? '' : 's'} not measured` },
+  es: { head: 'tiempo de las comprobaciones', waited: 'espera', validate: 'pruebas', rerun: 'repetición de pruebas', scan: 'escaneo', reviewer: 'revisor', rest: 'el resto', total: 'total', reused: 'reutilizado de una comprobación anterior', of: (k, n) => ` en ${k} de ${n} comprobaciones`, checks: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'}`, none: n => `${n} ${n === 1 ? 'comprobación' : 'comprobaciones'} sin medir` },
 }
 export const checksText = (t, l = 'en') => { const w = TIME_WORDS[l] ?? TIME_WORDS.en; return [...t.machines.map(m => `${m.parts.map(p => `${w[p.part]} ${p.minutes} min${p.reused ? ` (${w.reused}${m.checks > 1 ? w.of(p.reused, m.checks) : ''})` : ''}`).join(', ')}, ${w.total} ${m.minutes} min, ${m.machine}${m.checks > 1 ? `, ${w.checks(m.checks)}` : ''}`),
   ...(t.not_measured ? [w.none(t.not_measured)] : [])].join('; ') }
@@ -118,15 +118,16 @@ export const REWORK_WORDS = { en: { head: 'rework', built: 'changes built', afte
 export const reworkText = (r, l = 'en') => { const w = REWORK_WORDS[l] ?? REWORK_WORDS.en; const q = r.qa ?? {}; const n = (q.breaks || 0) + (q.unwritten || 0) + (q.unclassified || 0)
   return [...['built', 'after_delivery', 'to_definition', 'rounds', 'fixes'].map(k => `${w[k]} ${r[k]}`), ...(n ? [`${w.qa} ${q.breaks} ${w.of} ${n}${q.unclassified ? `, ${q.unclassified} ${w.unclassified}` : ''}`] : []), ...(r.partial ? [`${w.partial} ${r.partial} ${w.of} ${r.built}`] : [])].join(' · ') }
 // The Buddy whose board this is and whether there is a newer one, from the board's `version` ('' from an older Buddy, which does not say it).
-const VERSION_WORDS = { en: { newer: v => `new version ${v}`, ok: t => `up to date (checked ${t})`, failed: 'could not check for new versions' }, es: { newer: v => `hay una versión nueva: ${v}`, ok: t => `al día (revisado: ${t})`, failed: 'no pude revisar si hay versiones nuevas' } }
+const VERSION_WORDS = { en: { looking: 'looking for new versions', newer: v => `new version ${v}`, ok: t => `up to date (checked ${t})`, failed: 'could not check for new versions' }, es: { looking: 'buscando versiones nuevas', newer: v => `hay una versión nueva: ${v}`, ok: t => `al día (revisado: ${t})`, failed: 'no pude revisar si hay versiones nuevas' } }
 export const versionLine = (b, l) => { const v = b?.version, w = VERSION_WORDS[l]; if (!v?.running) return ''
-  return `Buddy ${v.running} · ${[v.newer ? w.newer(v.latest) : v.failed ? '' : w.ok(when(v.checked, l)), v.failed ? w.failed : ''].filter(Boolean).join(' · ')}` }
-// The library this project follows, from the board's `follows`: that a newer version exists when one is known, else when its versions were last checked, and that
-// the last check got no answer; never "up to date", which Buddy cannot know.
+  // While a check is under way (`checking`) it says so, in place of what the last one said; a board never checked has no `checked` time.
+  return [`Buddy ${v.running}`, v.newer ? w.newer(v.latest) : v.failed || v.checking || !v.checked ? '' : w.ok(when(v.checked, l)), v.checking ? w.looking : v.failed ? w.failed : ''].filter(Boolean).join(' · ') }
+// The library this project follows, from the board's `follows`: that a newer version exists when one is known; then that a check is under way, that the last one
+// got no answer, or when its versions were last checked; never "up to date", which Buddy cannot know.
 const when = (t, l) => new Date(t).toLocaleString(l, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const LIBRARY_WORDS = { en: { head: 'This project follows the library', newer: v => `${v} exists`, checked: t => `versions checked ${t}`, failed: 'could not check its versions' }, es: { head: 'Este proyecto sigue la biblioteca', newer: v => `existe la ${v}`, checked: t => `versiones revisadas: ${t}`, failed: 'no pude revisar sus versiones' } }
+const LIBRARY_WORDS = { en: { looking: 'looking for new versions', head: 'This project follows the library', newer: v => `${v} exists`, checked: t => `versions checked ${t}`, failed: 'could not check its versions' }, es: { looking: 'buscando versiones nuevas', head: 'Este proyecto sigue la biblioteca', newer: v => `existe la ${v}`, checked: t => `versiones revisadas: ${t}`, failed: 'no pude revisar sus versiones' } }
 export const libraryLine = (b, l) => { const f = b?.follows, w = LIBRARY_WORDS[l]; if (!f?.version) return ''
-  return [`${w.head} ${f.name} ${f.version}`, f.newer ? w.newer(f.newer) : f.checked && !f.failed ? w.checked(when(f.checked, l)) : '', f.failed ? w.failed : ''].filter(Boolean).join(' · ') }
+  return [`${w.head} ${f.name} ${f.version}`, f.newer ? w.newer(f.newer) : '', f.checking ? w.looking : f.failed ? w.failed : f.checked ? w.checked(when(f.checked, l)) : ''].filter(Boolean).join(' · ') }
 // The delivered changes that wait to be tried, against the project's limit (try-while-buddy-builds), from the board's `untried`. UNTRIED_WORDS and untriedText
 // are a copy of those in core/src/board.mjs: core/test/trywhilebuilding.test.mjs fails when the two differ.
 export const UNTRIED_WORDS = { en: { head: 'Delivered changes waiting to be tried', of: 'of', full: 'at the limit' }, es: { head: 'Cambios entregados que esperan ser probados', of: 'de', full: 'en el límite' } }

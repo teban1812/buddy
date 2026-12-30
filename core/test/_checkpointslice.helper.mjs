@@ -13,11 +13,19 @@ export const WORKSHOP = { skip: fs.existsSync(EXAMPLES) ? false : 'the design ex
 export const G = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' });
 export const clean = () => ({ does_what_was_asked: true, weakens_or_hides_checks: false, unspecified_decisions: [], details: 'fine' });
 
+// The repository every set-up starts from is made once per test file and copied: git is started three times once, not for each test.
+let base;
+function baseRepo(d) {
+  if (!base) {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-base-')); G(base, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(base, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node -e "0"' } })); fs.mkdirSync(path.join(base, 'docs'));
+    fs.writeFileSync(path.join(base, 'README.md'), 'base\n'); G(base, 'add', '-A'); G(base, 'commit', '-qm', 'base');
+  }
+  fs.cpSync(base, d, { recursive: true });
+}
 // A repository with a base commit, a validate script that passes, and a slice that is building.
 export function setup({ steps = [{ text: 'Do it', done: true }], before } = {}) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-')); G(d, 'init', '-q', '-b', 'main');
-  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node -e "0"' } })); fs.mkdirSync(path.join(d, 'docs'));
-  fs.writeFileSync(path.join(d, 'README.md'), 'base\n'); G(d, 'add', '-A'); G(d, 'commit', '-qm', 'base');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-')); baseRepo(d);
   const s = startSlice({ repo: d, title: 'Do a thing', request: 'Do the thing the reader asked for', criteria: ['It works'], excludes: ['Nothing beyond the criteria above'] });
   steps.forEach(x => stepAddTo(d, s.id, x.text)); before?.(d, s.id);
   toReady(d, s.id); moveSlice(d, s.id, 'building');

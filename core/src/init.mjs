@@ -15,8 +15,7 @@ import { writePermissions, permissionsAction, SETTINGS } from './permissions.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { npmScriptCommand, validateCommand, runWithTimeout } from './proc.mjs';
+import { npmScriptCommand, validateCommand, runWithTimeout, spawnSync } from './proc.mjs';
 import { readConfig, updateConfig, configFile } from './config.mjs';
 import { decideV0 } from './decide.mjs';
 import { ensureBuddyIgnored } from './gitdir.mjs';

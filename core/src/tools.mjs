@@ -2,10 +2,10 @@
 // that turn a level (economical, balanced, strong) into a model. Dev and the reviewer work in the tool Buddy runs in (R235, R238): no tool per role. It is one small file in the user's
 // own home folder (~/.buddy/environment.json, or $BUDDY_HOME/environment.json), never in the project, so it does not travel through git.
 // Only what the owner or a correction changed is written; the rest is worked out each time from what Buddy finds, so a tool installed later shows up.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from './proc.mjs';
 
 export const TOOLS = { claude: 'Claude Code', agy: 'Antigravity' };
 // The registry names a tool in general terms (never the model): claude-code or antigravity.

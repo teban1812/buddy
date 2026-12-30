@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync, execSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { BLOCK } from '../src/claudemd.mjs';
 import { wrapperOf, readManifest } from '../src/toolfiles.mjs';
+import { g } from './_init.helper.mjs';
 
 // Bringing each tool its files (support-antigravity, steps 6.2 and 6.3): stand-in programs on a scratch PATH and a scratch BUDDY_HOME, no model is called.
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tf-'));
-const g = (cwd, c) => execSync(`git -c core.autocrlf=false -c user.name=t -c user.email=t@t ${c}`, { cwd, encoding: 'utf8' });
 const NODE = path.dirname(process.execPath), posix = process.platform !== 'win32';
 const PROMPT = '---\nname: release-review\ndescription: "Reviews a change before a test environment. Use it before a deployment."\nprofiles: [x]\n---\n# Release review\nSee appendix.md.\n';
 const lib = (() => { const d = tmp(); g(d, 'init -q'); fs.mkdirSync(path.join(d, 'standards/x'), { recursive: true }); fs.writeFileSync(path.join(d, 'standards/x/r.md'), '# r\n');

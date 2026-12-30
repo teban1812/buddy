@@ -11,7 +11,7 @@ import { lang } from '../../claude/hooks/words.js';
 import { empty, fromBoard } from './view.js';
 
 // Antigravity's panel (R251, R255, R257): an MCP App. This server holds one page (`ui://buddy/panel.html`, built into __PAGE__) and two tools: `buddy_board`
-// (opens the panel beside the conversation and answers with the short view; the page calls it again every 30 seconds and on its refresh button) and
+// (opens the panel beside the conversation and answers with the short view; the page calls it again every 30 seconds while shown and on its refresh button) and
 // `buddy_open_board` (the page's button for the full board, hidden from the model). The finder and the words are Claude Code's panel's (panel/claude/hooks).
 // Antigravity starts the server in its plugin folder and offers no workspace (its roots are not sent), so the project is, in this order: the folder the agent
 // passes to `buddy_board` (remembered, in memory and in ${PLUGIN_DATA}/project.json so a restart keeps it); the first workspace root the client offers that
@@ -102,7 +102,7 @@ async function snapshot(given, followAfter, check) {
 }
 
 function createServer() {
-  server = new McpServer({ name: 'buddy-panel', version: '0.4.1' });
+  server = new McpServer({ name: 'buddy-panel', version: '0.4.2' });
   registerAppResource(server, 'Buddy panel', URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({ contents: [{ uri: URI, mimeType: RESOURCE_MIME_TYPE, text: __PAGE__ }] }));
   registerAppTool(server, 'buddy_board', {
     title: 'Buddy',

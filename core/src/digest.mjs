@@ -83,7 +83,7 @@ export function sinceLooked(repo, b) {
     .map(r => ({ kind: kind[effState(b.slices, r)], title: r.title, id: r.id })).filter(i => i.kind);
   return { since: from, items };
 }
-export const boardMeasures = (repo, b, index) => ({ minutes: ownerMinutes(repo, { index, archived: true }), stages: stageTimes(repo, b.now, { index }), ...mixAndRoutes(repo, b, b.now), looked: sinceLooked(repo, b) });
+export const boardMeasures = (repo, b, index, line) => ({ minutes: ownerMinutes(repo, { index, archived: true }), stages: stageTimes(repo, b.now, { index, line }), ...mixAndRoutes(repo, b, b.now), looked: sinceLooked(repo, b) });
 
 export function digest(repo, now, { since, staleMinutes, index } = {}) {
   const x = index ?? buildIndex(repo); const from = since ?? readMark(repo); const b = loadBoard(repo, now, { staleMinutes, index: x });
@@ -124,8 +124,9 @@ const UNREADABLE = {
 };
 export function libraryNewsText(n) {
   if (!n) return '';
-  if (n.unreadable) return `\nBuddy could not ask your library for new versions: ${UNREADABLE[n.unreadable](n)}; Buddy asks again tomorrow.`;
-  return ['', `Your library has a new version: ${n.latest} (the project follows ${n.pinned})`,
+  const failed = n.unreadable ? `\nBuddy could not ask your library for new versions: ${UNREADABLE[n.unreadable](n)}; Buddy asks again in an hour.` : '';
+  if (!n.latest) return failed;
+  return failed + ['', `Your library has a new version: ${n.latest} (the project follows ${n.pinned})`,
     ...(n.changes.length ? n.changes.map(x => `  - ${libraryChangeLine(x)}`) : ['  - nothing the project follows changed: only what is born with the project']),
     '  What is born with the project (the base application, its prerequisites, its business context and answers) stays as it is.',
     '  See the difference and decide: buddy library update'].join('\n');

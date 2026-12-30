@@ -6,13 +6,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { parseDocument } from './frontmatter.mjs';
 import { ORIGIN_NOTE, GENERAL, NORMATIVE, OPEN_VALUE, fetchLibrary, latestTag, compareVersions, looksRemote, readSteps, readPrompts, readProfiles } from './init.mjs';
 import { FULL, recordFiles } from './toolfiles.mjs';
 import { decideV0 } from './decide.mjs';
-import { commitApproval, approvalNote } from './proc.mjs';
-import { buddyDir, ensureBuddyDir, isGitRepo } from './gitdir.mjs';
+import { commitApproval, approvalNote, spawnSync } from './proc.mjs';
+import { buddyDir, ensureBuddyDir, isGitRepo, writeAtomic } from './gitdir.mjs';
 import { libraryChangeLine as changeLine } from './digest.mjs';
 
 const ORIGIN = `docs/standards/${ORIGIN_NOTE}`;
@@ -103,49 +102,61 @@ export function libraryDifference(repo, pin, target) {
 }
 
 // The notice for the digest and the board: { library, pinned, latest, changes } when the library has a version newer than the pin (and the owner
-// did not decide to stay away from it); { library, unreadable, said } when it could not be read for a reason other than having no internet (offline,
-// it says nothing); else null. The library is asked at most once a day (the answer kept in .buddy/library-check.json, never in git); `ask` (the panels'
-// button) asks now whatever the day's answer.
+// did not decide to stay away from it); { library, unreadable, said, ...those } when the last try could not read it for a reason other than having no internet
+// (offline, it says nothing of it); else null. The library is asked at most once a day, again within an hour after a try that failed (the answer kept in
+// .buddy/library-check.json, never in git); a failed try never drops what was known. `ask` (the panels' button) asks now whatever the day's answer. With
+// `later`, nothing is asked here: it is called to start the check elsewhere and what is already known is answered (keep-board-from-waiting).
 const libraryAnswer = repo => { try { return JSON.parse(fs.readFileSync(path.join(buddyDir(repo), 'library-check.json'), 'utf8')); } catch { return null; /* not asked yet */ } };
 const answers = (c, pin) => !!c && c.library === pin.library && c.pinned === pin.version;
-export function libraryNews(repo, now = new Date().toISOString(), newest = newestTag, ask = false) {
+const due = (c, now) => !(c && Math.abs(Date.parse(now) - Date.parse(c.checked)) < (c.failed || c.unreadable ? 36e5 : 864e5));
+const keep = (repo, name, c) => { if (isGitRepo(repo)) { ensureBuddyDir(repo); writeAtomic(path.join(buddyDir(repo), name), JSON.stringify(c, null, 1) + '\n'); } };
+export function libraryNews(repo, now = new Date().toISOString(), newest = newestTag, ask = false, later = null) {
   const pin = readPin(repo); if (!pin?.version) return null;
   let c = libraryAnswer(repo); const same = answers(c, pin);
-  if (ask || !(same && Math.abs(Date.parse(now) - Date.parse(c.checked)) < (c.failed ? 36e5 : 864e5))) {
-    const known = same ? { latest: c.latest, changes: c.changes } : { latest: null, changes: [] };
-    c = { checked: now, library: pin.library, pinned: pin.version, latest: null, changes: [] };
-    try {
-      const latest = newest(pin);
-      if (latest && isNewer(latest, pin.version)) c = { ...c, latest, changes: latest === known.latest ? known.changes : libraryDifference(repo, pin, latest).changes.map(({ text, ...x }) => x) };
-    } catch (e) { const why = unreadable(e.git ?? e.message); c = why ? { ...c, unreadable: why, said: e.git ?? e.message } : { ...c, ...known, failed: true }; }   // asked again tomorrow; with no answer (no internet, or too slow) what was known stays, asked again in an hour
-    if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(path.join(buddyDir(repo), 'library-check.json'), JSON.stringify(c, null, 1) + '\n'); }
+  if (ask || !same || due(c, now)) {
+    if (later) later();
+    else {
+      const known = same ? { latest: c.latest, changes: c.changes } : { latest: null, changes: [] };
+      c = { checked: now, library: pin.library, pinned: pin.version, latest: null, changes: [] };
+      try {
+        const latest = newest(pin);
+        if (latest && isNewer(latest, pin.version)) c = { ...c, latest, changes: latest === known.latest ? known.changes : libraryDifference(repo, pin, latest).changes.map(({ text, ...x }) => x) };
+      } catch (e) { const said = e.git ?? e.message, why = unreadable(said); c = { ...c, ...known, failed: true, ...(why ? { unreadable: why, said } : {}) }; }
+      keep(repo, 'library-check.json', c);
+    }
   }
-  if (c.unreadable) return { library: pin.library, unreadable: c.unreadable, said: c.said };
-  return c.latest && c.latest !== pin.stayed ? { library: pin.library, pinned: c.pinned, latest: c.latest, changes: c.changes } : null;
+  if (!answers(c, pin)) return null;
+  const known = c.latest && c.latest !== pin.stayed ? { library: pin.library, pinned: c.pinned, latest: c.latest, changes: c.changes } : null;
+  return c.unreadable ? { ...known, library: pin.library, unreadable: c.unreadable, said: c.said } : known;
 }
 
 // The library the project follows, for the panels: { name, version, newer, checked, failed }, or null without one. A fact and not an alarm: `newer` is null when nothing newer is known,
 // which also covers no internet, so nobody may say "up to date" from it; it is null too for the version the owner chose to stay away from (`news`: libraryNews' answer).
-// `checked` is when the library was last asked (null: never) and `failed` that it gave no answer then, so whoever presses the button sees what came of it.
-export function libraryFollowed(repo, news) {
+// `checked` is when the library was last asked (null: never) and `failed` that it gave no answer then, so whoever presses the button sees what came of it;
+// `checking` (only when true) that a check is under way.
+export function libraryFollowed(repo, news, checking = false) {
   const pin = readPin(repo); if (!pin?.version) return null;
   const c = libraryAnswer(repo), a = answers(c, pin) ? c : null;
-  return { name: path.basename(pin.library.replace(/[\\/]+$/, '')).replace(/\.git$/, ''), version: pin.version, newer: news?.latest ?? null, checked: a?.checked ?? null, failed: !!(a?.failed || a?.unreadable) };
+  return { name: path.basename(pin.library.replace(/[\\/]+$/, '')).replace(/\.git$/, ''), version: pin.version, newer: news?.latest ?? null, checked: a?.checked ?? null, failed: !!(a?.failed || a?.unreadable), ...(checking ? { checking: true } : {}) };
 }
 
 // Whether the Buddy that runs is behind the latest published release (stop-delivering-a-change-whose-check-saw, AC4): { running, latest }, or null when it is
-// not behind or the answer could not be had (no internet: silent). Asked of the public repository's tags at most once a day, kept in .buddy/buddy-check.json.
+// not behind or no answer was ever had (no internet: silent). Asked of the public repository's tags at most once a day, kept in .buddy/buddy-check.json.
 export const BUDDY_REPO = 'https://github.com/teban1812/buddy';
 export function buddyNews(...a) { const v = buddyVersions(...a); return v.newer ? { running: v.running, latest: v.latest } : null; }
-// The same, whole, for the panels: { running, latest, newer, checked, failed }. `ask` (their button) asks now whatever the day's answer; when that fails, what was known stays.
-export function buddyVersions(repo, running, now = new Date().toISOString(), newest = () => newestTag({ library: BUDDY_REPO, local: false }), ask = false) {
-  const file = path.join(buddyDir(repo), 'buddy-check.json'); let c = null; try { c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not asked yet */ }
-  if (ask || !(c && Math.abs(Date.parse(now) - Date.parse(c.checked)) < 864e5)) {
-    c = { checked: now, latest: ask ? c?.latest ?? null : null };
-    try { c.latest = newest(); } catch { c.failed = true; /* offline or unreachable: asked again tomorrow, or by the button */ }
-    if (isGitRepo(repo)) { ensureBuddyDir(repo); fs.writeFileSync(file, JSON.stringify(c, null, 1) + '\n'); }
+// The same, whole, for the panels: { running, latest, newer, checked, failed }. `ask` (their button) asks now whatever the day's answer. A failed try keeps what
+// was known and is made again within an hour. With `later`, as in libraryNews, nothing is asked here; `checked` is null when it was never asked.
+export function buddyVersions(repo, running, now = new Date().toISOString(), newest = () => newestTag({ library: BUDDY_REPO, local: false }), ask = false, later = null) {
+  let c = null; try { c = JSON.parse(fs.readFileSync(path.join(buddyDir(repo), 'buddy-check.json'), 'utf8')); } catch { /* not asked yet */ }
+  if (ask || due(c, now)) {
+    if (later) later();
+    else {
+      c = { checked: now, latest: c?.latest ?? null };
+      try { c.latest = newest(); } catch { c.failed = true; /* offline or unreachable: asked again in an hour, or by the button */ }
+      keep(repo, 'buddy-check.json', c);
+    }
   }
-  return { running, latest: c.latest?.replace(/^v/, '') ?? null, newer: !!c.latest && isNewer(c.latest, running), checked: c.checked, failed: !!c.failed || !c.latest };
+  return { running, latest: c?.latest?.replace(/^v/, '') ?? null, newer: !!c?.latest && isNewer(c.latest, running), checked: c?.checked ?? null, failed: !!c && (!!c.failed || !c.latest) };
 }
 
 // The difference git shows between the project's file and what it would become.

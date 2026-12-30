@@ -21,6 +21,15 @@ export const BUDDY_LOCAL = '.buddy';
 // Buddy's local unversioned folder: `<repo>/.buddy` (in a plain repo and in each worktree).
 export const buddyDir = repo => path.join(repo, BUDDY_LOCAL);
 
+// Writes a file under .buddy/ whole or not at all, so a reader never finds it half written (on Windows a rename over a file being read is retried).
+export function writeAtomic(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, text);
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, file); return; }
+    catch (e) { if (i >= 20) { fs.rmSync(tmp, { force: true }); throw e; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); }
+  }
+}
+
 // Ensures `.buddy/` is listed in `<repo>/.gitignore` so local state is never committed. Returns true if `.gitignore` was created or updated.
 export function ensureBuddyIgnored(repo) {
   const gi = path.join(repo, '.gitignore');

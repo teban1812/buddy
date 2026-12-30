@@ -34,4 +34,6 @@ Make **one commit** with your work and the change's record that your ticks updat
 - a Conventional Commits message with the trailer `Slice: <name>` and the `Co-Authored-By` line together in the same last paragraph, one per line, with no blank line between them (git reads trailers only there; apart, the checkpoint finds no commit of your slice); the commit check refuses a message that breaks its rules and says why;
 - do not push.
 
+**Then run the project's quick tests through Buddy**, as your last step (right before the commit or right after it): `node "${CLAUDE_PLUGIN_ROOT}/bin/buddy.mjs" suite --quick`. He keeps the result, and the check uses it on the same code instead of running the tests again; a run of your own is kept by nobody. Any later change to the code or its tests needs a new run; the slow suite (`suite` alone) is not yours to run.
+
 Report to Buddy, briefly: the commit, the test results, the departures from the prototype you declared, the decisions you took that nobody specified, and anything you noticed outside the slice.

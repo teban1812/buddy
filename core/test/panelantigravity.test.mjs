@@ -62,7 +62,7 @@ test('the server lists its two tools and its one page, and the page is served as
     const page = (await call('resources/read', { uri: 'ui://buddy/panel.html' })).result.contents[0];
     assert.equal(page.mimeType, 'text/html;profile=mcp-app');
     assert.match(page.text, /^<!doctype html>/); assert.match(page.text, /<script>/);
-    assert.ok(page.text.includes('sendMessage') && page.text.includes('buddy_board') && page.text.includes('buddy_open_board') && page.text.includes('3e4'), 'the page sends messages, calls both tools and refreshes every 30 s');
+    assert.ok(page.text.includes('sendMessage') && page.text.includes('buddy_board') && page.text.includes('buddy_open_board') && page.text.includes('3e4') && page.text.includes('visibilitychange'), 'the page sends messages, calls both tools and refreshes every 30 s while shown');
     assert.ok(!page.text.includes('/Users/'), 'no personal folder in the page');
     // The audit's findings (docs/research/2026-11-23-buddy-mod-ux-audit.md): the page follows the host's theme, keeps focus by key, declares its language,
     // names each Ask button by its change, announces messages and labels the time. Read from the page's text: no browser runs here.
@@ -244,4 +244,63 @@ test('a milestone\'s group of many changes folds, each change counted, with the 
   assert.ok(page.includes('heldOf('), 'the page keeps the group\'s button when folded');
   const bundle = fs.readFileSync(path.join(PLUGIN, 'dist', 'server.mjs'), 'utf8');
   assert.ok(bundle.includes('changes wait for your acceptance/'), 'the bundle is current');
+});
+
+// ask-board-only-while-shown: the page itself runs here, with its host, its document and its timer stood in for (no browser, no package): its own
+// source without the imports, with Claude Code's words and the view's `ask`. `calls` are its calls of buddy_board, each answered when the test says.
+async function runPage() {
+  const words = await import(pathToFileURL(path.join(CLAUDE, 'words.js')).href); const { ask } = await import(pathToFileURL(path.join(PLUGIN, 'src', 'view.js')).href);
+  const src = fs.readFileSync(path.join(PLUGIN, 'src', 'page.js'), 'utf8').replace(/^import .*$/gm, '');
+  const calls = [], made = [], timers = new Map(), heard = {};
+  const node = () => { const n = { dataset: {}, setAttribute: (k, v) => { n[k] = v; }, append() {}, replaceChildren() {}, querySelector: () => null }; made.push(n); return n; };
+  const document = { hidden: false, activeElement: null, documentElement: {}, getElementById: node, createElement: node, addEventListener: (name, f) => { heard[name] = f; } };
+  class App {
+    connect() { return Promise.resolve(); }
+    getHostContext() { return undefined; }
+    callServerTool({ arguments: args }) { return new Promise((resolve, reject) => calls.push({ args, resolve, reject })); }
+  }
+  let ids = 0;
+  const env = { ...words, ask, App, applyDocumentTheme() {}, applyHostStyleVariables() {}, document, CSS: { escape: x => x }, setInterval: (f, ms) => { timers.set(++ids, { f, ms }); return ids; }, clearInterval: id => timers.delete(id) };
+  new Function(...Object.keys(env), src)(...Object.values(env));
+  const settle = () => new Promise(r => setImmediate(r));
+  const snapshot = { lang: 'en', error: null, projectName: 'p', project: '/p', projects: [{ path: '/p', name: 'p' }, { path: '/q', name: 'q' }], current: [], next: null, milestone: null, waiting: [], version: 'Buddy 1' };
+  return {
+    calls, settle,
+    tick: async () => { assert.deepEqual([...timers.values()].map(t => t.ms), [30_000], 'one timer, of 30 s'); for (const t of timers.values()) t.f(); await settle(); },
+    answer: async (i = calls.length - 1) => { calls[i].resolve({ structuredContent: snapshot }); await settle(); },
+    fail: async () => { calls.at(-1).reject(new Error('timed out')); await settle(); },
+    show: async hidden => { document.hidden = hidden; heard.visibilitychange(); await settle(); },
+    press: async key => { made.findLast(n => n['data-key'] === key).onclick(); await settle(); },
+    pick: async value => { made.findLast(n => n['data-key'] === 'project-select').onchange({ target: { value } }); await settle(); },
+  };
+}
+
+test('hidden, the page does not ask for the board; shown again, it asks at once and then every 30 seconds', async () => {
+  const p = await runPage(); await p.settle(); await p.answer();
+  await p.tick(); assert.equal(p.calls.length, 2); await p.answer();
+  await p.show(true); await p.tick(); await p.tick();
+  assert.equal(p.calls.length, 2, 'no query while hidden');
+  await p.show(false);
+  assert.equal(p.calls.length, 3, 'asked at once'); await p.answer();
+  await p.tick(); assert.equal(p.calls.length, 4);
+});
+
+test('the page never starts a query while one runs, keeps the check button pressed meanwhile, and a failed query frees the way', async () => {
+  const p = await runPage(); await p.settle(); await p.answer();
+  await p.tick(); await p.tick(); await p.show(true); await p.show(false);
+  assert.equal(p.calls.length, 2, 'one under way, none on top of it');
+  await p.press('check');
+  assert.equal(p.calls.length, 2);
+  await p.answer();
+  assert.equal(p.calls.length, 3); assert.equal(p.calls[2].args.check, true, 'the check starts when the query before it ends');
+  await p.fail();
+  await p.tick(); assert.equal(p.calls.length, 4); assert.equal(p.calls[3].args.check, undefined);
+});
+
+test('another project picked while a query runs is asked for when it ends', async () => {
+  const p = await runPage(); await p.settle(); await p.answer();
+  await p.tick(); await p.pick('/q');
+  assert.equal(p.calls.length, 2);
+  await p.answer();
+  assert.equal(p.calls.length, 3); assert.deepEqual(p.calls[2].args, { project: '/q' });
 });

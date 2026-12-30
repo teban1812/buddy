@@ -48,7 +48,9 @@ function engine(on: any, run: () => { value: unknown }, language = '') {
     ran.push(e.argv.at(-1) ?? ''); argvs.push(e.argv); return run()
   })
   on('clock.every', () => ({ value: {} }))
+  on('ui.panes', () => ({ value: [SHOWN] }))
 }
+const SHOWN = { id: 'buddy-panel', title: 'Buddy', isShown: true, isFocused: false, isPlaced: true }
 
 // What the panel says in each language: the board's English lines as they are, or in Spanish with the board page's table; the rest are the panel's own words.
 const SAYS = {
@@ -105,6 +107,14 @@ for (const language of ['en', 'es'] as const) {
   })
 }
 
+// A bar's cells: the texts drawn inside the line `line` matches, which follow it (Claude Code no longer gives a test the key of a text inside another).
+const barOf = async (ui: any, line: RegExp) => {
+  const all = await ui.findAll({ type: 'Text' }) as any[]
+  const from = all.findIndex(t => line.test(t.text)) + 1
+  const end = all.findIndex((t, i) => i >= from && !/^█+$/.test(t.text))
+  return from ? all.slice(from, end < 0 ? undefined : end) : []
+}
+
 // R285 (show-milestone-progress-in-panel, AC1, AC2): the milestone's bar is ten cells of one glyph, each group in its colour and in the board page's order
 // (done, your turn, in progress, to define), shared out by the board's four stages (show-three-stages-from-records); a board from an older program, with no stages nor groups, still draws its accepted ones.
 test('the milestone bar is one glyph per cell, coloured by group in the page\'s order, with the counts beside it', async ($, on) => {
@@ -114,7 +124,7 @@ test('the milestone bar is one glyph per cell, coloured by group in the page\'s 
   await $.command.run({ command: 'buddy-panel', args: '' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const cells = (await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('m-')).map(t => [t.props.color, t.text.length])
+    const cells = (await barOf(ui, /^█{10} 2 of 14 in specification/)).map(t => [t.props.color, t.text.length])
     expect(cells).toEqual([['success', 5], ['warning', 2], ['suggestion', 2], ['inactive', 1]])
     expect((await ui.find({ type: 'Text', text: /^█{10} 2 of 14 in specification · 2 of 14 in development · 3 of 14 built, not accepted · 7 of 14 in verification or done$/ }))?.text).toBeDefined()
     await ui.unmount()
@@ -123,7 +133,7 @@ test('the milestone bar is one glyph per cell, coloured by group in the page\'s 
   await $.command.run({ command: 'buddy-panel', args: '' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /^█{10} 7 of 14 in specification · 0 of 14 in development · 0 of 14 built, not accepted · 7 of 14 in verification or done$/ }))?.text).toBeDefined()
-  expect((await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('m-')).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
+  expect((await barOf(ui, /^█{10} 7 of 14 in specification/)).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
   await ui.unmount()
 })
 
@@ -206,6 +216,7 @@ test('the panel refreshes every 30 seconds, once, and keeps doing so after a rel
   let reads = 0
   on('command.register', () => ({ value: { command: 'buddy-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [SHOWN] }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('process.run', (_: unknown, e: { argv: string[] }) => { if (e.argv.at(-1) === 'language') return done(0, 'es'); reads++; return { value: { exitCode: 0, stdout: JSON.stringify(BOARD), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
 
@@ -295,8 +306,8 @@ test('the step bar uses the uniform █ glyph and sections render as Project -> 
   engine(on, () => done(0, JSON.stringify({ ...BOARD, project: 'my-project' })))
   await $.session.start({ cwd: '/tmp/my-project', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const stepCells = (await ui.findAll({ type: 'Text', text: /^█+$/ })).filter(t => t.key?.startsWith('s-')).map(t => [t.key, t.props.color, t.props.dimColor, t.text.length])
-  expect(stepCells).toEqual([['s-done', 'success', undefined, 3], ['s-rest', undefined, true, 7]])
+  const stepCells = (await barOf(ui, /^█{10} 1 of 4 tasks done$/)).map(t => [t.props.color, t.props.dimColor, t.text.length])
+  expect(stepCells).toEqual([['success', undefined, 3], [undefined, true, 7]])
   expect((await ui.find({ type: 'Text', text: /^█{10} 1 of 4 tasks done$/ }))?.text).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /[●○]/ })).toBeUndefined()
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
@@ -388,7 +399,7 @@ test('the list stays unfolded across refreshes until something new waits, which 
 // count-milestone-changes-in-panel-fold (AC1, AC2): each change of a milestone's group counts as one thing, the group's number and each line under it, so
 // a real project's one group of 19 changes folds; folded, the milestone's Review button stays under the summary line and each change's button waits for the unfold.
 const group = (n: number, under: string[] = []) => ({
-  kind: 'accept', ref: 'primera-entrega', since: null,
+  kind: 'accept', ref: 'primera-entrega', since: null, count: n,
   text: `Primera entrega [primera-entrega]: ${n} changes wait for your acceptance (see each and answer: buddy milestone review primera-entrega)`,
   under: under.map(r => ({ kind: 'accept', text: `try and accept: ${r} [${r}] (1 departure from the prototype to decide)`, ref: r, since: null })),
 })
@@ -443,4 +454,122 @@ test('the version of Buddy shows under the buttons and its button asks now for a
   expect(ran).toContain('check')
   expect((await ui.find({ type: 'Text', text: /^Buddy 0\.9\.3 · new version 0\.9\.4$/ }))?.text).toBeDefined()
   await ui.unmount()
+})
+
+test('the check button says at once that Buddy is looking, the panel stays usable, and a later reading shows what was found (keep-board-from-waiting)', async ($, on) => {
+  const version = { running: '0.9.3', latest: '0.9.3', newer: false, checked: '2026-12-28T02:42:18Z', failed: false }
+  const follows = { name: 'our-library', version: 'v1.0.0', newer: null, checked: '2026-12-28T02:42:18Z', failed: false }
+  // what Buddy's board says: before the button, while the check is under way, and once it ended
+  let at: 'before' | 'looking' | 'done' = 'before'
+  engine(on, () => { if (ran.at(-1) === 'check') at = 'looking'; return done(0, JSON.stringify(at === 'looking' ? { ...BOARD, version: { ...version, checking: true }, follows: { ...follows, checking: true } } : { ...BOARD, version, follows: at === 'done' ? { ...follows, newer: 'v1.1.0' } : follows })) })
+  ran.length = 0
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'check' })
+  expect((await ui.find({ type: 'Text', text: /^Buddy 0\.9\.3 · looking for new versions$/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^This project follows the library our-library v1\.0\.0 · looking for new versions$/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'refresh' }))).toBeDefined()
+  at = 'done'
+  await ui.press({ key: 'refresh' })
+  expect((await ui.find({ type: 'Text', text: /^This project follows the library our-library v1\.0\.0 · v1\.1\.0 exists · versions checked .+$/ }))?.text).toBeDefined()
+  await ui.unmount()
+})
+
+// ask-board-only-while-shown: the board is asked for only while the panel is shown, and by one query at a time. `ran` of this session is in `seen`
+// (the board's reads by their find.js word); `panes` is what Claude Code says of the panel, and `slow` makes the next read take that long.
+function watched(on: any) {
+  const state = { clock: mock.clock(on), seen: [] as string[], panes: [SHOWN] as object[], slow: 0, fail: false }
+  on('command.register', () => ({ value: { command: 'buddy-panel' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: state.panes }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('process.run', async (_: unknown, e: { argv: string[] }) => {
+    if (e.argv.at(-1) === 'language') return done(0, '')
+    state.seen.push(e.argv.at(-1) ?? '')
+    const wait = state.slow
+    state.slow = 0
+    if (wait) await state.clock.sleep(wait)
+    return state.fail ? done(1) : done(0, JSON.stringify({ ...BOARD, version: { running: '0.9.6' } }))
+  })
+  return state
+}
+const start = async ($: any, state: ReturnType<typeof watched>) => {
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await state.clock.settle()
+}
+
+test('with the panel closed the board is not asked for until it is opened again (AC1)', async ($, on) => {
+  const state = watched(on)
+  await start($, state)
+  state.panes = []
+  const before = state.seen.length
+  await state.clock.advance(120_000)
+  expect(state.seen.length).toBe(before)
+  state.panes = [SHOWN]
+  await $.command.run({ command: 'buddy-panel', args: '' })
+  expect(state.seen.length).toBe(before + 1)
+  await state.clock.advance(30_000)
+  expect(state.seen.length).toBe(before + 2)
+})
+
+test('behind another tab the board is not asked for; shown again, at once and then every 30 seconds (AC2)', async ($, on) => {
+  const state = watched(on)
+  await start($, state)
+  state.panes = [{ ...SHOWN, isShown: false }]
+  const before = state.seen.length
+  await state.clock.advance(100_000)
+  expect(state.seen.length).toBe(before)
+  state.panes = [SHOWN]
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await state.clock.settle()
+  expect(state.seen.length).toBe(before + 1)
+  await state.clock.advance(29_000)
+  expect(state.seen.length).toBe(before + 1)
+  await state.clock.advance(1_000)
+  expect(state.seen.length).toBe(before + 2)
+  await ui.unmount()
+})
+
+test('a query never starts while the one before runs, and a press of the check button is kept for when it ends (AC3)', async ($, on) => {
+  const state = watched(on)
+  await start($, state)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const before = state.seen.length
+  state.slow = 70_000
+  await state.clock.advance(30_000)
+  expect(state.seen.slice(before)).toEqual(['json'])
+  const pressed = [ui.press({ key: 'check' }), ui.press({ key: 'refresh' })]
+  await state.clock.advance(65_000)   // two ticks fall inside the slow query
+  expect(state.seen.slice(before)).toEqual(['json'])
+  await state.clock.advance(5_000)
+  await Promise.all(pressed)
+  expect(state.seen.slice(before)).toEqual(['json', 'check'])
+  await state.clock.advance(30_000)
+  expect(state.seen.slice(before)).toEqual(['json', 'check', 'json'])
+  await ui.unmount()
+})
+
+test('a query that fails leaves the way free for the next one (AC3)', async ($, on) => {
+  const state = watched(on)
+  await start($, state)
+  state.fail = true
+  const before = state.seen.length
+  await state.clock.advance(30_000)
+  await state.clock.advance(30_000)
+  expect(state.seen.length).toBe(before + 2)
+})
+
+test('a Claude Code that cannot say which panel is shown goes on refreshing as before (AC4)', async ($, on) => {
+  const clock = mock.clock(on)
+  let reads = 0
+  on('command.register', () => ({ value: { command: 'buddy-panel' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ deny: 'no such call' }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('process.run', (_: unknown, e: { argv: string[] }) => { if (e.argv.at(-1) === 'language') return done(0, ''); reads++; return done(0, JSON.stringify(BOARD)) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const before = reads
+  await clock.advance(30_000)
+  expect(reads).toBe(before + 1)
 })

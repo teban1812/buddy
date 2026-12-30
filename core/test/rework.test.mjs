@@ -75,7 +75,7 @@ test('AC2: a planned fix names the accepted change it corrects when it is opened
 test('AC3: the numbers come only from what Buddy recorded when it happened: a note in a record or a local check changes none of them', () => {
   const p = project(); const before = loadBoard(p.d, NOW).milestones.find(x => x.id === p.m.id).rework;
   fs.appendFileSync(p.back.file, '\nDev: this took 9 review rounds and was sent back 4 times.\n');
-  const local = path.join(p.d, '.buddy'); fs.mkdirSync(local); writeEvidence(path.join(local, evidenceName('2026-12-08T10:00:00Z', p.back.id, 'run')), { when: 'x', slice: p.back.id, reasons: [], checks: {} });
+  const local = path.join(p.d, '.buddy'); fs.mkdirSync(local, { recursive: true }); writeEvidence(path.join(local, evidenceName('2026-12-08T10:00:00Z', p.back.id, 'run')), { when: 'x', slice: p.back.id, reasons: [], checks: {} });
   assert.deepEqual(loadBoard(p.d, NOW).milestones.find(x => x.id === p.m.id).rework, before);
 });
 

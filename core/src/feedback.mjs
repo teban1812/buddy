@@ -2,8 +2,8 @@
 // where Buddy is built), never into the project where it happened (R85).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { configFile, readConfig, updateConfig } from './config.mjs';
+import { spawnSync } from './proc.mjs';
 
 export { configFile };
 export const LOG = path.join('docs', 'field-log.md');

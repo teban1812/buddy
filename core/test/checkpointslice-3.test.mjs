@@ -27,7 +27,7 @@ test('a second checkpoint on the same code and tests reuses validate and the rev
   const { d, id } = setup(); counting(d); let asked = 0; const rv = () => { asked++; return { ...clean(), cost: 0.2 }; };
   const first = run(d, id, { review: rv }); assert.equal(first.decision, 'APPROVE', first.text); assert.equal(runs(d), 1); assert.equal(asked, 1);
   assert.equal(first.evidence.code_hash, codeHash(d)); assert.equal(first.evidence.validate_reused, undefined);
-  again(d, id); fs.writeFileSync(path.join(d, 'docs', 'decision.md'), 'the owner said yes\n'); G(d, 'add', 'docs'); G(d, 'commit', '-qm', 'docs: a decision');   // records and documents only
+  again(d, id); fs.writeFileSync(path.join(d, 'docs', 'decision.md'), 'the owner said yes\n'); G(d, 'add', 'docs'); G(d, 'commit', '-qm', 'docs: a decision\n\nSlice: upkeep');   // records and documents only
   const second = run(d, id, { review: rv, id: 'again' }); const name = path.basename(first.evidenceFile);
   assert.equal(runs(d), 1, 'validate did not run again'); assert.equal(asked, 1, 'the reviewer was not asked again');
   assert.deepEqual(second.evidence.validate_reused, { from: name, when: first.evidence.when, slice: id, environment: currentEnvironment() }); assert.deepEqual(second.evidence.review_reused, { from: name, when: first.evidence.when });
@@ -149,7 +149,7 @@ test('a change in pieces covers the union of its pieces\' files: accepted when t
 
 // The scan fails only on what is a reason of the checkpoint; an existing test that changed is for the reviewer to look at (R76).
 const editedTest = d => {   // an existing test, committed before by another change, then changed by the slice with as many assertions
-  fs.writeFileSync(path.join(d, 'old.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); G(d, 'add', 'old.test.js'); G(d, 'commit', '-qm', 'test: an older test');
+  fs.writeFileSync(path.join(d, 'old.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); G(d, 'add', 'old.test.js'); G(d, 'commit', '-qm', 'test: an older test\n\nSlice: upkeep');
   fs.writeFileSync(path.join(d, 'old.test.js'), "import assert from 'node:assert';\nassert.equal(2, 2);\n");
 };
 const judged = (weakened, why = 'fine') => () => ({ ...clean(), edited_tests: [{ file: 'old.test.js', weakened, why }] });

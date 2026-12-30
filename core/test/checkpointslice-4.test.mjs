@@ -28,9 +28,10 @@ test('a slice whose first commit is the repository\'s root is measured from git\
 
 // fix-checks-from-field (R155): a red validate keeps the piece in building; a red validate runs once more, and a pass then names the unstable tests.
 import { failedTestNames } from '../src/checkpoint.mjs';
+import { readFailures } from '../src/proc.mjs';
 import { toReady } from './_ready.helper.mjs';
 // validate runs .git/v.cjs (outside the tree, so the code fingerprint does not move); the change of package.json is not the slice's work
-const validateBy = (d, body) => { fs.writeFileSync(path.join(d, '.git', 'v.cjs'), body); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node .git/v.cjs' } })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: validate by a script'); };
+const validateBy = (d, body) => { fs.writeFileSync(path.join(d, '.git', 'v.cjs'), body); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: 'node .git/v.cjs' } })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: validate by a script\n\nSlice: upkeep'); };
 const COUNT = "const fs = require('fs'); const f = '.git/runs'; const n = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').length : 0; fs.appendFileSync(f, 'x');";
 const flaky = (lines = ['not ok 1 - sorts the list', 'not ok 2 - keeps the order']) => `${COUNT} if (n % 2 === 0) { ${lines.map(l => `console.log(${JSON.stringify(l)});`).join(' ')} process.exit(1); }`;
 const ran = d => (fs.existsSync(path.join(d, '.git', 'runs')) ? fs.readFileSync(path.join(d, '.git', 'runs'), 'utf8').length : 0);
@@ -45,11 +46,11 @@ test('a red validate leaves the piece in building, says so and keeps the evidenc
 });
 test('a validate stopped for time is treated as red: the piece stays in building, and it is not rerun', () => {
   const { d, id } = setup(); validateBy(d, `${COUNT} setTimeout(() => {}, 20000);`);
-  const r = run(d, id, { validateTimeout: 2 }); assert.match(r.text, /validate was stopped: it did not finish in time/);
+  const r = run(d, id, { validateTimeout: 8 }); assert.match(r.text, /validate was stopped: it did not finish in time/);
   assert.equal(readSlice(d, id).data.status, 'building'); assert.equal(ran(d), 1, 'a slow machine is not a test that fails at random');
 });
 test('a validate without a script is not red: the piece is delivered as before', () => {
-  const { d, id } = setup(); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x' })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: no validate');
+  const { d, id } = setup(); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x' })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: no validate\n\nSlice: upkeep');
   const r = run(d, id); assert.equal(r.evidence.checks.validate, 'not run'); assert.equal(readSlice(d, id).data.status, 'delivered');
 });
 test('a test that fails and then passes on the one rerun is named as unstable in the evidence, the text and the accept card, never a clean green (AC4)', () => {
@@ -75,7 +76,8 @@ test('the names of failed tests are read from node --test, dotnet test and vites
   assert.deepEqual(failedTestNames('TAP version 13\n# Subtest: a\nok 1 - a\n    not ok 2 - sorts the list\nnot ok 3 - file.test.mjs # time=3'), ['sorts the list', 'file.test.mjs']);
   assert.deepEqual(failedTestNames('\x1b[31m✖ sorts the list (12.5ms)\x1b[39m\nℹ fail 1\n✖ failing tests:\n\n✖ sorts the list (12.5ms)\n  AssertionError'), ['sorts the list']);
   assert.deepEqual(failedTestNames('  Passed App.Tests.A [1 ms]\n  Failed App.Tests.Orders.Totals [12 ms]\nFailed!  - Failed: 1, Passed: 1'), ['App.Tests.Orders.Totals']);
-  assert.deepEqual(failedTestNames(' FAIL  src/list.test.tsx > List > shows the rows\n   × shows the rows 1012ms'), ['src/list.test.tsx > List > shows the rows', 'shows the rows']);
+  assert.deepEqual(failedTestNames(' FAIL  src/list.test.tsx > List > shows the rows\n   × shows the rows 1012ms'), ['src/list.test.tsx > List > shows the rows'], 'vitest says it twice: once is kept');
+  assert.deepEqual(readFailures(' FAIL  src/a.test.ts > A > adds\n   × adds 3ms\n   × takes 2ms\n Tests  2 failed (2)'), { names: ['src/a.test.ts > A > adds', 'takes'], reported: 2 });
   assert.deepEqual(failedTestNames('all good\n'), []);
 });
 
@@ -193,7 +195,7 @@ test('the reviewer is asked to judge each existing test the slice edited; no jud
 test('with validate green the reviewer runs despite a skip marker and a deleted test, judges each, and only one it does not justify is a reason', () => {
   const MARK = 'thing.js: // eslint-disable-next-line no-console -- the command prints its answer';
   const flagged = d => {   // a test committed before by another change and deleted by the slice, and a silenced lint rule with its reason
-    fs.writeFileSync(path.join(d, 'gone.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); G(d, 'add', 'gone.test.js'); G(d, 'commit', '-qm', 'test: an older test');
+    fs.writeFileSync(path.join(d, 'gone.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); G(d, 'add', 'gone.test.js'); G(d, 'commit', '-qm', 'test: an older test\n\nSlice: upkeep');
     fs.rmSync(path.join(d, 'gone.test.js')); fs.appendFileSync(path.join(d, 'thing.js'), '// eslint-disable-next-line no-console -- the command prints its answer\nconsole.log(x);\n');
   };
   const says = (gone, mark, why = 'the request removes it') => () => ({ ...clean(), scan_flags: [{ item: 'test deleted: gone.test.js', justified: gone, why }, ...(mark === undefined ? [] : [{ item: MARK, justified: mark, why: 'printing is the command' }])] });

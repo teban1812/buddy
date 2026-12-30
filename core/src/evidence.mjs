@@ -6,10 +6,29 @@ import crypto from 'node:crypto';
 import { git, copyIndex, hasNpmScript, validateCommand } from './proc.mjs';
 
 // The fingerprint of the code (R71, R75): the files of the work as they are, committed or not, without Buddy's records and the documents
-// (everything under docs/ and every *.md; .git/ is never in the index). Recording an acceptance, an answer or a document leaves it as it was.
+// (everything under docs/ and every *.md, but for the ones the project lists, testedDocs; .git/ is never in the index). Recording an acceptance, an answer or a document leaves it as it was.
 // `env` names the index to read (GIT_INDEX_FILE): the checkpoint's temporary one, where the whole working tree is already added.
 export const CODE_PATHS = ['.', ':!docs', ':!*.md'];
-export const codeHashOf = (repo, env) => crypto.createHash('sha256').update(git(['-c', 'core.quotePath=false', 'ls-files', '-s', '--', ...CODE_PATHS], repo, { env })).digest('hex').slice(0, 16);
+// The documents a project's tests read, which it lists beside its parts: `"buddy": { "testedDocs": ["docs/inputs/template.xlsx", "docs/themes/"] }` (R385). They
+// count as code here and in every part; Buddy's own records never do, since they change at every check. `lines` are git's of each file listed, `problems` what
+// of the list cannot be used, and the documents named in a part or in `shared`, where they do not count.
+const RECORDS = 'docs/buddy/', isDocument = f => /^docs(\/|$)/.test(f) || /\.md$/i.test(f);
+export function testedDocs(repo, env) {
+  let b; try { b = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).buddy; } catch { return { lines: [], problems: [] }; }
+  const list = b?.testedDocs ?? []; const lines = new Set(), problems = [];
+  if (!Array.isArray(list) || !list.every(x => typeof x === 'string' && x)) problems.push('buddy.testedDocs in package.json is not a list of files and folders, so no document counts as code');
+  else for (const x of list) {
+    const found = x.startsWith(RECORDS) ? [] : git(['--literal-pathspecs', 'ls-files', '-s', '-z', '--', x], repo, { env }).split('\0').filter(l => l && !l.slice(l.indexOf('\t') + 1).startsWith(RECORDS));
+    if (found.length) found.forEach(l => lines.add(l)); else problems.push(`buddy.testedDocs in package.json lists ${x}, ${x.startsWith(RECORDS) ? "which is one of Buddy's own records" : 'which does not exist'}: it does not count`);
+  }
+  const listed = x => Array.isArray(list) && list.some(y => x === y || (typeof y === 'string' && y.endsWith('/') && x.startsWith(y)));
+  const named = [...(Array.isArray(b?.shared) ? b.shared : []), ...Object.values(b?.parts ?? {}).flatMap(p => (Array.isArray(p?.files) ? p.files : []))];
+  for (const x of new Set(named)) if (typeof x === 'string' && isDocument(x) && !listed(x)) problems.push(`${x} is a document, and in buddy.parts or buddy.shared it does not count: list it in buddy.testedDocs`);
+  return { lines: [...lines].sort(), problems };
+}
+// Staging the tree is slow: it is read only when a first look, at the files git already has, finds something to say.
+export const testedDocsNotes = repo => (testedDocs(repo).problems.length ? withTreeNow(repo, env => testedDocs(repo, env)).problems : []).map(p => `NOTE: ${p}`);
+export const codeHashOf = (repo, env) => crypto.createHash('sha256').update(git(['-c', 'core.quotePath=false', 'ls-files', '-s', '--', ...CODE_PATHS], repo, { env }) + testedDocs(repo, env).lines.join('\0')).digest('hex').slice(0, 16);
 // The working tree now, read through a temporary copy of the index: untracked files count, nothing is staged. `fn` gets the env naming it.
 function withTreeNow(repo, fn) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-ch-')); const index = path.join(tmp, 'index');
@@ -37,14 +56,15 @@ export function testParts(repo) {
   }
   return { parts: Object.entries(b.parts).map(([name, p]) => ({ name, files: p.files, run: p.run })), shared: b.shared ?? [], declared: JSON.stringify([b.parts, b.shared ?? []]) };
 }
-// The fingerprint of each part: the code files (as codeHash counts them) under its folders, plus those every part answers for (of no part, shared, and the
+// The fingerprint of each part: the code files (as codeHash counts them) under its folders, plus those every part answers for (of no part, shared, listed in testedDocs, and the
 // root package.json, which holds the scripts), and the declaration itself. One listing of git. A folder ends with `/`; anything else is one file.
 // Written `code:<hex>`, as the blobs are, so that a secret scanner does not take it for a key beside a part called `auth`.
 export function partCodes(repo, { parts, shared, declared }) {
-  const lines = withTreeNow(repo, env => git(['ls-files', '-s', '-z', '--', ...CODE_PATHS], repo, { env })).split('\0').filter(Boolean);
+  const { code, docs } = withTreeNow(repo, env => ({ code: git(['ls-files', '-s', '-z', '--', ...CODE_PATHS], repo, { env }).split('\0').filter(Boolean), docs: testedDocs(repo, env).lines }));
   const under = (file, list) => list.some(x => (x.endsWith('/') ? file.startsWith(x) : file === x));
   const hashes = parts.map(p => crypto.createHash('sha256').update(JSON.stringify([p.name, declared])));
-  for (const line of lines) {
+  for (const line of docs) hashes.forEach(h => h.update(`${line}\0`));
+  for (const line of code) {
     const file = line.slice(line.indexOf('\t') + 1);
     const every = file === 'package.json' || under(file, shared) || !parts.some(p => under(file, p.files));
     parts.forEach((p, i) => { if (every || under(file, p.files)) hashes[i].update(`${line}\0`); });

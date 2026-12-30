@@ -30,6 +30,21 @@ test('the runner\'s own count of failures is read from node --test, dotnet test 
   assert.equal(readFailures(Array.from({ length: 30 }, (_, i) => `not ok ${i + 1} - t${i}`).join('\n')).names.length, 30);
 });
 
+// what xunit.v3 4.0.0 printed for a real project run with `dotnet run`, shortened
+const XUNIT = ({ errors = 0 } = {}) => ['xUnit.net v3 In-Process Runner v4.0.0+8bf043c053 (64-bit .NET 10.0.16)', '  Starting:    Shop',
+  '\x1b[31m    Shop.Tests.Orders+Broken.In [FAIL]\x1b[0m', '      System.Exception : ctor', '      Stack Trace:', '        T.cs(8,0): at Shop.Tests.Orders.Broken..ctor()',
+  '    a name with spaces [x] [FAIL]', '      boom', ...(errors ? ['    [Test Class Cleanup Failure (Shop.Tests.WithFix)] Xunit.Sdk.TestPipelineException'] : []),
+  '    Shop.Tests.Orders.Sums(s: "a [b]", n: 2) [FAIL]', '      Expected: 1', '=== TEST EXECUTION SUMMARY ===',
+  `\x1b[0m\x1b[37m   Shop  Total: 8, Errors: ${errors}, Failed: 3, Skipped: 0, Not Run: 0, Time: 65,690s`].join('\r\n');
+test('xUnit v3\'s own runner: every failed test is read by name and counted; a clean-up that failed names no test, so everything is repeated (AC1, AC2, AC4)', () => {
+  const read = readFailures(XUNIT());
+  assert.deepEqual(read, { names: ['Shop.Tests.Orders+Broken.In', 'a name with spaces [x]', 'Shop.Tests.Orders.Sums(s: "a [b]", n: 2)'], reported: 3 });
+  const d = tmp(); fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { validate: 'x', 'validate:failed': 'y' } }));
+  assert.equal(repeatPlan(d, read).why, null);
+  assert.match(repeatPlan(d, readFailures(XUNIT({ errors: 1 }))).why, /only 3 of the 4/);
+  assert.equal(readFailures('   Shop  Total: 8, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 1.2s').reported, 0);
+});
+
 test('only the failed tests are repeated when the project has validate:failed and every name was read; else everything, saying why (AC2, AC4)', () => {
   const d = tmp(); const pkg = scripts => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts }));
   pkg({ validate: 'x' }); assert.match(repeatPlan(d, { names: ['a'], reported: 1 }).why, /no validate:failed script/);
@@ -46,7 +61,7 @@ const project = (validate, failed) => {
   const { d, id } = setup(); const scripts = { validate: 'node .git/v.cjs', ...(failed ? { 'validate:failed': 'node .git/f.cjs' } : {}) };
   const mark = f => `require('fs').appendFileSync('.git/${f}', 'x');`;
   fs.writeFileSync(path.join(d, '.git', 'v.cjs'), mark('full') + validate); if (failed) fs.writeFileSync(path.join(d, '.git', 'f.cjs'), mark('some') + failed);
-  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: validate by a script');
+  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: validate by a script\n\nSlice: upkeep');
   const count = f => (fs.existsSync(path.join(d, '.git', f)) ? fs.readFileSync(path.join(d, '.git', f), 'utf8').length : 0);
   return { d, id, count };
 };

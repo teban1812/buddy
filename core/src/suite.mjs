@@ -8,7 +8,7 @@ import path from 'node:path';
 import { runValidate, inTurn, hasNpmScript, failedTestNames, readFailures, validateLimit } from './proc.mjs';
 import { ensureBuddyDir } from './gitdir.mjs';
 import { inputs as recordInputs } from './index.mjs';
-import { codeHash, currentEnvironment, writeEvidence, failedOn, testParts, partCodes, partPasses, partsText, FAST_TESTS, FULL_TESTS, DEEP_TESTS, TIMED_OUT } from './evidence.mjs';
+import { codeHash, currentEnvironment, writeEvidence, failedOn, testParts, partCodes, partPasses, partsText, testedDocsNotes, FAST_TESTS, FULL_TESTS, DEEP_TESTS, TIMED_OUT } from './evidence.mjs';
 
 // Runs, in order, the parts with no entry in `passes`, under one time limit for the sum; a failing part does not stop the others, so that what passes is
 // kept. -> the result of a validate run, and `parts` (what the evidence keeps of each) and `reds` (the parts that failed, each with its failed tests).
@@ -67,6 +67,6 @@ export function runSuite({ repo = process.cwd(), now = () => new Date(), validat
   const failedToo = passed && failedOn(recordInputs(repo).evidence, before);
   const use = [level !== FAST_TESTS ? 'Every acceptance can use it while the code and the tools stay the same.' : failedToo ? '' : 'The check of a change uses it instead of running them again while the code and the tools stay the same.',
     failedToo && 'The tests also failed or passed only when repeated on this same code, so the check of a change will run them itself.'].filter(Boolean).join(' ');
-  const said = [wait, v.parts && partsText(v.parts), ...partsNotes(declared, v.held)].filter(Boolean).join('\n');
+  const said = [wait, v.parts && partsText(v.parts), ...partsNotes(declared, v.held), ...testedDocsNotes(repo)].filter(Boolean).join('\n');
   return { passed, file, evidence: e, text: `${passed ? `${label} ${passes} on the code as it is (${time}). ${use}` : failed}${said ? `\n${said}` : ''}` };
 }

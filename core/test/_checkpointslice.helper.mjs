@@ -44,11 +44,11 @@ export const other = d => {                                               // ano
   G(d, 'add', 'docs'); G(d, 'commit', '-qm', 'chore(buddy): open another thing'); return b;
 };
 export const edit = (file, from, to) => { const t = fs.readFileSync(file, 'utf8'); assert.ok(t.includes(from)); fs.writeFileSync(file, t.replace(from, to)); };
-export const counting = (d, exit = '') => { fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: `node -e "require('fs').appendFileSync('.git/validate-runs','x')${exit}"` } })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: count the runs of validate'); };   // not the slice's work
+export const counting = (d, exit = '') => { fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { validate: `node -e "require('fs').appendFileSync('.git/validate-runs','x')${exit}"` } })); G(d, 'add', 'package.json'); G(d, 'commit', '-qm', 'chore: count the runs of validate\n\nSlice: upkeep'); };   // not the slice's work
 export const runs = d => (fs.existsSync(path.join(d, '.git', 'validate-runs')) ? fs.readFileSync(path.join(d, '.git', 'validate-runs'), 'utf8').length : 0);
 export const again = (d, id) => { moveSlice(d, id, 'rework'); moveSlice(d, id, 'building'); };
 export const editedTest = d => {   // an existing test, committed before by another change, then changed by the slice with as many assertions
-  fs.writeFileSync(path.join(d, 'old.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); G(d, 'add', 'old.test.js'); G(d, 'commit', '-qm', 'test: an older test');
+  fs.writeFileSync(path.join(d, 'old.test.js'), "import assert from 'node:assert';\nassert.equal(1, 1);\n"); G(d, 'add', 'old.test.js'); G(d, 'commit', '-qm', 'test: an older test\n\nSlice: upkeep');
   fs.writeFileSync(path.join(d, 'old.test.js'), "import assert from 'node:assert';\nassert.equal(2, 2);\n");
 };
 export const judged = (weakened, why = 'fine') => () => ({ ...clean(), edited_tests: [{ file: 'old.test.js', weakened, why }] });

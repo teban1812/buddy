@@ -19,7 +19,7 @@ const pkg = (d, buddy = DECLARED, scripts = SCRIPTS) => write(d, 'package.json',
 function project(buddy, scripts) {
   const s = setup(); pkg(s.d, buddy, scripts);
   for (const f of ['web/page.js', 'web/contracts/a.js', 'src/api.js', 'tool.js']) write(s.d, f, 'export const a = 1;\n');
-  G(s.d, 'add', 'package.json', 'web', 'src', 'tool.js'); G(s.d, 'commit', '-qm', 'chore: parts');
+  G(s.d, 'add', 'package.json', 'web', 'src', 'tool.js'); G(s.d, 'commit', '-qm', 'chore: parts\n\nSlice: upkeep');
   return s;
 }
 // `buddy suite --quick` with the programs replaced: `ran` lists the scripts asked for ('all' is the whole validate), `red` the ones that fail or are stopped.
@@ -52,6 +52,25 @@ test('AC2: a declaration that changed meanwhile runs every part again, even held
   const { d } = project(buddy); quick(d);
   pkg(d, { parts: { ...buddy.parts, screens: { files: ['web/'], run: 'validate:api' } } });
   assert.deepEqual(quick(d, '10:10').ran, ['api', 'api']);
+});
+
+test('count-registered-docs-as-code: a listed document counts as code, with parts and without; the others and Buddy\'s records do not', () => {
+  for (const [parts, all] of [[DECLARED, ['screens', 'api']], [{}, ['all']]]) {
+    const { d } = project({ ...parts, testedDocs: ['docs/template.xlsx', 'docs/themes/', 'docs/'.concat('buddy/')] });
+    for (const f of ['docs/template.xlsx', 'docs/themes/a.css', 'docs/guide.md']) write(d, f, '1\n');
+    quick(d); const used = () => suiteGreen(d, recordInputs(d).evidence, { need: FAST_TESTS }).ok;
+    write(d, 'docs/guide.md', '2\n'); write(d, 'docs/buddy/x.json', '{}\n'); assert.equal(used(), true, 'a document nobody listed, or a record');
+    for (const [f, t] of [['docs/template.xlsx', '10:10'], ['docs/themes/a.css', '10:20'], ['docs/themes/new.css', '10:30']]) { write(d, f, '2\n'); assert.equal(used(), false, f); assert.deepEqual(quick(d, t).ran, all, f); assert.equal(used(), true, f); }
+  }
+});
+
+test('count-registered-docs-as-code: what of the list cannot be used is said, and a document named in a part or in shared too', () => {
+  const { d } = project({ ...DECLARED, shared: ['web/contracts/', 'docs/template.xlsx', 'docs/themes/a.css'], testedDocs: ['docs/gone.md', 'docs/buddy/', 'docs/themes/'] });
+  write(d, 'docs/template.xlsx', '1\n'); write(d, 'docs/themes/a.css', '1\n'); const { text } = quick(d);
+  assert.match(text, /NOTE: buddy\.testedDocs in package\.json lists docs\/gone\.md, which does not exist/); assert.match(text, /lists docs\/buddy\/, which is one of Buddy's own records/);
+  assert.match(text, /NOTE: docs\/template\.xlsx is a document, and in buddy\.parts or buddy\.shared it does not count: list it in buddy\.testedDocs/); assert.doesNotMatch(text, /a\.css|lists docs\/themes/);
+  pkg(d, { ...DECLARED, testedDocs: 'docs/themes/' }); assert.match(quick(d, '10:10').text, /testedDocs in package\.json is not a list/);
+  write(d, 'web/page.js', '3;\n'); const e = project({ testedDocs: ['docs/gone.md'] }); assert.match(run(e.d, e.id).text, /docs\/gone\.md, which does not exist/, 'the check of a change says it too');
 });
 
 test('AC5: a project that names no parts runs everything, as today; a wrong declaration runs everything and says why', () => {
@@ -118,6 +137,14 @@ test('a red check repeats only the failed part: passed on its repeat it is not a
   assert.equal(one.evidence.parts.screens.result, 'unstable'); assert.match(one.text, /repeat ran only the part\(s\) that failed/);
   assert.match(partsText(one.evidence.parts), /screens \(passed only when repeated\)/);
   again(d, id); run(d, id, { now: at('10:10'), id: 'two' }); assert.equal(ranBy(d), 'screens');
+});
+
+test('the repeat of the failed tests of one part is told which part they are of, and the other part is not run again (R386)', () => {
+  const red = `node -e "require('fs').appendFileSync('.git/ran','screens ');console.log('not ok 1 - adds\\n# fail 1');process.exit(1)"`;
+  const failed = `node -e "require('fs').writeFileSync('.git/told',process.env.BUDDY_FAILED_PART+process.env.BUDDY_FAILED_TESTS)"`;
+  const { d, id } = project(DECLARED, { ...SCRIPTS, 'validate:screens': red, 'validate:failed': failed });
+  const r = run(d, id, { now: at('10:00'), id: 'one' }); assert.equal(r.evidence.parts.screens.result, 'unstable', r.text); assert.equal(ranBy(d), 'screens api');
+  assert.equal(fs.readFileSync(path.join(d, '.git', 'told'), 'utf8'), 'screens["adds"]');
 });
 
 test('a part whose code changed while the check ran it is not kept as passed', () => {

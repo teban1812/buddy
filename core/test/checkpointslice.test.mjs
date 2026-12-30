@@ -112,6 +112,19 @@ test('a Slice line git does not read as a trailer is named, with the commit, ins
   const r2 = run(ok.d, ok.id); assert.equal(r2.evidence.commits.length, 1); assert.doesNotMatch(r2.text, /does not read it as a trailer/); assert.equal(r2.evidence.slice_lines_not_trailers, undefined);
   assert.equal(r2.slice.status, 'delivered');   // the same commit with both lines in one paragraph is found and delivered
 });
+test('commits that name no piece, beside a stray uncommitted file: the piece is not delivered, nobody reviews it, and they are named (hold-piece-whose-commits-miss-its-name)', () => {
+  const { d, id } = setup(); const h = commitAll(d, 'fix: the thing\n\nBuddy-Fix: it was lost').slice(0, 7); fs.writeFileSync(path.join(d, 'stray.json'), '{}\n');
+  let asked = 0; const r = run(d, id, { review: () => { asked++; return clean(); } });
+  assert.deepEqual([asked, r.slice.status, r.evidence.commits_without_name], [0, 'building', [`${h} fix: the thing`]]);
+  assert.match(r.text, new RegExp(`stays in building: the check found no commit of this piece and these name none: ${h} fix: the thing \\(if they are its work`));
+  for (const [file, msg] of [['tool.js', 'chore: a tool'], ['docs/guide.md', 'docs: the guide'], ['b.test.js', 'more tests']]) {   // whatever its kind
+    const x = setup(); fs.mkdirSync(path.join(x.d, 'docs'), { recursive: true }); fs.writeFileSync(path.join(x.d, file), '1;\n'); G(x.d, 'add', file); G(x.d, 'commit', '-qm', msg);
+    assert.equal(run(x.d, x.id).slice.status, 'building', msg);
+  }
+  const ok = setup(); fs.mkdirSync(path.join(ok.d, 'docs/decisions'), { recursive: true }); fs.writeFileSync(path.join(ok.d, 'docs/decisions/a.md'), 'a\n');   // a record, and another piece's commit
+  G(ok.d, 'add', 'docs'); G(ok.d, 'commit', '-qm', 'chore: record a decision'); fs.writeFileSync(path.join(ok.d, 'other.js'), '1;\n'); G(ok.d, 'add', 'other.js'); G(ok.d, 'commit', '-qm', 'feat: other\n\nSlice: another-piece');
+  const r2 = run(ok.d, ok.id); assert.equal(r2.slice.status, 'delivered', r2.text); assert.equal(r2.evidence.commits_without_name, undefined);
+});
 test('a database migration a tool generated does not stop the checkpoint as a skipped check, and the scan says it skipped it', () => {
   const PRAGMA = '#pra' + 'gma warning dis' + 'able 612, 618';   // assembled: the scan reads this file too
   const { d, id } = setup(); fs.mkdirSync(path.join(d, 'Migrations'));

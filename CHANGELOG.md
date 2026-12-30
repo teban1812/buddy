@@ -2,6 +2,17 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.8 (2026-12-30)
+
+**Tests**
+- The names of the failed tests are also read from xUnit v3's own runner (`dotnet run` of a test project), so a .NET project that tests this way can have only its failed tests repeated. When a clean-up failed, which names no test, everything is repeated.
+- With parts, the script `validate:failed` is told which part failed (`BUDDY_FAILED_PART`), so it need not run again what the other parts already passed.
+- A failed vitest test is named once, by its file, its group and its name.
+- A project can list the documents its tests read (`buddy.testedDocs` in `package.json`): they count as code, so changing one runs the tests again. The result says what of the list cannot be used, and which documents are named among the parts, where they do not count.
+
+**Checks**
+- A piece is not delivered when no commit names it and others made meanwhile name no piece at all: the check names them and does not ask the reviewer. Before, one stray uncommitted file was taken for the piece's work.
+
 ## 0.9.7 (2026-12-30)
 
 **Tests**

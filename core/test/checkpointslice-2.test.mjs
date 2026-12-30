@@ -136,7 +136,7 @@ test('a record that only moved to another folder is not a change of state; a mar
   const first = commitAll(d, `feat: the thing\n\nSlice: ${id}`);
   const moved = run(d, id); assert.ok(!moved.text.includes('changed the state of'), moved.text);
   assert.ok(moved.evidence.scan.skip_markers_added.some(x => x.startsWith('hook.sh')), 'still in place: flagged');
-  fs.writeFileSync(path.join(d, 'hook.sh'), 'git commit\n'); G(d, 'add', 'hook.sh'); G(d, 'commit', '-qm', 'fix: coordinator removes the hook flag');   // not a commit of the slice
+  fs.writeFileSync(path.join(d, 'hook.sh'), 'git commit\n'); G(d, 'add', 'hook.sh'); G(d, 'commit', '-qm', 'fix: coordinator removes the hook flag\n\nSlice: upkeep');   // not a commit of the slice
   moveSlice(d, id, 'rework'); moveSlice(d, id, 'building');
   const gone = run(d, id); assert.deepEqual(gone.evidence.scan.skip_markers_added, []); assert.equal(gone.evidence.scan.flagged, false);
 });
@@ -177,7 +177,7 @@ test('if the investigation says the finding holds, or finds no cause, the differ
   assert.match(unknown.text, /did not find why \(cannot tell\)/); assert.equal(unknown.evidence.consistency.explained, false);
 });
 // Code another commit changed (no Slice trailer): the slice's own content is the same, the code fingerprint is not, so nothing is reused (R75).
-const elsewhere = d => { fs.writeFileSync(path.join(d, 'elsewhere.js'), 'export const e = 1;\n'); G(d, 'add', 'elsewhere.js'); G(d, 'commit', '-qm', 'chore: another change'); };
+const elsewhere = d => { fs.writeFileSync(path.join(d, 'elsewhere.js'), 'export const e = 1;\n'); G(d, 'add', 'elsewhere.js'); G(d, 'commit', '-qm', 'chore: another change\n\nSlice: upkeep'); };
 test('no investigation when the content changed since the previous round, or when the verdicts agree', () => {
   const { d, id } = setup(); let n = 0; const rv = p => { n += /SAME content/.test(p) ? 100 : 1; return { ...clean(), opened: { read: [], commands: [] } }; }; rv.agent = true;
   run(d, id, { review: rv }); moveSlice(d, id, 'rework'); moveSlice(d, id, 'building'); elsewhere(d);

@@ -108,21 +108,24 @@ export function validateCommand(repo, level = 'fast') {
 }
 
 // The names of the tests a run reports as failed (R155), read line by line from its output in the common formats: node --test (TAP "not ok N - name"
-// and the spec reporter's "✖ name (12ms)"), dotnet test ("Failed Name [12 ms]") and vitest ("FAIL file > name", "× name"); `reported` is how many
-// failed by the runner's own count ("fail 3", "Failed: 3", "Tests 3 failed"), null when it says none, to know whether every name was read.
+// and the spec reporter's "✖ name (12ms)"), dotnet test ("Failed Name [12 ms]"), xUnit v3's own runner ("Name [FAIL]") and vitest ("FAIL file > name", "× name");
+// `reported` is how many failed by the runner's own count ("fail 3", "Failed: 3", "Errors: 1, Failed: 3", "Tests 3 failed"), null when it says none, to
+// know whether every name was read: xUnit's errors (a clean-up that failed) name no test, so counting them has everything repeated.
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
-const FAILED = [/^\s*not ok \d+ - (.+?)\s*(?:#.*)?$/, /^\s*✖ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?\s*$/, /^\s*Failed (\S.*?) \[[^\]]*\]\s*$/, /^\s*FAIL\s+(\S.*?)\s*$/, /^\s*[×✗] (.+?)(?: \d+(?:\.\d+)?m?s)?\s*$/];
-const COUNTED = [/^\s*(?:ℹ|#) fail (\d+)\s*$/, /^\s*(?:Failed!|Passed!).*?\bFailed:\s*(\d+)/, /^\s*Failed:\s*(\d+)\s*$/, /^\s*Tests\s+(\d+) failed\b/];
+const VITEST_LONG = /^\s*FAIL\s+(\S.*?)\s*$/, VITEST_SHORT = /^\s*[×✗] (.+?)(?: \d+(?:\.\d+)?m?s)?\s*$/;
+const FAILED = [/^\s*not ok \d+ - (.+?)\s*(?:#.*)?$/, /^\s*✖ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?\s*$/, /^\s*Failed (\S.*?) \[[^\]]*\]\s*$/, /^\s*(\S.*) \[FAIL\]\s*$/, VITEST_LONG, VITEST_SHORT];
+const COUNTED = [/^\s*(?:ℹ|#) fail (\d+)\s*$/, /^\s*(?:Failed!|Passed!).*?\bFailed:\s*(\d+)/, /^\s*Failed:\s*(\d+)\s*$/, /\bTotal: \d+, Errors: (\d+), Failed: (\d+),/, /^\s*Tests\s+(\d+) failed\b/];
+// vitest prints a failed test twice, "FAIL file > group > name" and "× name": the short one is dropped, or a name read twice would hide one not read.
 function failureReader() {
-  const names = new Set(); let reported = null;
+  const names = new Set(), long = new Set(), short = new Set(); let reported = null;
   return {
     line(raw) {
       const line = raw.replace(ANSI, '').replace(/\r$/, '');
-      for (const re of COUNTED) { const m = re.exec(line); if (m) { reported = (reported ?? 0) + Number(m[1]); return; } }
+      for (const re of COUNTED) { const m = re.exec(line); if (m) { reported = (reported ?? 0) + Number(m[1]) + Number(m[2] ?? 0); return; } }
       if (/^\s*✖ failing tests:?\s*$/.test(line)) return;
-      for (const re of FAILED) { const m = re.exec(line); if (m) { if (m[1].trim()) names.add(m[1].trim()); return; } }
+      for (const re of FAILED) { const m = re.exec(line); if (m) { const name = m[1].trim(); if (name) { names.add(name); if (re === VITEST_LONG) long.add(name); if (re === VITEST_SHORT) short.add(name); } return; } }
     },
-    result: () => ({ names: [...names], reported }),
+    result: () => ({ names: [...names].filter(n => !short.has(n) || ![...long].some(l => l.endsWith(` > ${n}`))), reported }),
   };
 }
 export function readFailures(output) { const r = failureReader(); for (const l of String(output || '').split('\n')) r.line(l); return r.result(); }

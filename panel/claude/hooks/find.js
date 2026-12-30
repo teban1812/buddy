@@ -1,7 +1,8 @@
 // Buddy's program is found by this small Node program, run as `node -e SCRIPT json|check|open [antigravity]` in the project's folder (Node is what Buddy needs anyway, so macOS, Linux and Windows run the same code): this
 // project's own core/bin/buddy.mjs when it has one, else the Buddy installed in the panel's own tool, else the one installed in the other tool (R284), so the
-// short view and the page come from the same Buddy as the conversation. Claude Code's Buddy is the highest version in <Claude Code's folder>/plugins/cache/<catalogue>/buddy/<version>/bin/buddy.mjs
-// (CLAUDE_CONFIG_DIR moves the folder), except from a catalogue that is a folder of this machine: Claude Code reads the plugin there and leaves the cache old, so the folder's wins; Antigravity's is where `agy plugin install` puts it, ~/.gemini/config/plugins/buddy/bin/buddy.mjs. Claude Code's panel
+// short view and the page come from the same Buddy as the conversation. Claude Code's Buddy is the one its record (plugins/installed_plugins.json) says is installed
+// for this project, or for the nearest folder above it, or for the whole machine; with no such record, the highest version in <Claude Code's folder>/plugins/cache/<catalogue>/buddy/<version>/bin/buddy.mjs:
+// the cache also holds what another project downloaded, so the highest is not always this project's (CLAUDE_CONFIG_DIR moves the folder). Except from a catalogue that is a folder of this machine: Claude Code reads the plugin there and leaves the cache old, so the folder's wins; Antigravity's is where `agy plugin install` puts it, ~/.gemini/config/plugins/buddy/bin/buddy.mjs. Claude Code's panel
 // looks in its own first; Antigravity's passes `antigravity` and looks in its own first. The project is the nearest folder holding docs/buddy, going up from
 // the folder it runs in (the conversation's folder may have moved into one inside the project, such as docs/buddy/milestones: R287), and everything below runs
 // there; a project inside another is itself. It answers 3 when no folder up to the root holds docs/buddy and 4 when no program is found. `json` prints the board, `check` too, having Buddy look now for a newer Buddy and a newer version of the project's library (in a process of its own: a later `json` shows what was found); `open` writes its full page to .buddy/board.html (local,
@@ -22,7 +23,11 @@ export const SCRIPT = [
   "for(const m of ls(base))for(const v of ls(path.join(base,m,'buddy'))){const f=path.join(base,m,'buddy',v,'bin','buddy.mjs');if(fs.existsSync(f))found.push({v,f})}",
   "found.sort(cmp);let claude=found.length?found[found.length-1].f:'';",
   "const rd=(...f)=>{try{return JSON.parse(fs.readFileSync(path.join(...f),'utf8'))}catch(e){return{}}},pl=path.dirname(base),inst=rd(pl,'installed_plugins.json').plugins||{};",
-  "for(const[m,k]of Object.entries(rd(pl,'known_marketplaces.json')))if(k.source&&k.source.source==='directory'&&inst['buddy@'+m]){const s=((rd(k.source.path,'.claude-plugin','marketplace.json').plugins||[]).find(x=>x.name==='buddy')||{}).source;const f=typeof s==='string'?path.join(k.source.path,s,'bin','buddy.mjs'):'';if(f&&fs.existsSync(f))claude=f}",
+  "const known=rd(pl,'known_marketplaces.json'),local=m=>{const k=known[m];if(!k||!k.source||k.source.source!=='directory')return'';const s=((rd(k.source.path,'.claude-plugin','marketplace.json').plugins||[]).find(x=>x.name==='buddy')||{}).source;const f=typeof s==='string'?path.join(k.source.path,s,'bin','buddy.mjs'):'';return f&&fs.existsSync(f)?f:''};",
+  "const real=d=>{try{d=fs.realpathSync.native(d)}catch(e){}return process.platform==='win32'?d.toLowerCase():d},here=real(process.cwd()),mine=[];",
+  "for(const m of Object.keys(known).concat(ls(base)).filter((m,i,a)=>a.indexOf(m)===i))for(const r of inst['buddy@'+m]||[]){const d=r.projectPath?real(r.projectPath):'',near=d?(here===d||here.startsWith(d.endsWith(path.sep)?d:d+path.sep)?d.length:-1):r.scope==='user'||r.scope==='managed'?0:-1;const f=local(m)||path.join(base,m,'buddy',String(r.version),'bin','buddy.mjs');if(near>=0&&fs.existsSync(f))mine.push({near,v:String(r.version),f})}",
+  "mine.sort((a,b)=>a.near-b.near||cmp(a,b));",
+  "if(mine.length)claude=mine[mine.length-1].f;else for(const m of Object.keys(known))if(inst['buddy@'+m]&&local(m))claude=local(m);",
   "const agy=path.join(os.homedir(),'.gemini','config','plugins','buddy','bin','buddy.mjs'),ag=fs.existsSync(agy)?agy:'';",
   "p=process.argv[2]==='antigravity'?ag||claude:claude||ag}",
   'if(!p)process.exit(4);',

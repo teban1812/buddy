@@ -2,6 +2,12 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## Panels 0.4.3 (2026-12-30)
+
+Only the panels change; Buddy stays at 0.9.8.
+
+- Claude Code's panel shows the Buddy installed for the project that is open. Before, it took the highest version downloaded on the computer, so updating one project made the panel of the others say they had the new one too.
+
 ## 0.9.8 (2026-12-30)
 
 **Tests**

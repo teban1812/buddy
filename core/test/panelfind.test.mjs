@@ -114,3 +114,15 @@ test('from a catalogue that is a folder of this machine it takes the plugin of t
   assert.equal(from(d, 'json'), 'folder');
   assert.deepEqual(JSON.parse(run(d, 'check', { CLAUDE_CONFIG_DIR: '' }).stdout), { from: 'folder', args: ['board', '--json', '--check'] });
 });
+
+// The cache keeps what every project downloaded: with 0.9.8 downloaded by another project, a project still on 0.9.7 was shown as 0.9.8.
+test('it takes the version installed for this project, not a higher one another project downloaded; then the machine\'s, and the highest when nothing says', () => {
+  const d = project(), plugins = path.join(d, '.claude', 'plugins'), record = l => fs.writeFileSync(path.join(plugins, 'installed_plugins.json'), JSON.stringify({ plugins: { 'buddy@cat': l } }));
+  for (const v of ['0.9.6', '0.9.7', '0.9.8']) fake(path.join(plugins, 'cache', 'cat', 'buddy', v, 'bin', 'buddy.mjs'), v);
+  const other = { scope: 'local', projectPath: `${d}-other`, version: '0.9.8' }, user = { scope: 'user', version: '0.9.6' };
+  const here = process.platform === 'win32' ? d.toUpperCase() : d;
+  record([other, { scope: 'local', projectPath: here, version: '0.9.7' }, user]); assert.equal(from(d, 'json'), '0.9.7');
+  record([{ scope: 'local', projectPath: path.dirname(d), version: '0.9.7' }, other, user]); assert.equal(from(d, 'json'), '0.9.7', 'installed for a folder above');
+  record([other, user]); assert.equal(from(d, 'json'), '0.9.6');
+  record([other]); assert.equal(from(d, 'json'), '0.9.8');
+});

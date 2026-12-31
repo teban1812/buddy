@@ -36,7 +36,7 @@ test('AC1: a delivered change gets a separate copy of the project beside it, at 
   assert.equal(G(t.dir, 'rev-parse', 'HEAD').trim(), G(d, 'rev-parse', 'HEAD').trim());
   assert.deepEqual(launched[0], { cmd: 'npm install --no-audit --no-fund && npm start', cwd: t.dir, log: path.join(t.dir, '.buddy', 'try.log') });
   assert.equal(fs.readFileSync(path.join(t.dir, '.buddy', 'try.pid'), 'utf8'), '4242');
-  assert.match(tryCopyText(t), /^TRY COPY: .*shop-try at [0-9a-f]{7}, started with npm start, with no sample data \(no seed script\): tell the owner what to enter for each criterion that needs data; where to open it is in .*try\.log$/);
+  assert.match(tryCopyText(t), /^TRY COPY: .*shop-try at [0-9a-f]{7}, starting with npm start, with no sample data \(no seed script\): tell the owner what to enter for each criterion that needs data; where to open it, once it answers, or why it did not start, is in .*try\.log$/);
   // the next delivered change moves the same copy to its commit; the owner's copy and Buddy's stay apart
   fs.writeFileSync(path.join(d, 'README.md'), 'two\n'); G(d, 'commit', '-qam', 'second'); const t2 = tryCopy(d, { launch: () => 4243 });
   assert.equal(t2.dir, t.dir); assert.equal(G(t.dir, 'rev-parse', 'HEAD').trim(), G(d, 'rev-parse', 'HEAD').trim()); assert.equal(fs.readFileSync(path.join(t.dir, 'README.md'), 'utf8').replace(/\r\n/g, '\n'), 'two\n');
@@ -49,7 +49,7 @@ test('AC1, sample data: the project\'s own seed runs before the start, in the sa
     [{ start: 'vite', 'db:migrate:local': 'm', 'db:seed:local': 's' }, 'npm run db:migrate:local && npm run db:seed:local && npm start', 'db:seed:local']]) {
     const { d } = app({ name: 'shop', scripts }); const seen = []; const t = tryCopy(d, { launch: (c, cwd, log) => { seen.push([c, log]); return 1; } });
     assert.deepEqual(seen, [[cmd, path.join(t.dir, '.buddy', 'try.log')]]); assert.equal(t.seed, seed);
-    assert.match(tryCopyText(t), new RegExp(`started with npm start, sample data from npm run ${seed}; where to open it`)); G(d, 'worktree', 'remove', '--force', t.dir);
+    assert.match(tryCopyText(t), new RegExp(`starting with npm start, sample data from npm run ${seed}; where to open it`)); G(d, 'worktree', 'remove', '--force', t.dir);
   }
 });
 
@@ -133,11 +133,11 @@ test('AC1-AC3 and X1: Buddy\'s instructions load the skill that guides the owner
   for (const t of [/criterion by criterion/, /test copy/, /go on with everything/, /never what the owner asks for/, /small groups/, /accepts it or sends it back/, /no sample data/]) assert.match(s, t);
 });
 
-test('AC3: the copy asks for free ports (PORT and the start script\'s own *_PORT), its log says the address, and development\'s ports are not taken', () => {
+test('AC3: the copy asks for free ports (PORT and the start script\'s own *_PORT), its log says it is starting, and development\'s ports are not taken', () => {
   const { d } = app({ name: 'shop', scripts: { start: 'node server.js --api $API_PORT' } }); const seen = [];
-  const t = tryCopy(d, { launch: (c, cwd, log, env) => { seen.push(env); return 1; }, ports: PORTS(41001, 41002) });
-  assert.deepEqual(seen, [{ PORT: '41001', API_PORT: '41002' }]); assert.equal(t.opens, 'http://localhost:41001');
-  assert.match(fs.readFileSync(t.log, 'utf8'), /^TRY COPY: open http:\/\/localhost:41001; it asks for PORT=41001, API_PORT=41002\n/);
+  const t = tryCopy(d, { launch: (c, cwd, log, env, ports) => { seen.push(env, ports); return 1; }, ports: PORTS(41001, 41002) });
+  assert.deepEqual(seen, [{ PORT: '41001', API_PORT: '41002' }, ['41001']]);
+  assert.match(fs.readFileSync(t.log, 'utf8'), /^TRY COPY: starting; its address is written here once it answers; Buddy asks it for PORT=41001, API_PORT=41002\n/);
   G(d, 'worktree', 'remove', '--force', t.dir);
 });
 test('AC3, A2: a port the start command keeps for itself that is busy stops the copy, and the log says which', () => {
@@ -145,7 +145,7 @@ test('AC3, A2: a port the start command keeps for itself that is busy stops the 
   const t = tryCopy(d, { launch: () => assert.fail('not started while the port is busy'), ports: PORTS(41003) });
   assert.equal(t.started, false); assert.deepEqual(t.busy, ['3000']); assert.match(tryCopyText(t), /not started, port 3000 is busy/);
   assert.match(fs.readFileSync(t.log, 'utf8'), /its start command keeps port 3000[\s\S]*not started: port 3000 kept by the start command is busy/);
-  const free = tryCopy(d, { launch: () => 9, ports: { free: () => 41004, busy: () => false } }); assert.equal(free.started, true); assert.equal(free.opens, 'http://localhost:3000');
+  let asked; const free = tryCopy(d, { launch: (...a) => { asked = a[4]; return 9; }, ports: { free: () => 41004, busy: () => false } }); assert.equal(free.started, true); assert.deepEqual(asked, ['3000']);
   G(d, 'worktree', 'remove', '--force', t.dir);
 });
 test('AC3: the real probes give a port nobody uses and see a busy one, on one loopback address or on both', async () => {
@@ -154,4 +154,33 @@ test('AC3: the real probes give a port nobody uses and see a busy one, on one lo
     const srv = createServer().listen(n, host); await new Promise(r => srv.on('listening', r));
     assert.equal(portBusy(n), true, `busy with a server on ${host ?? 'both addresses'}`); await new Promise(r => srv.close(r));
   }
+});
+
+// say-where-test-copy-is: the real start, with an application that keeps its own port whatever Buddy asks.
+const until = async (log, re) => { for (let i = 0; i < 240; i++) { const s = fs.readFileSync(log, 'utf8'); if (re.test(s)) return s; await new Promise(r => setTimeout(r, 250)); } assert.fail(`${re} is not in:\n${fs.readFileSync(log, 'utf8')}`); };
+const stopCopy = t => { const pid = Number(fs.readFileSync(path.join(t.dir, '.buddy', 'try.pid'), 'utf8')); if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/T', '/F']); else try { process.kill(-pid, 'SIGKILL'); } catch { /* it ended */ } };
+test('the log gives the address that answers, not the port Buddy asked for, and shows what the setup and the start print', async () => {
+  const n = freePort(); const { d } = app({ name: 'shop', scripts: { setup: 'node setup.mjs', start: 'node server.mjs' } });
+  fs.writeFileSync(path.join(d, 'setup.mjs'), "console.log('the setup speaks');");
+  fs.writeFileSync(path.join(d, 'server.mjs'), `import http from 'node:http'; console.log('open http://localhost:\\x1b[1m${n}\\x1b[22m/'); setTimeout(() => http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<p>shop'); }).listen(${n}), 2500);`);
+  G(d, 'add', '-A'); G(d, 'commit', '-qm', 'app'); const t = tryCopy(d);
+  try {
+    assert.match(fs.readFileSync(t.log, 'utf8'), /^TRY COPY: starting; its address is written here once it answers/);
+    assert.doesNotMatch(await until(t.log, /the setup speaks/), /TRY COPY: open/, 'no address before it answers');
+    const s = await until(t.log, /TRY COPY: open/); assert.match(s, new RegExp(`TRY COPY: open http://localhost:${n}\\n`));
+  } finally { stopCopy(t); }
+});
+test('a copy that does not start says so, with why', async () => {
+  const { d } = app({ name: 'shop', scripts: { start: 'node server.mjs' } }); fs.writeFileSync(path.join(d, 'server.mjs'), "console.error('the database is not there'); process.exit(3);");
+  G(d, 'add', '-A'); G(d, 'commit', '-qm', 'app'); const t = tryCopy(d);
+  const s = await until(t.log, /it did not start[\s\S]*the database is not there/); assert.match(s, /TRY COPY: it did not start \(exit \d+\); the last it printed:/); assert.doesNotMatch(s, /TRY COPY: open/);
+});
+
+test('what already answered before the start, such as development\'s own application, is never taken for the copy', async () => {
+  const { createServer } = await import('node:http'); const page = (q, r) => { r.setHeader('content-type', 'text/html'); r.end('<p>development'); };
+  const dev = createServer(page).listen(0); await new Promise(r => dev.on('listening', r)); const busy = dev.address().port, own = freePort();
+  const { d } = app({ name: 'shop', scripts: { start: 'node server.mjs' } });
+  fs.writeFileSync(path.join(d, 'server.mjs'), `import http from 'node:http'; console.log('open http://localhost:${busy}'); setTimeout(() => http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<p>shop'); }).listen(${own}, () => console.log('http://localhost:${own}')), 4000);`);
+  G(d, 'add', '-A'); G(d, 'commit', '-qm', 'app'); const t = tryCopy(d);
+  try { const s = await until(t.log, /TRY COPY: open/); assert.match(s, new RegExp(`port ${busy} was already in use by another program`)); assert.match(s, new RegExp(`TRY COPY: open http://localhost:${own}\\n`)); } finally { stopCopy(t); dev.close(); }
 });

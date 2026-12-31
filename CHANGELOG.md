@@ -2,6 +2,15 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.9 (2026-12-30)
+
+**Trying what was built**
+- The test copy's log says where to open the application only once it answers there, also when it uses a port of its own instead of the one Buddy asked for; until then it says it is starting, and when it does not start, why. What another program already answered at before the start is never taken for the copy. Before, it gave the port asked for without looking.
+- On Windows the log shows what the setup and the start print. Before, it stayed empty.
+
+**Commits**
+- With several texts in one command (a file written first, then the commit), the commit check reads the message given to `git commit`, not the first text it finds.
+
 ## Panels 0.4.3 (2026-12-30)
 
 Only the panels change; Buddy stays at 0.9.8.

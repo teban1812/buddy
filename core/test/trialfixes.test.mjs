@@ -62,7 +62,7 @@ test('AC5: a project of the default library gets its test copy at delivery: its 
   G(d, 'add', '-A'); G(d, 'commit', '-qm', 'first'); const seen = [];
   const t = tryCopy(d, { launch: (cmd, cwd) => { seen.push(cmd); return 7; } });
   assert.deepEqual(seen, ['npm run setup && npm run db:migrate:local && npm run db:seed:local && npm run dev:pages']);
-  assert.match(tryCopyText(t), /^TRY COPY: .*bakery-try at [0-9a-f]{7}, started with npm run dev:pages, sample data from npm run db:seed:local; where to open it is in /);
+  assert.match(tryCopyText(t), /^TRY COPY: .*bakery-try at [0-9a-f]{7}, starting with npm run dev:pages, sample data from npm run db:seed:local; where to open it, once it answers, or why it did not start, is in /);
   G(d, 'worktree', 'remove', '--force', t.dir);
 });
 

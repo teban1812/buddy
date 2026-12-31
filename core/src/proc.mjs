@@ -298,20 +298,19 @@ export function tryCopy(repo, { launch = launchDetached, commandOf = commandLine
   for (const n of new Set(script.match(/\b[A-Z][A-Z0-9_]*_PORT\b/g) || [])) env[n] = String(ports.free());
   const kept = [...new Set([...script.matchAll(/(?:--port|-p|--listen|\bPORT=)[= ]*(\d{2,5})\b|localhost:(\d{2,5})\b/g)].map(m => m[1] || m[2]))].filter(n => !Object.values(env).includes(n));
   const busy = kept.filter(n => ports.busy(Number(n)));
-  const opens = `http://localhost:${kept[0] || env.PORT}`;
-  fs.appendFileSync(log, `TRY COPY: open ${opens}; it asks for ${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(', ')}${kept.length ? `; its start command keeps port ${kept.join(', ')}` : ''}\n`);
-  if (busy.length) { fs.appendFileSync(log, `not started: port ${busy.join(', ')} kept by the start command ${busy.length === 1 ? 'is' : 'are'} busy (development may be using ${busy.length === 1 ? 'it' : 'them'}); stop what uses it or read PORT in the start command\n`); return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: false, busy, opens }; }
-  const started = launch(cmd, dir, log, env); if (started) fs.writeFileSync(pid, String(started));
-  return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: !!started, opens };
+  fs.appendFileSync(log, `TRY COPY: starting; its address is written here once it answers; Buddy asks it for ${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(', ')}${kept.length ? `; its start command keeps port ${kept.join(', ')}` : ''}\n`);
+  if (busy.length) { fs.appendFileSync(log, `not started: port ${busy.join(', ')} kept by the start command ${busy.length === 1 ? 'is' : 'are'} busy (development may be using ${busy.length === 1 ? 'it' : 'them'}); stop what uses it or read PORT in the start command\n`); return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: false, busy }; }
+  const started = launch(cmd, dir, log, env, [kept[0] || env.PORT]); if (started) fs.writeFileSync(pid, String(started));
+  return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: !!started };
 }
 // A port nobody uses, asked of the system (a server that listens on port 0); a port is busy when something answers on it, on either loopback address.
 const nodeOut = code => spawnSync(process.execPath, ['-e', code], { encoding: 'utf8' }).stdout.trim();
 export const freePort = () => Number(nodeOut("const s=require('net').createServer().listen(0,()=>{console.log(s.address().port);s.close()})"));
 export const portBusy = n => nodeOut(`let o=0;for(const h of ['127.0.0.1','::1'])require('net').connect(${Number(n)},h).on('connect',function(){console.log('busy');this.destroy()}).on('error',()=>{})`).includes('busy');
-// The shell keeps the copy's folder on its command line (and, on POSIX, stays the group's leader: `; exit` keeps it from handing itself over to the last command).
-function launchDetached(cmd, cwd, log, env = {}) {
-  const fd = fs.openSync(log, 'a'); const c = spawn(process.platform === 'win32' ? `cd /d "${cwd}" && ${cmd}` : `cd "${cwd}" && ${cmd}; exit $?`, { cwd, shell: true, detached: true, windowsHide: true, env: { ...process.env, ...env }, stdio: ['ignore', fd, fd] });
-  c.on('error', () => {}); c.unref(); fs.closeSync(fd); return c.pid;
+// trywatch.mjs starts it, keeps its output in the log and says there where it answers; it leads the process group, and the copy's folder is on its command line.
+function launchDetached(cmd, cwd, log, env = {}, ports = []) {
+  const c = spawn(process.execPath, [fileURLToPath(new URL('./trywatch.mjs', import.meta.url)), cwd, log, JSON.stringify({ cmd, ports })], { cwd, detached: true, windowsHide: true, env: { ...process.env, ...env }, stdio: 'ignore' });
+  c.on('error', () => {}); c.unref(); return c.pid;
 }
 // A process's command line, '' when it is not running, null when it cannot be read (ps, or PowerShell on Windows).
 function commandLineOf(pid) {
@@ -320,7 +319,7 @@ function commandLineOf(pid) {
   return r.error || (r.status && r.stderr.trim()) ? null : r.stdout.trim();
 }
 export const tryCopyText = t => (t.why === 'no start command' ? 'TRY COPY: none: this project has no start command (npm start, or npm run dev:pages); the owner tries it as before'
-  : t.why ? `TRY COPY: not prepared: ${t.why}; the owner tries it as before` : `TRY COPY: ${t.dir} at ${t.commit.slice(0, 7)}, ${t.busy ? `not started, port ${t.busy.join(', ')} is busy` : t.started ? `started with ${t.command}` : `${t.command} did not start`}${t.seed ? `, sample data from npm run ${t.seed}` : t.setup ? ', no seed script of its own, its setup may load sample data: look at the copy before telling the owner what to enter' : ', with no sample data (no seed script): tell the owner what to enter for each criterion that needs data'}; where to open it is in ${t.log}`);
+  : t.why ? `TRY COPY: not prepared: ${t.why}; the owner tries it as before` : `TRY COPY: ${t.dir} at ${t.commit.slice(0, 7)}, ${t.busy ? `not started, port ${t.busy.join(', ')} is busy` : t.started ? `starting with ${t.command}` : `${t.command} did not start`}${t.seed ? `, sample data from npm run ${t.seed}` : t.setup ? ', no seed script of its own, its setup may load sample data: look at the copy before telling the owner what to enter' : ', with no sample data (no seed script): tell the owner what to enter for each criterion that needs data'}; ${t.started ? 'where to open it, once it answers, or why it did not start,' : 'why'} is in ${t.log}`);
 // A command's usage is the comment at the head of its script, its one source: `buddy help <command>` prints it whole, written as `buddy <command>`
 // (the identifiers of Buddy's own construction left out); a refusal prints its first part, the lines before the first empty comment line.
 export function usageOf(file, { short = false } = {}) {

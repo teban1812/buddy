@@ -62,9 +62,10 @@ function oneCommit(args, heredocs, readFile) {
     else if (['-C', '-c', '--author', '--date', '-t', '--template', '--cleanup'].includes(a)) i++;
     else if (!a.startsWith('-')) paths.push(a);
   }
+  const own = Number(args.findLast(a => /^__HEREDOC\d+__$/.test(a))?.slice(9, -2) ?? NaN);   // the text given to this commit, not one given to another program of the command
   let message = null;
   if (parts.length) message = parts.join('\n\n');
-  else if (file === '-') message = heredocs.length ? heredocs[0] : null;
+  else if (file === '-') message = heredocs[own] ?? null;
   else if (file && readFile) { try { message = readFile(file); } catch { message = null; } }
   return { found: true, message, all: everything, noEdit, paths };
 }

@@ -42,6 +42,9 @@ test('the message is read out of the command: -m, several -m, -am, --message=, h
   assert.equal(m('git add a && git commit -am "chore: z"'), 'chore: z'); assert.equal(readCommitCommand('git commit -am "chore: z"').all, true);
   assert.equal(m("git commit --message='docs: q'"), 'docs: q');
   assert.equal(m("git commit -F - <<'EOF'\nfeat(core): x\n\nSlice: abc\nEOF"), 'feat(core): x\n\nSlice: abc');
+  const two = "cat > notes.mjs <<'E'\nconst a = 1;\nE\ngit add notes.mjs\ngit commit -q -F - <<'EOF'\nfeat(core): x\nEOF\ngit commit -F - <<'EOF'\nfix: y\nEOF";   // a text given to another program comes first
+  assert.equal(m(two), 'feat(core): x'); assert.deepEqual(readCommitCommands(two).commits.map(c => c.message), ['feat(core): x', 'fix: y']);
+  assert.equal(m("cat > notes.md <<'E'\nnot a message\nE\ngit commit -F -"), null);
   assert.equal(m('git commit -q -m "$(cat <<\'EOF\'\nfeat: q\n\nSlice: s\nEOF\n)"'), 'feat: q\n\nSlice: s');
   assert.equal(m('git -C sub commit -m "docs: ok"'), 'docs: ok');
   assert.equal(readCommitCommand('git commit -F msg.txt', { readFile: () => 'chore: from a file' }).message, 'chore: from a file');

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseDocument } from './frontmatter.mjs';
 import { ORIGIN_NOTE, GENERAL, NORMATIVE, OPEN_VALUE, fetchLibrary, latestTag, compareVersions, looksRemote, readSteps, readPrompts, readProfiles } from './init.mjs';
 import { FULL, recordFiles } from './toolfiles.mjs';
@@ -143,7 +144,26 @@ export function libraryFollowed(repo, news, checking = false) {
 // Whether the Buddy that runs is behind the latest published release (stop-delivering-a-change-whose-check-saw, AC4): { running, latest }, or null when it is
 // not behind or no answer was ever had (no internet: silent). Asked of the public repository's tags at most once a day, kept in .buddy/buddy-check.json.
 export const BUDDY_REPO = 'https://github.com/teban1812/buddy';
-export function buddyNews(...a) { const v = buddyVersions(...a); return v.newer ? { running: v.running, latest: v.latest } : null; }
+export const buddyNews = (repo, ...a) => buddyBehind(buddyVersions(repo, ...a), installedBuddy(repo));
+// What the board and the digest say of it: { running, latest } when there is a newer one to install, { running, installed } when the newest known is already installed
+// for the project and only this session, open since before the update, still runs the old one; null when there is nothing to do.
+export function buddyBehind(v, installed) {
+  if (installed && isNewer(installed, v.running) && !(v.latest && isNewer(v.latest, installed))) return { running: v.running, installed };
+  return v.newer ? { running: v.running, latest: v.latest } : null;
+}
+// The Buddy Claude Code has installed for a project, from its record (plugins/installed_plugins.json): of the project's folder or the nearest one above, else of the
+// whole machine. null when this program does not run from Claude Code's plugin cache (this repository, Antigravity) or the record does not say.
+export function installedBuddy(repo, root = fileURLToPath(new URL('..', import.meta.url))) {
+  const market = path.dirname(path.dirname(path.resolve(root))), plugins = path.dirname(path.dirname(market));
+  if (path.basename(path.dirname(market)) !== 'cache') return null;
+  const real = d => { try { d = fs.realpathSync.native(d); } catch { /* as it is written */ } return process.platform === 'win32' ? d.toLowerCase() : d; };
+  try {
+    const here = real(path.resolve(repo));
+    const near = r => { if (!r.projectPath) return 0; const d = real(r.projectPath); return here === d || here.startsWith(d.endsWith(path.sep) ? d : d + path.sep) ? d.length : -1; };
+    const mine = JSON.parse(fs.readFileSync(path.join(plugins, 'installed_plugins.json'), 'utf8')).plugins[`buddy@${path.basename(market)}`].map(r => ({ near: near(r), version: String(r.version) })).filter(r => r.near >= 0);
+    return mine.sort((a, b) => b.near - a.near || (isNewer(a.version, b.version) ? -1 : 1))[0]?.version ?? null;
+  } catch { return null; }
+}
 // The same, whole, for the panels: { running, latest, newer, checked, failed }. `ask` (their button) asks now whatever the day's answer. A failed try keeps what
 // was known and is made again within an hour. With `later`, as in libraryNews, nothing is asked here; `checked` is null when it was never asked.
 export function buddyVersions(repo, running, now = new Date().toISOString(), newest = () => newestTag({ library: BUDDY_REPO, local: false }), ask = false, later = null) {

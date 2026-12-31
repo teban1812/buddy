@@ -133,7 +133,8 @@ export function libraryNewsText(n) {
 }
 
 // One line when the Buddy that runs is behind the latest published release (it only warns; the owner updates)
-export const buddyNewsText = n => (n ? `\nYou run Buddy ${n.running}; the latest is ${n.latest}: you are behind (update the Buddy plugin)` : '');
+export const buddyNewsText = n => (!n ? '' : n.installed ? `\nBuddy ${n.installed} is already installed, but this conversation still runs ${n.running}: start a new session to use it`
+  : `\nYou run Buddy ${n.running}; the latest is ${n.latest}: you are behind (update the Buddy plugin, then start a new session: an open one keeps ${n.running})`);
 const t16 = t => t.slice(0, 16).replace('T', ' ');
 const ROUTE_ORDER = ['feat', 'fix', 'chore', 'refactor', 'docs'];
 const routeRank = k => k === 'quick_fix' ? 999 : (ROUTE_ORDER.indexOf(k) + 1 || 100);

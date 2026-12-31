@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { checkCommitMessage, parseTrailers } from '../src/commitcheck.mjs';
-import { readCommitCommand, readCommitCommands, scanStaged, scanFiles, filesToCommit, changedFiles, words } from '../src/commithook.mjs';
+import { readCommitCommand, readCommitCommands, scanStaged, scanFiles, filesToCommit, changedFiles, leakPlaces, words } from '../src/commithook.mjs';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'commithook.mjs');
 const ok = (m, o) => checkCommitMessage(m, { requireExisting: false, ...o });
@@ -76,6 +76,10 @@ test('the hook refuses a bad commit in a Buddy project, with what to fix, and is
   const leak = hook('git commit -m "chore: ok"', { gitleaks: fakeGitleaks(1, 'leaks found: 1') }); assert.equal(leak.status, 2); assert.match(leak.stderr, /secret/);
   assert.equal(hook('git commit -m "chore: ok"', { gitleaks: fakeGitleaks(0) }).status, 0);
   const t0 = Date.now(); hook('git commit -m "chore: ok"'); assert.ok(Date.now() - t0 < 3000, 'checking a commit is fast');
+});
+test('a commit stopped for a secret says the file, the line and the rule, never the secret', () => {
+  const seen = 'Finding:     key = "\x1b[1;3;mREDACTED\x1b[0m"\nSecret:      \x1b[1;3;mREDACTED\x1b[0m\nRuleID:      generic-api-key\nEntropy:     4.7\nFile:        scripts/a b.mjs\nLine:        12\nFingerprint: x\n';
+  assert.deepEqual(leakPlaces(`${seen}\n${seen}\nleaks found: 2`), ['scripts/a b.mjs, line 12 (generic-api-key)']); assert.deepEqual(leakPlaces('leaks found: 1'), []);
 });
 test('the plugin declares the hook and writes nothing into the project', () => {
   const j = JSON.parse(fs.readFileSync(path.join(path.dirname(HOOK), '..', 'hooks', 'hooks.json'), 'utf8'));

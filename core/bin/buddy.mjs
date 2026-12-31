@@ -11,7 +11,7 @@ const COMMANDS = {
   library: 'the library new projects use, set once for you: --set <git url or folder> [--version <tag>], --show (which one wins and why), --unset; in a project, update: what a newer version changes in what it follows, then --apply --by owner or --stay --by owner; --local <folder>: its companion library\'s clone, whose work the reviewer sees',
   context: 'the business context and its risk-appetite gate (add, check, card, confirm, approve, accept-assumed, intake)',
   plain: 'mark the words in a text meant for the owner that they may not know (paths, commands, code names, technical terms, HTML tags); it warns, never blocks ("<text>", or - to read it from the standard input)',
-  feedback: 'note what got in the way, one line to the field log of Buddy\'s factory ("<text>"; --factory <path> to set where it is)',
+  feedback: 'report what got in the way: a form about Buddy or the library, filled in for the person to send ("<text>" --about buddy or library), or a line in the field log of Buddy\'s factory (--factory <path>)',
   queue: 'question batches: new, show, answer, assume, confirm, status, analyse, defaults',
   scan: 'anti-gaming signals on a git range (deleted tests, skip markers, protected files)',
   decide: 'write an architecture decision record (MADR 4) to docs/decisions/, marking the one it supersedes',

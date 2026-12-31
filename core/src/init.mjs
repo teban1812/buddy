@@ -334,9 +334,14 @@ export function readProfiles(dir, shown = null) {
     if (j.renamed_profiles !== undefined && (typeof j.renamed_profiles !== 'object' || Array.isArray(j.renamed_profiles) || !j.renamed_profiles
       || Object.entries(j.renamed_profiles).some(([k, v]) => !k.trim() || typeof v !== 'string' || !v.trim())))
       throw new Error(`the library's ${LIBRARY_JSON} names renamed profiles in "renamed_profiles", and it must be an object mapping each old profile name to its new name ({ "<old>": "<new>" })`);
+    // "reports" (report-from-any-computer): where buddy feedback takes a report about the library, an https link or a contact (an email, a name).
+    // A wrong one never keeps a project from being born: buddy feedback says so when it needs it.
+    const reports = typeof j.reports === 'string' ? j.reports.trim() : j.reports;
+    const reportsWrong = reports !== undefined && (typeof reports !== 'string' || !reports || (/^[a-z][a-z0-9+.-]*:(?=\S)/i.test(reports) && !/^(mailto:|https:\/\/[^\s/]+)/i.test(reports)) || (/^https:/i.test(reports) && !URL.canParse(reports)))
+      ? `the library's ${LIBRARY_JSON} says where its reports go in "reports", and it must be an https link or a contact (an email, a name), not ${JSON.stringify(j.reports)}` : null;
     const renamedProfiles = j.renamed_profiles ? Object.fromEntries(Object.entries(j.renamed_profiles).map(([k, v]) => [k.trim(), v.trim()])) : {};
     const profiles = Object.entries(j.profiles).filter(([n]) => n !== GENERAL).map(([name, line]) => ({ name, line: typeof line === 'string' ? line.replace(/\s+/g, ' ').trim() : '' }));
-    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, described: true, contract, contractDeclared: declared, defaultProfile: j.default_profile ? j.default_profile.trim() : null, profiles, renamedProfiles };
+    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, described: true, contract, contractDeclared: declared, defaultProfile: j.default_profile ? j.default_profile.trim() : null, profiles, renamedProfiles, ...(reportsWrong ? { reportsWrong } : reports ? { reports } : {}) };
   }
   const names = [...new Set([...subdirs('standards'), ...subdirs('templates')])].filter(n => n !== GENERAL).sort();
   return { name: null, described: false, contract: 1, contractDeclared: false, defaultProfile: null, profiles: names.map(name => ({ name, line: '' })), renamedProfiles: {} };

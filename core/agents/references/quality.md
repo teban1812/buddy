@@ -7,6 +7,8 @@ Read a PRD, a brief or flows with the quality list, and bring each finding as a 
 - **Each formula left implicit** (a "volume discount" with no calculation: from how many units, how much, on what).
 - **Each value that changes over time and is not frozen** (a product's price, a rate, a tax: which one a sale keeps, the price in force on the day of the sale or today's).
 - **Each mark left to be confirmed** (TBD, "to be confirmed", a question left in the text).
+- **For each thing the product keeps** (each kind of record), three questions, asking only what nothing already answers and never as a round of their own: how a mistake is corrected or deleted; how many there are and what is done to many at once; when a value does not apply or depends on somebody else.
+- **Each business rule that does not name every place that uses it** (screens, notices, figures).
 
 What is costly to get wrong is a question; the rest is an assumption with your proposal, which the owner confirms or corrects.
 

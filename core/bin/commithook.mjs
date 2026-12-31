@@ -4,7 +4,7 @@
 // writes nothing into it, and is quiet (exit 0) for everything else. A refusal is exit 2 with the reasons on stderr, which Claude reads and fixes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCommitCommands, scanStaged, scanFiles, changedFiles, filesToCommit } from '../src/commithook.mjs';
+import { readCommitCommands, scanStaged, scanFiles, changedFiles, filesToCommit, leakPlaces } from '../src/commithook.mjs';
 import { checkCommitMessage } from '../src/commitcheck.mjs';
 
 let input = '';
@@ -23,12 +23,13 @@ for (const cmd of commits) {                                  // every git commi
   const r = checkCommitMessage(cmd.message, { cwd });
   if (!r.ok) problems.push(`The commit message breaks the rules:\n${r.errors.map(e => `  - ${e}`).join('\n')}`);
 }
-const leak = text => `gitleaks found something that looks like a secret in ${text} (not shown here):\n  Take it out of the commit (and rotate it if it is real) before committing again.`;
+const leak = (text, output) => { const at = leakPlaces(output); return `gitleaks found something that looks like a secret in ${text} (not shown here)${at.length ? `:\n${at.slice(0, 10).map(x => `  - ${x}`).join('\n')}${at.length > 10 ? `\n  - and ${at.length - 10} more` : ''}` : '.'}\n  Take it out of the commit (and rotate it if it is real) before committing again.`; };
 // What the commit will contain: what is staged now, and what this same command adds before committing it (git add paths, -A, a pathspec, -a);
 // of the paths it names, only the files that change (a file committed earlier and left as it is is not scanned again)
 const extra = filesToCommit(cwd, [...plan.adds, ...commits.flatMap(c => c.paths)].filter(f => fs.existsSync(path.resolve(cwd, f))));
 const everything = plan.addsAll ? changedFiles(cwd, { untracked: true }) : commits.some(c => c.all) ? changedFiles(cwd) : [];
-if (scanStaged(cwd).status === 'failed') problems.push(leak('what is staged'));
-else if ([...extra, ...everything].length && scanFiles(cwd, [...new Set([...extra, ...everything])]).status === 'failed') problems.push(leak('the files this command adds to the commit'));
+const staged = scanStaged(cwd); const added = staged.status !== 'failed' && [...extra, ...everything].length ? scanFiles(cwd, [...new Set([...extra, ...everything])]) : null;
+if (staged.status === 'failed') problems.push(leak('what is staged', staged.output));
+else if (added?.status === 'failed') problems.push(leak('the files this command adds to the commit', added.output));
 if (problems.length) { process.stderr.write(`Buddy stopped this commit before it happened.\n${problems.join('\n')}\n`); process.exit(2); }
 process.exit(0);

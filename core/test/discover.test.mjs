@@ -243,3 +243,13 @@ test('offer-themes-on-every-path AC1-AC3: the theme is asked before the first sc
   const dev = read('agents', 'dev.md');
   for (const s of ['docs/context.md', 'docs/design/themes/<name>.css', 'theme file', 'whole']) assert.ok(dev.includes(s), s);
 });
+
+// ask-what-discovery-left-out: what a later build would otherwise find out.
+test('ask-what-discovery-left-out AC1-AC3: the quality list asks three questions of each thing kept, the prototype shows the real volume, and each rule names the places that use it', () => {
+  const q = read('agents', 'references', 'quality.md'); const list = q.slice(q.indexOf('## The quality list'), q.indexOf('## The quality goals'));
+  for (const s of ['each thing the product keeps', 'only what nothing already answers', 'never as a round of their own', 'corrected or deleted', 'how many there are', 'many at once', 'does not apply', 'depends on somebody else', 'in the same first batch', 'every place that uses it']) assert.ok(list.includes(s), s);
+  const p = inRef('building-the-prototype.md', '### The prototype');
+  for (const s of ['When the real volume is known', 'drawn with 1,919', "one page's worth of rows"]) assert.ok(p.includes(s), s);
+  assert.match(stage1, /names every place that uses it \(screens, notices, figures\)/);
+  assert.match(read('agents', 'buddy.md'), /Before it is ready, each business rule it builds names every place that uses it \(screens, notices, figures\)/);
+});

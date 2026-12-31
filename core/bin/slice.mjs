@@ -29,6 +29,7 @@
 //   slice.mjs divergence remove <id> <V id>                             Dev withdraws one it has undone
 //   slice.mjs try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<proof>"]   how to try one acceptance criterion in the owner's terms (a screen, a click, what he sees; it warns of a test, table, command or path; --evidence is Dev's own proof, never shown to him)
 //   slice.mjs try remove <id> <criterion>                               withdraws it
+//   slice.mjs try open                                                  says whether the owner's test copy answers and where; when it is off, opens it again as it was, with its data
 //   slice.mjs unverified accept <id> <screen> --by owner [--channel chat|cli|view] [--note "<why>"]   the owner decides nobody tries again to verify a screen the reviewer could not (it never becomes a pass)
 //   slice.mjs unverified undo <id> <screen>                              it is a screen to verify again
 //   slice.mjs criteria add <id> <text> | criteria edit <id> <AC id> <text> | criteria remove <id> <AC id>   [--repo <dir>] [--json]
@@ -54,7 +55,7 @@ import { milestoneCard } from '../src/startcard.mjs';
 import { milestoneReview } from '../src/review.mjs';
 import { howtoSet, howtoRemove } from '../src/slicestore.mjs';
 import { TRY_ADVICE } from '../src/plainwords.mjs';
-import { recordApproval } from '../src/proc.mjs';
+import { recordApproval, openCopy, openCopyText } from '../src/proc.mjs';
 import { planFiles, unverifiedAccept, unverifiedUndo, assumeAdd, assumeNone, assumeSet, reclassifyDecision, divergenceDecide, divergenceAdd, divergenceRemove, screensAdd, screensRemove, startSlice, startMilestone, moveChangeTo, rankChange, renameSlice, listSlices, listMilestones, readSlice, moveSlice, stepAddTo, stepSetIn, stepDropIn, stepsOf, acceptCard, goalAdd, goalSet, goalRemove, GOAL_FIELDS, rewordMilestoneGoal, archiveMilestones, recordVerification } from '../src/slicestore.mjs';
 
 const argv = process.argv.slice(2); const pos = []; const o = { ac: [], exclude: [], dep: [] }; const bool = new Set(['json', 'failed']);
@@ -127,10 +128,11 @@ try {
     else if (sub === 'remove') { const r = divergenceRemove(repo, id, need(pos[1], '<V id>')); out({ id, removed: r.ref }, `withdrew ${r.ref} from ${id}`); }
     else { console.error('usage: divergence add <id> --screen <s> --prototype "<what it does>" --built "<what was built>" --why "<reason>" [--kind improvement|divergence] [--if-otherwise "<what changes for the owner if he prefers the way of the prototype; required for an improvement>"] | divergence remove <id> <V id> | divergence decide <id> <V id | all> accept|reject --by owner'); process.exit(2); }
   } else if (cmd === 'try') {
-    const sub = pos.shift(); const id = need(pos[0], '<id>');
+    const sub = pos.shift(); if (sub === 'open') { const t = openCopy(repo); out(t, openCopyText(t)); process.exit(0); }
+    const id = need(pos[0], '<id>');
     if (sub === 'set') { const r = howtoSet(repo, id, need(pos[1], '<criterion>'), { steps: need(o.steps, '--steps "<what to do>"'), expect: need(o.expect, '--expect "<what to see>"'), evidence: o.evidence }); out({ id, criterion: r.criterion, warnings: r.warnings }, `how to try ${r.criterion} of ${id} is written${r.warnings.length ? `\nBut it names what the owner does not use (${r.warnings.map(w => w.message).join('; ')}). ${TRY_ADVICE}.` : ''}`); }
     else if (sub === 'remove') { const r = howtoRemove(repo, id, need(pos[1], '<criterion>')); out({ id, criterion: r.criterion }, `the way to try ${r.criterion} of ${id} is withdrawn`); }
-    else { console.error('usage: try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<the developer\'s proof>"] | try remove <id> <criterion>'); process.exit(2); }
+    else { console.error('usage: try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<the developer\'s proof>"] | try remove <id> <criterion> | try open'); process.exit(2); }
   } else if (cmd === 'unverified') {
     const sub = pos.shift(); const id = need(pos[0], '<id>');
     if (sub === 'accept') { const r = unverifiedAccept(repo, id, need(pos[1], '<screen>'), { by: o.by, channel: o.channel, note: o.note }); out({ id, screen: r.screen }, `${r.screen} of ${id} stays unverified by your decision; the check still reads "not run", never a pass`); recordApproval(repo, [r.file], `decision to leave ${r.screen} of ${id} unverified`); }

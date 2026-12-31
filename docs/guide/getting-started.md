@@ -37,7 +37,7 @@ Buddy tells you when there is a newer version (he looks once a day, without maki
 
 1. `claude plugin marketplace update buddy`
 2. `claude plugin update buddy@buddy` (with the panel installed, also `claude plugin update buddy-panel@buddy`)
-3. Start a new session, or type `/reload-plugins` in the open one.
+3. Start a new session: an open one keeps the version it started with, and Buddy says so in the board and the digest until you do. (`/reload-plugins` also loads the new version in an open session, but Claude Code does not say whether that renews Buddy's main instructions, so a new session is the sure way.)
 
 **Or let Claude Code do it.** It updates plugins by itself after a session starts, with no fixed interval, but only from the catalogues that have automatic updates on, and for those that are not Anthropic's, Buddy's included, they are off. To turn them on: type `/plugin` in Claude Code in a terminal, open the *Marketplaces* tab, choose `buddy` and turn automatic updates on. Corrections then arrive on their own; in exchange, Buddy's version can change between one session and the next without anyone deciding it.
 

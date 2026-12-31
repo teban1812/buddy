@@ -2,6 +2,28 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.10 (2026-12-31)
+
+**Reporting a problem**
+- From any computer, tell Buddy what got in the way: he proposes whether it is about him or about your library, writes the report and opens the form filled in, for you to review and send. He sends nothing himself.
+- A library can say where its reports go (`reports` in its `library.json`): a GitHub repository, an Azure DevOps project, another page or a contact.
+- With nowhere to send it, the report stays in a file and Buddy says whom to send it to.
+
+**Asking before building**
+- For each thing the product keeps, Buddy finds out how a mistake is corrected or deleted, how many there are and what is done to many at once, and when a value does not apply or depends on somebody else. He asks only what nothing already answers, among his other questions.
+- The prototype shows as much invented data as there really is, when that is known. A list too long to stay fluid shows the real total and one page of rows.
+- Before a change is built, each business rule in it names every screen, notice and figure that uses it.
+
+**Keeping Buddy up to date**
+- When a new version is already installed but the open conversation still runs the old one, the board and the digest say so and ask for a new session. Before, they asked to update again. When it is not installed yet, they say that a new session is needed after updating.
+
+**Trying what was built**
+- `buddy try open` says whether the test copy answers and where, and opens it again when it is off (the computer or the tool restarted), at the same version and with what the owner had entered. Buddy runs it before he invites the owner to try. Before, the copy opened only when a change was delivered, and its log kept naming an address nobody answered at.
+- The guide for libraries says what Buddy expects of a template's `setup`, `seed` and `start` scripts.
+
+**Commits**
+- When a commit is stopped for something that looks like a secret, the message says the file, the line and the rule, never the secret.
+
 ## 0.9.9 (2026-12-30)
 
 **Trying what was built**

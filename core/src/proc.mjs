@@ -287,22 +287,45 @@ export function tryCopy(repo, { launch = launchDetached, commandOf = commandLine
   else if (line && !line.includes(dir)) note = `the process ${old} saved last time is no longer the test copy, so it was not stopped\n`;
   else if (line) try { if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(old), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-old, 'SIGTERM'); } catch { /* already gone */ }
   fs.writeFileSync(log, note);
-  let p = {}; try { p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { /* read as none */ }
+  return { commit, ...startCopy(dir, run, log, { launch, ports }) };
+}
+// Starts the copy where it is, with its own start command; `data` first installs what it needs and loads its sample data, as for a newly delivered commit.
+function startCopy(dir, run, log, { launch, ports, data = true }) {
+  const pid = path.join(dir, '.buddy', 'try.pid'); let p = {}; try { p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { /* read as none */ }
   // the sample data: the project's own seed (`seed`, or the default library's `db:seed:local` after its `db:migrate:local`), before the start
   const seed = ['seed', 'db:seed:local'].find(n => p.scripts?.[n]) ?? null; const pre = seed === 'db:seed:local' && p.scripts['db:migrate:local'] ? ['db:migrate:local', seed] : seed ? [seed] : [];
   // its dependencies: the project's own setup when it has one (the default library's also writes the local settings the app needs, such as its sign-in secret), else npm install
   const command = run === 'start' ? 'npm start' : `npm run ${run}`; const deps = p.scripts?.setup ? ['npm run setup'] : p.dependencies || p.devDependencies ? ['npm install --no-audit --no-fund'] : [];
-  const cmd = [...deps, ...pre.map(n => `npm run ${n}`), command].join(' && ');
+  const cmd = [...(data ? [...deps, ...pre.map(n => `npm run ${n}`)] : []), command].join(' && ');
   // free ports for the copy, never the ones development uses (A2): PORT, and each `<NAME>_PORT` the start script reads; a port the script keeps (written in it) that is busy stops the copy
   const script = String(p.scripts?.[run] || ''); const env = { PORT: String(ports.free()) };
   for (const n of new Set(script.match(/\b[A-Z][A-Z0-9_]*_PORT\b/g) || [])) env[n] = String(ports.free());
   const kept = [...new Set([...script.matchAll(/(?:--port|-p|--listen|\bPORT=)[= ]*(\d{2,5})\b|localhost:(\d{2,5})\b/g)].map(m => m[1] || m[2]))].filter(n => !Object.values(env).includes(n));
   const busy = kept.filter(n => ports.busy(Number(n)));
   fs.appendFileSync(log, `TRY COPY: starting; its address is written here once it answers; Buddy asks it for ${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(', ')}${kept.length ? `; its start command keeps port ${kept.join(', ')}` : ''}\n`);
-  if (busy.length) { fs.appendFileSync(log, `not started: port ${busy.join(', ')} kept by the start command ${busy.length === 1 ? 'is' : 'are'} busy (development may be using ${busy.length === 1 ? 'it' : 'them'}); stop what uses it or read PORT in the start command\n`); return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: false, busy }; }
+  if (busy.length) { fs.appendFileSync(log, `not started: port ${busy.join(', ')} kept by the start command ${busy.length === 1 ? 'is' : 'are'} busy (development may be using ${busy.length === 1 ? 'it' : 'them'}); stop what uses it or read PORT in the start command\n`); return { dir, command, seed, setup: !!p.scripts?.setup, log, started: false, busy }; }
   const started = launch(cmd, dir, log, env, [kept[0] || env.PORT]); if (started) fs.writeFileSync(pid, String(started));
-  return { dir, commit, command, seed, setup: !!p.scripts?.setup, log, started: !!started };
+  return { dir, command, seed, setup: !!p.scripts?.setup, log, started: !!started };
 }
+// The test copy as it is now, opened again when it is off (`buddy try open`): it stops with the computer or with the tool that started it, and its log then still names
+// an address nobody answers at. It stays at its commit and only its start command runs, never its setup nor its sample data, so what the owner made in it stays.
+export function openCopy(repo, { launch = launchDetached, commandOf = commandLineOf, ports = { free: freePort, busy: portBusy } } = {}) {
+  const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], repo).trim(); const dir = `${path.dirname(common)}-try`; const log = path.join(dir, '.buddy', 'try.log');
+  if (!common || !fs.existsSync(log) || git(['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], repo).trim() !== common) return { state: 'none' };
+  const run = ['start', 'dev:pages'].find(n => hasNpmScript(dir, n)); if (!run) return { state: 'none' };
+  const url = [...fs.readFileSync(log, 'utf8').matchAll(/^TRY COPY: open (https?:\/\/[^\s;]+)/gm)].pop()?.[1] ?? null; const answers = !!url && ports.busy(Number(new URL(url).port || (url.startsWith('https') ? 443 : 80)));
+  let old = 0; try { old = Number(fs.readFileSync(path.join(dir, '.buddy', 'try.pid'), 'utf8')); } catch { /* nothing started */ }
+  const line = old ? commandOf(old) : ''; const alive = !!line && line.includes(dir);
+  if (alive && (answers || !url)) return { state: answers ? 'open' : 'starting', dir, url, log };
+  if (answers) return { state: 'unsure', dir, url, log };   // the owner may have started it himself; or another program took its port
+  if (alive) return { state: 'silent', dir, url, log };
+  fs.writeFileSync(log, ''); return { state: 'started', ...startCopy(dir, run, log, { launch, ports, data: false }) };
+}
+export const openCopyText = t => ({ none: () => 'TRY COPY: none to open: it is prepared when a change is delivered, in a project with a start command',
+  open: () => `TRY COPY: open ${t.url}, it answers`, starting: () => `TRY COPY: still starting; ${t.log} says where to open it once it answers`,
+  unsure: () => `TRY COPY: ${t.url} answers, but not from what Buddy started: look whether it is the copy (${t.dir}, perhaps started by the owner) before giving the address; nothing was started`,
+  silent: () => `TRY COPY: its process still runs but ${t.url} does not answer; nothing was started: look at ${t.log}`,
+  started: () => (t.busy ? `TRY COPY: it was off and could not be opened again: port ${t.busy.join(', ')} is busy` : t.started ? `TRY COPY: it was off; opened again with ${t.command}, at the same version and with the data it had; where, once it answers, is in ${t.log}` : `TRY COPY: it was off and ${t.command} did not start`) })[t.state]();
 // A port nobody uses, asked of the system (a server that listens on port 0); a port is busy when something answers on it, on either loopback address.
 const nodeOut = code => spawnSync(process.execPath, ['-e', code], { encoding: 'utf8' }).stdout.trim();
 export const freePort = () => Number(nodeOut("const s=require('net').createServer().listen(0,()=>{console.log(s.address().port);s.close()})"));

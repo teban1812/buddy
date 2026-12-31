@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tryCopy, tryCopyText, freePort, portBusy } from '../src/proc.mjs';
+import { tryCopy, tryCopyText, openCopy, openCopyText, freePort, portBusy } from '../src/proc.mjs';
 import { startSlice, startMilestone } from '../src/slicestore.mjs';
 import { loadBoard, boardText, boardHtml, untriedText, UNTRIED_WORDS } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
@@ -183,4 +183,19 @@ test('what already answered before the start, such as development\'s own applica
   fs.writeFileSync(path.join(d, 'server.mjs'), `import http from 'node:http'; console.log('open http://localhost:${busy}'); setTimeout(() => http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<p>shop'); }).listen(${own}, () => console.log('http://localhost:${own}')), 4000);`);
   G(d, 'add', '-A'); G(d, 'commit', '-qm', 'app'); const t = tryCopy(d);
   try { const s = await until(t.log, /TRY COPY: open/); assert.match(s, new RegExp(`port ${busy} was already in use by another program`)); assert.match(s, new RegExp(`TRY COPY: open http://localhost:${own}\\n`)); } finally { stopCopy(t); dev.close(); }
+});
+
+// The copy stops with the computer or with the tool that started it (seen in a real project): its log then named an address nobody answered at.
+test('a copy that is off is opened again at its commit with only its start command, so what the owner made in it stays; one that answers, or that Buddy did not start, is left alone', () => {
+  const { d } = app({ name: 'shop', scripts: { setup: 'node s.mjs', seed: 'node seed.mjs', start: 'node server.js' } }); const none = () => assert.fail('nothing is started');
+  assert.equal(openCopy(d, { launch: none }).state, 'none', 'no change was delivered yet');
+  const t = tryCopy(d, { launch: () => 4242 }); const at = G(t.dir, 'rev-parse', 'HEAD'); fs.writeFileSync(path.join(t.dir, 'orders.db'), 'an order'); fs.writeFileSync(path.join(d, 'README.md'), 'two\n'); G(d, 'commit', '-qam', 'second');
+  const ours = () => `node trywatch.mjs ${t.dir}`; const says = (busy, commandOf, launch = none) => openCopy(d, { launch, commandOf, ports: { free: () => 41005, busy: () => busy } });
+  assert.equal(says(false, ours).state, 'starting'); fs.appendFileSync(t.log, 'TRY COPY: open http://localhost:41001; it asks for PORT=41001\n');   // as 0.9.8 wrote it
+  const open = says(true, ours); assert.equal(openCopyText(open), 'TRY COPY: open http://localhost:41001, it answers');
+  assert.equal(says(false, ours).state, 'silent'); assert.match(openCopyText(says(true, () => '')), /answers, but not from what Buddy started/);
+  const ran = []; const again = says(false, () => 'another program', (cmd, cwd) => { ran.push([cmd, cwd]); return 4343; });
+  assert.deepEqual(ran, [['npm start', t.dir]], 'neither the setup nor the sample data'); assert.match(openCopyText(again), /it was off; opened again with npm start, at the same version and with the data it had/);
+  assert.equal(G(t.dir, 'rev-parse', 'HEAD'), at); assert.ok(fs.existsSync(path.join(t.dir, 'orders.db'))); assert.equal(fs.readFileSync(path.join(t.dir, '.buddy', 'try.pid'), 'utf8'), '4343');
+  assert.doesNotMatch(fs.readFileSync(t.log, 'utf8'), /41001/, 'the old address is gone'); G(d, 'worktree', 'remove', '--force', t.dir);
 });

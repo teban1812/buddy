@@ -10,7 +10,7 @@ import { boardMeasures, libraryNewsText, buddyNewsText } from '../src/digest.mjs
 import { refreshIndex } from '../src/index.mjs';
 import { bringTools, bringReport } from '../src/toolfiles.mjs';
 import { missingPanelReport } from '../src/tools.mjs';
-import { libraryNews, libraryFollowed, buddyVersions } from '../src/libupdate.mjs';
+import { libraryNews, libraryFollowed, buddyVersions, buddyBehind, installedBuddy } from '../src/libupdate.mjs';
 import { startCheck, underWay } from '../src/versioncheck.mjs';
 import { buddyVersion } from '../src/feedback.mjs';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ const b = loadBoard(repo, now, { index, panelLang: panelLanguage() });
 if (!o.out) {   // a newer Buddy and a newer version of the project's library (update-from-library): what is known, never waited for
   const later = kind => () => startCheck(repo, kind, now);
   const v = buddyVersions(repo, buddyVersion(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url))), now, undefined, o.check, later('buddy'));
-  b.version = underWay(repo, 'buddy') ? { ...v, checking: true } : v; b.buddy = v.newer ? { running: v.running, latest: v.latest } : null;
+  b.version = underWay(repo, 'buddy') ? { ...v, checking: true } : v; b.buddy = buddyBehind(v, installedBuddy(repo));
   b.library = libraryNews(repo, now, undefined, o.check, later('library')); b.follows = libraryFollowed(repo, b.library, underWay(repo, 'library'));
 }
 if (!o.out && !o.json) sayScanOnce(repo, b);   // a project that never ran a security scan is told once

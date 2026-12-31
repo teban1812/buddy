@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import path from 'node:path';
 import { tmp, run, g, put } from './_init.helper.mjs';
-import { readPin, newestTag, unreadable, libraryNews, buddyNews, buddyVersions, libraryFollowed } from '../src/libupdate.mjs';
+import { readPin, newestTag, unreadable, libraryNews, buddyNews, buddyVersions, buddyBehind, installedBuddy, libraryFollowed } from '../src/libupdate.mjs';
 import { buddyNewsText } from '../src/digest.mjs';
 import { V2, library, publish, born, done, checked } from './_libupdate.helper.mjs';
 
@@ -11,10 +12,26 @@ import { V2, library, publish, born, done, checked } from './_libupdate.helper.m
 test('AC4 (stop-delivering-a-change-whose-check-saw): behind the latest published Buddy says so in one line; up to date or without internet it is silent; asked once a day', () => {
   const d = tmp(); g(d, 'init', '-q'); let asked = 0; const newest = v => () => { asked++; if (v instanceof Error) throw v; return v; };
   const n = buddyNews(d, '0.8.1', '2026-12-19T10:00:00Z', newest('v0.9.0')); assert.deepEqual(n, { running: '0.8.1', latest: '0.9.0' });
-  assert.equal(buddyNewsText(n), '\nYou run Buddy 0.8.1; the latest is 0.9.0: you are behind (update the Buddy plugin)');
+  assert.equal(buddyNewsText(n), '\nYou run Buddy 0.8.1; the latest is 0.9.0: you are behind (update the Buddy plugin, then start a new session: an open one keeps 0.8.1)');
   assert.deepEqual(buddyNews(d, '0.8.1', '2026-12-19T20:00:00Z', newest('v1.0.0')), n); assert.equal(asked, 1, 'not asked again the same day');
   assert.equal(buddyNews(d, '0.9.0', '2026-12-19T20:00:00Z', newest('v1.0.0')), null, 'the latest version: no line'); assert.equal(buddyNewsText(null), '');
   const e = tmp(); g(e, 'init', '-q'); assert.equal(buddyNews(e, '0.8.1', '2026-12-19T10:00:00Z', newest(new Error('offline'))), null, 'no internet: silent');
+});
+
+test('a session open since before the update is told that the new Buddy is installed and a new session is what is missing, not to update again', () => {
+  const v = (running, latest) => ({ running, latest, newer: latest === '0.9.9' || latest === '0.9.10' });
+  assert.deepEqual(buddyBehind(v('0.9.8', '0.9.9'), '0.9.9'), { running: '0.9.8', installed: '0.9.9' });
+  assert.equal(buddyNewsText(buddyBehind(v('0.9.8', '0.9.9'), '0.9.9')), '\nBuddy 0.9.9 is already installed, but this conversation still runs 0.9.8: start a new session to use it');
+  assert.deepEqual(buddyBehind(v('0.9.8', null), '0.9.9'), { running: '0.9.8', installed: '0.9.9' }, 'also when the latest was never read');
+  assert.deepEqual(buddyBehind(v('0.9.8', '0.9.10'), '0.9.9'), { running: '0.9.8', latest: '0.9.10' }, 'an even newer one: update first');
+  assert.deepEqual(buddyBehind(v('0.9.8', '0.9.9'), '0.9.8'), { running: '0.9.8', latest: '0.9.9' }, 'not installed yet');
+  assert.equal(buddyBehind({ running: '0.9.9', latest: '0.9.9', newer: false }, '0.9.9'), null);
+  const base = tmp(), mine = path.join(base, 'mine'), root = path.join(base, 'plugins', 'cache', 'cat', 'buddy', '0.9.8');
+  put(base, { 'mine/sub/x': '', 'other/x': '', 'plugins/installed_plugins.json': JSON.stringify({ plugins: { 'buddy@cat': [{ scope: 'user', version: '0.9.7' }, { scope: 'local', projectPath: mine, version: '0.9.9' }] } }) });
+  assert.equal(installedBuddy(mine, root), '0.9.9'); assert.equal(installedBuddy(path.join(mine, 'sub'), root), '0.9.9', 'a folder of the project');
+  assert.equal(installedBuddy(path.join(base, 'other'), root), '0.9.7', 'another project has its own');
+  assert.equal(installedBuddy(mine, path.join(base, 'core')), null, 'not run from the plugin cache');
+  assert.equal(installedBuddy(mine, path.join(base, 'plugins', 'cache', 'another', 'buddy', '0.9.8')), null, 'the record does not say');
 });
 test('the panels\' button asks for a newer Buddy now, whatever the day\'s answer; a failed try says so and keeps what was known', () => {
   const d = tmp(); g(d, 'init', '-q'); const at = h => `2026-12-19T${h}:00:00Z`; const off = () => { throw new Error('offline'); };

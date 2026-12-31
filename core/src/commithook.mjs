@@ -85,8 +85,11 @@ function leaks(cwd, cmd, tries) {
   return { status: 'not-run', output: String(last || 'gitleaks could not run').trim().slice(0, 300) };
 }
 
+// Where gitleaks saw them, from what it prints with -v: `file, line n (rule)` each once, never the secret nor its line; [] when it does not say.
+export const leakPlaces = output => [...new Set(String(output).replace(/\x1b\[[0-9;]*m/g, '').split(/^Finding:/m).slice(1).map(b => { const of = k => new RegExp(`^${k}:\\s*(.+?)\\s*$`, 'm').exec(b)?.[1]; return of('File') ? `${of('File')}, line ${of('Line') ?? '?'} (${of('RuleID') ?? 'unnamed rule'})` : null; }).filter(Boolean))];
+
 // What is staged.
-export const scanStaged = (cwd, { cmd = 'gitleaks' } = {}) => leaks(cwd, cmd, [['git', '--pre-commit', '--staged', '--redact', '--no-banner'], ['protect', '--staged', '--redact', '--no-banner']]);
+export const scanStaged = (cwd, { cmd = 'gitleaks' } = {}) => leaks(cwd, cmd, [['git', '--pre-commit', '--staged', '--redact', '--no-banner', '-v'], ['protect', '--staged', '--redact', '--no-banner', '-v']]);
 
 // The files that differ from HEAD: what `git commit -a` adds (tracked ones) or `git add -A` (untracked ones too). Their whole content is read, not only the change.
 // In a repository with no commit yet they are compared with git's empty tree, so every file is new.
@@ -112,7 +115,7 @@ export function scanFiles(cwd, names, { cmd = 'gitleaks' } = {}) {
   if (!names.length) return { status: 'passed', output: 'nothing to scan' };
   const config = fs.existsSync(path.join(cwd, '.gitleaks.toml')) ? ['--config', path.join(cwd, '.gitleaks.toml')] : [];
   for (const f of names) {
-    const r = leaks(cwd, cmd, [['dir', '--redact', '--no-banner', ...config, f], ['detect', '--no-git', '--redact', '--no-banner', ...config, '--source', f]]);
+    const r = leaks(cwd, cmd, [['dir', '--redact', '--no-banner', '-v', ...config, f], ['detect', '--no-git', '--redact', '--no-banner', '-v', ...config, '--source', f]]);
     if (r.status !== 'passed') return r;
   }
   return { status: 'passed', output: '' };

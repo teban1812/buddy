@@ -72,7 +72,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 
 | Command | What it is for |
 | :-- | :-- |
-| `buddy board` | Every milestone and change by state, and what waits for you; `--out .buddy/board.html` writes the page that refreshes itself. It also says in one line when your Buddy is behind the latest published one, and when the last security scan is older than its validity period (7 days unless the context says otherwise). |
+| `buddy board` | Every milestone and change by state, and what waits for you; `--out .buddy/board.html` writes the page that refreshes itself. It also says in one line when your Buddy is behind the latest published one, or when the new one is installed and only a new session is missing, and when the last security scan is older than its validity period (7 days unless the context says otherwise). |
 | `buddy digest` | What changed since you last looked (and, in one line, when your Buddy is behind the latest published one or the last security scan has run out). |
 | `buddy status` | The changes in order, with their steps done. |
 | `buddy minutes` | How often each change asked you something, and how long it waited for you (archived milestones are left out unless you name one). |
@@ -83,4 +83,4 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | Command | What it is for |
 | :-- | :-- |
 | `buddy settle` | Check the commits made without a change (small corrections and small new behaviour) and say whether you have to look. |
-| `buddy feedback` | Note what got in the way, one line to your field log. |
+| `buddy feedback` | Report what got in the way, about Buddy or about your library: a form opened filled in, which you review and send; or, where you chose a feedback folder, one line to your field log. |

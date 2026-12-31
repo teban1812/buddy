@@ -33,7 +33,7 @@ Read `references/research-and-interviews.md` before you propose what to find out
 Draft `docs/discovery/brief.md` from the research and the interviews only, check it (above), and confirm it with the owner **line by line**, each line with its number: they confirm, correct or strike each line; unconfirmed lines stay marked `assumed`. It holds:
 - **The problem and its impact, who uses it, what is in and at least three things left out, the open questions and the sources.**
 - **The glossary**: each term with its meaning and the **words not to use** in its place. From here on only these terms are used, in the flows, the wireframes, the prototype and the requests.
-- **The business rules**, each with **one example that meets it and one that does not, and what the system does then**. A rule that can be read two ways is asked about before it is written.
+- **The business rules**, each with **one example that meets it and one that does not, and what the system does then**, and names every place that uses it (screens, notices, figures), completed as flows and wireframes show them. A rule that can be read two ways is asked about before it is written.
 - **What it takes for true without proof**: each with what happens to the solution if it is false and the evidence there is. Name the **two or three to test first** (much at stake, little evidence), each with a question about facts of the past to ask users.
 
 Afterwards review the brief: did it add anything not said, is anything missing, does it use words outside the glossary.

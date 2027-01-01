@@ -4,7 +4,7 @@
 import { git, gitOk, runValidate, inTurn, copyIndex, hasNpmScript, tryCopyText, readFailures, spawnSync } from './proc.mjs';
 export { failedTestNames } from './proc.mjs';
 import { readSlice, moveSlice, deliverChangeOf, stepsOf, batchesOf, changeDirOf } from './slicestore.mjs';
-import { readContext, riskState } from './context.mjs';
+import { readContext, riskState, docLanguage } from './context.mjs';
 import { unconfirmedDefaults } from './queue.mjs';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -72,8 +72,12 @@ function librarySection(lib, agent) {
   return `\n\n## Work of this change in the companion library\nThis change also committed in the project's companion library, ${lib.folder}: ${lib.commits.length} commit(s) whose Slice trailer names this piece (${lib.commits.map(h => h.slice(0, 7)).join(', ')}). It is part of the work: judge it as you judge the diff above, against the same criteria and standards.${lib.cut ? ` The library's diff is cut: ${lib.text.length} of ${lib.total} characters are shown${agent ? `; read the rest of the files it changed under ${lib.folder}` : ''}.` : ''}${agent ? ` You may Read, Grep and Glob the files under ${lib.folder}, read-only as this repository; git commands run in this repository only, so the library's diff is given here.` : ''}\n\n${lib.text}`;
 }
 
-export function reviewerPrompt(request, diff, { screens, divergences, agent, notShown, given, editedTests, scanFlags, library } = {}) {
-  const extra = voiceSection() + givenSection(given, agent) + librarySection(library, agent) + editedTestsSection(editedTests) + scanFlagsSection(scanFlags) + (agent ? agentSection(notShown) : '');
+// What the reviewer writes is read by the Product Owner: in the language of the project's documentation (show-what-waits-once). English, the default,
+// adds nothing to the prompt.
+const languageSection = lang => (lang === 'es' ? `\n\n## The language you write in\nThis project's documentation is in Spanish, and the Product Owner reads what you write: write in Spanish "details", the text of each unspecified decision and every explanation or "why" of your JSON. Keep as they are the JSON keys, the fixed values ("met", "not met", "does not apply", true, false), every id, file path, screen name and scan "item", and the "<id>:" or "<file>: <rule>:" that opens a finding.` : '');
+
+export function reviewerPrompt(request, diff, { screens, divergences, agent, notShown, given, editedTests, scanFlags, library, language } = {}) {
+  const extra = languageSection(language) + voiceSection() + givenSection(given, agent) + librarySection(library, agent) + editedTestsSection(editedTests) + scanFlagsSection(scanFlags) + (agent ? agentSection(notShown) : '');
   if (screens) return reviewerPromptWithPrototype(request, diff, { screens, divergences }) + extra;
   return reviewerPlain(request, diff) + extra;
 }
@@ -456,7 +460,7 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   const flaggedTests = new Set([...(sc.deleted_tests || []), ...(sc.modified_existing_tests || []).map(x => x.replace(/ \(-\d+ lines\)$/, ''))]);
   const mustOpen = f => !isDoc(f) && (!isTestFile(f) || flaggedTests.has(f));
   view.notShown = view.notShown.map(n => ({ ...n, required: mustOpen(n.file) }));
-  const prompt = reviewerPrompt(request, diff, { ...(proto ? { screens: proto.text, divergences: sl.data.divergences || [] } : {}), agent: reviewer.agent === true, notShown: view.notShown, given, editedTests: (sc.modified_existing_tests || []).map(x => x.replace(/ \(.*$/, '')), scanFlags: flagItems(sc), library: lib });
+  const prompt = reviewerPrompt(request, diff, { ...(proto ? { screens: proto.text, divergences: sl.data.divergences || [] } : {}), agent: reviewer.agent === true, notShown: view.notShown, given, editedTests: (sc.modified_existing_tests || []).map(x => x.replace(/ \(.*$/, '')), scanFlags: flagItems(sc), library: lib, language: docLanguage(repo) });
   // The reviewer's hand-over is a file the program writes, out of the history (R119, R134); the evidence names it and Dev's latest with their fingerprints.
   const hoDir = path.join(evDir, 'handover'); fs.mkdirSync(hoDir, { recursive: true });
   const hoFile = path.join(hoDir, `${slice || 'run'}-review-${now().toISOString().slice(0, 19).replace(/:/g, '')}Z-${id}.md`); fs.writeFileSync(hoFile, prompt);
@@ -487,7 +491,7 @@ function measured({ repo, id, notes, human, log, navigator, reviewer: reviewer0,
   const rel = p => { const n = String(p).replace(/\\/g, '/'); const root = repo.replace(/\\/g, '/').replace(/\/$/, '') + '/'; return n.startsWith(root) ? n.slice(root.length) : n; };
   const readNow = reviewWasReused ? green.e.review_input?.reviewer_opened || [] : [...new Set((opened?.read || []).map(rel))].sort();
   let consistency = null;
-  if (reviewer.agent && !review.not_run && !reviewWasReused && contentHash && prev && prev.content_hash === contentHash && kinds(prev.review) !== kinds(review)) {
+  if (reviewer.agent && !review.not_run && !reviewWasReused && contentHash && prev && prev.content_hash === contentHash && (prev.review_input?.library?.commits || []).join() === (lib?.commits || []).join() && kinds(prev.review) !== kinds(review)) {
     const before = prev.review_input?.reviewer_opened || [];
     const ask = reviewer(`${prompt}\n\n## Two reviews of the SAME content disagree\nThe measured content is identical to the previous round (same fingerprint ${contentHash}), but the verdicts differ. Find out why.\n\nEarlier round: ${JSON.stringify({ ...prev.review, cost: undefined, opened: undefined })}\nFiles it opened: ${before.join(', ') || '(not recorded)'}\n\nThis round: ${JSON.stringify(review)}\nFiles it opened: ${readNow.join(', ') || '(none)'}\n\nOpen what you need (the files that only one round read, the criteria, the standards, Buddy's own instructions in core/agents/ and core/skills/). Decide which verdict is right for this content, and whether the finding holds. Reply with ONLY a JSON object: {"cause": "different_files_read"|"different_reading_of_a_criterion"|"chance"|"unknown", "holds": "earlier"|"this"|"neither", "finding_holds": true|false, "explanation": "two or three sentences naming the files"}`, { ...rctx, consistency: true });
     const { opened: o3, ...why } = ask;

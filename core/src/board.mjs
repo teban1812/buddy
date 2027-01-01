@@ -35,6 +35,28 @@ export function ago(since, now) {
   return m < 1 ? '<1 min' : m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`;
 }
 
+// Every question still open of what is not closed, with its batch, its place in it and what it is for; the ones that stop the work first. The board and
+// `buddy queue open` read this one list, so they never disagree (show-what-waits-once).
+export function openQuestions(x) {
+  const recs = new Map([...x.milestones, ...x.changes].map(r => [r.id, r])); const out = [];
+  for (const b of x.batches.slice().sort((p, q) => p.id.localeCompare(q.id))) {
+    const owner = recs.get(b.slice) ?? x.changes.find(r => r.batches.includes(b.id));
+    if (owner && CLOSED.includes(owner.status)) continue;
+    (b.questions || []).forEach((q, i) => { if (q.status === 'open') out.push({ batch: b, q, i, owner }); });
+  }
+  return out.sort((p, q) => Number(q.q.blocking) - Number(p.q.blocking));
+}
+// When a question was asked, never earlier than the truth would make its wait: a batch made since records hold the time says it; an older one holds the
+// day only, so it counts from the end of that day (or now, if that day is today).
+const askedAt = (created, now) => { const s = String(created ?? ''); if (!s) return null; if (s.length > 10) return s; const end = `${s}T23:59:59Z`; return Date.parse(end) < Date.parse(now) ? end : now; };
+// When the records last changed, from what the index already holds: a record's `updated`, a check, a question asked or answered.
+export function recordsChanged(x) {
+  const stamps = [...x.milestones, ...x.changes].map(r => r.updated).concat(x.evidence.map(e => e.when), x.batches.flatMap(b => [b.created, ...(b.questions || []).map(q => q.answer?.at)]));
+  const t = stamps.map(s => Date.parse(s)).filter(n => !Number.isNaN(n)); return t.length ? new Date(Math.max(...t)).toISOString().slice(0, 19) + 'Z' : null;
+}
+const when16 = t => t.slice(0, 16).replace('T', ' ');
+export const changedText = t => (t ? ` · records last changed ${when16(t)} UTC` : '');
+
 // `staleMinutes`: how long a Dev may be silent before the board calls it stalled (R2). A starting point to measure in the dogfooding, not a measured value.
 // `index`: the records as buildIndex read them (R138); without one it is built here.
 // Discovering the product (R261): while nothing is being built, the stage the owner is in, read from docs/discovery/ and docs/inputs/prototype/ only (no record).
@@ -113,8 +135,16 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   const parts = new Map(); for (const r of rows) if (r.change) parts.set(r.change, [...(parts.get(r.change) || []), r]);
   const evOf = new Map(x.evidence.map(e => [e.file, e]));
   const latest = r => { const f = rec.get(r.id).evidence; return f ? evOf.get(f) : null; };
-  const stuck = new Map(); for (const r of rows) if (!['delivered', ...CLOSED].includes(r.status) && latest(r)?.reasons?.some(t => t.includes(ESCALATED))) { const t = byId.get(r.change) ?? r; stuck.set(t.id, t); }
-  for (const t of stuck.values()) waiting.push({ kind: 'accept', text: `decide: ${t.title} [${t.id}]: the work stopped after several reviews and needs your decision`, ref: t.id, since: t.updated });
+  // It no longer stops once the piece or its change went back to work after that check, or the owner answered a question of it since (show-what-waits-once).
+  // Moves are timed by their commit, so the record must also have changed after the check. An answer that holds the day only counts from the day after.
+  const handled = (r, t, ev) => {
+    const at = Date.parse(ev.when); const own = [...new Set([r, t])];
+    if (own.some(p => Date.parse(p.updated) > at && lineOf(rec.get(p.id)).some(([m, st]) => m > at && ['building', 'rework'].includes(st)))) return true;
+    const theirs = batches.filter(b => own.some(p => p.id === b.slice || rec.get(p.id).batches.includes(b.id)));
+    return theirs.some(b => (b.questions || []).some(q => q.status === 'answered' && (String(q.answer?.at).length > 10 ? Date.parse(q.answer.at) > at : String(q.answer?.at) > String(ev.when).slice(0, 10))));
+  };
+  const stuck = new Map(); for (const r of rows) { const ev = latest(r); if (['delivered', ...CLOSED].includes(r.status) || !ev?.reasons?.some(t => t.includes(ESCALATED))) continue; const t = byId.get(r.change) ?? r; if (!handled(r, t, ev)) stuck.set(t.id, { t, since: ev.when ?? t.updated }); }
+  for (const { t, since } of stuck.values()) waiting.push({ kind: 'accept', stops: true, text: `decide: ${t.title} [${t.id}]: the work stopped after several reviews and needs your decision`, ref: t.id, since });
   const tail = (departures, notes) => { const t = [departures ? `${departures} departure${departures === 1 ? '' : 's'} from the prototype to decide` : null, notes ? `the reviews left ${notes} note${notes === 1 ? '' : 's'}` : null].filter(Boolean).join('; '); return t ? ` (${t})` : ''; };
   for (const r of rows) if (r.status === 'delivered' && !r.change && !parts.has(r.id)) waiting.push({ kind: 'accept', text: `try and accept: ${r.title} [${r.id}]${tail(r.departures, 0)}`, ref: r.id, since: r.updated, notes: 0 });
   for (const [id, ps] of parts) {
@@ -126,18 +156,17 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   }
   // each costly decision nobody specified, from the latest check of a change or piece still open, until the owner answers it: he lowers it to cheap
   // (buddy slice decision ... cheap --by owner), the change is accepted or abandoned, or a newer check no longer lists it (fix-what-the-second-trial-found, AC1)
-  for (const r of rows) if (!CLOSED.includes(r.status)) for (const d of (latest(r)?.unspecified || []).filter(d => d.costly)) { const c = byId.get(r.change) ?? r;
+  // A decision whose text names a question still open is that question: it is listed once, as the question (show-what-waits-once).
+  const asking = openQuestions(x); const openIds = new Set(asking.map(o => o.q.id)); const isAsked = d => (d.text.match(/\bQ-\d{4}-\d{2}-\d{2}-[0-9a-f]{4}\b/g) || []).some(id => openIds.has(id));
+  for (const r of rows) if (!CLOSED.includes(r.status)) for (const d of (latest(r)?.unspecified || []).filter(d => d.costly && !isAsked(d))) { const c = byId.get(r.change) ?? r;
     waiting.push({ kind: 'accept', text: `decide: ${d.text} (a costly decision nobody specified, in ${c.title} [${c.id}]${c !== r ? `, its piece ${r.id}` : ''}; it stays, or it changes: buddy slice accept-card ${c.id})`, ref: `${r.id}#${d.n}`, since: latest(r).when ?? r.updated }); }   // kind accept: the panels' Decide button; its ref (piece#n) keeps it on a line of its own
   for (const m of milestones) if (m.status === 'delivered') waiting.push({ kind: 'accept', text: `accept the milestone: ${m.title} [${m.id}]`, ref: m.id, since: m.updated });
   // its last change accepted, a milestone still being built waits for its review with Buddy, then the owner's acceptance (fix-what-the-trial-found, AC8)
   for (const m of milestones) if (m.status === 'building' && m.changes.accepted && lastClosed(rows, m.id)) waiting.push({ kind: 'accept', text: `review the milestone with Buddy, then accept it: ${m.title} [${m.id}] (every change of it is accepted)`, ref: m.id, since: m.updated });
-  for (const b of batches.slice().sort((x, y) => x.id.localeCompare(y.id))) {
-    const owner = byId.get(b.slice) ?? milestones.find(m => m.id === b.slice) ?? rows.find(r => rec.get(r.id).batches.includes(b.id));
-    if (owner && CLOSED.includes(owner.status)) continue;
-    // a costly question that does not stop the work waits for him too, with the default the work goes on with (fix-what-the-trial-found, AC3)
-    for (const q of b.questions || []) if (q.status === 'open') { const dflt = q.blocking ? null : (q.options || []).find(o => o.id === (q.default ?? q.recommended))?.label;
-      waiting.push({ kind: 'answer', text: `answer: ${named(q.situation, q.id)}${owner ? ` (for ${owner.title} [${owner.id}])` : ''}${q.blocking ? '' : `; meanwhile the work goes on with ${dflt ?? 'the default'}`}`, ref: q.id, since: owner?.updated ?? null }); }
-  }
+  // a costly question that does not stop the work waits for him too, with the default the work goes on with (fix-what-the-trial-found, AC3);
+  // one that stops it says so and comes first; each counts its wait from the day it was asked (show-what-waits-once)
+  for (const { batch: b, q, owner } of asking) { const dflt = q.blocking ? null : (q.options || []).find(o => o.id === (q.default ?? q.recommended))?.label;
+    waiting.push({ kind: 'answer', ...(q.blocking ? { stops: true } : {}), text: `answer${q.blocking ? ' (it stops the work)' : ''}: ${named(q.situation, q.id)}${owner ? ` (for ${owner.title} [${owner.id}])` : ''}${q.blocking ? '' : `; meanwhile the work goes on with ${dflt ?? 'the default'}`}`, ref: q.id, since: askedAt(b.created, now) }); }
   // A branch is ready to merge when it exists, is not merged into main, and every slice that names it is accepted or abandoned (R28, R62: accepting is per slice, merging is per branch).
   for (const br of [...new Set(rows.filter(r => r.branch).map(r => r.branch))].sort()) {
     const own = rows.filter(r => r.branch === br && r.status !== 'abandoned');
@@ -158,15 +187,16 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   const ctx = path.join(docs, 'context.md');
   if (fs.existsSync(ctx)) { try { const rs = riskState(readContext(ctx)); if (!['confirmed', 'accepted-assumed'].includes(rs.state)) waiting.push({ kind: 'risk', text: `risk appetite: ${rs.message}`, ref: null, since: null }); } catch { /* an unreadable context is verify's finding, not the board's */ } }
   // the lines of the records of the profile's steps the owner has not confirmed (run-profile-steps): development waits for them
-  for (const r of stepRecords(repo)) waiting.push({ kind: 'step', text: stepWaitingText(r), ref: r.record, since: null });
+  for (const r of stepRecords(repo)) waiting.push({ kind: 'step', stops: true, text: `stops the work: ${stepWaitingText(r)}`, ref: r.record, since: null });
   const order = { accept: 0, merge: 1, answer: 2, step: 3, must: 4, proposed: 5, dependencies: 6, order: 7, request: 8, risk: 9, assumed: 10 };
-  waiting.sort((a, b) => order[a.kind] - order[b.kind] || String(a.ref).localeCompare(String(b.ref)));
+  const first = w => (w.stops ? { answer: 0, step: 1, accept: 2 }[w.kind] : 3);   // what stops the work comes first: a question, then a step's record, then a change stopped by its reviews
+  waiting.sort((a, b) => first(a) - first(b) || order[a.kind] - order[b.kind] || String(a.ref).localeCompare(String(b.ref)));
   // The decisions of a log that says what is built (Buddy's own repository, R110): how many are decided and how many are not built yet.
   const decisions = x.decisions.some(d => d.built) ? decisionTotals(derivedDecisions(x)) : null;
   // discovery ends once a milestone is planned (its brief confirmed): its stage is no longer shown (fix-what-the-trial-found, AC4)
   const discovery = current.length || x.milestones.length ? null : discoveryStage(repo);
   // The departures from must rules the owner decided with an ADR (R312), listed for the Standards Owner; they never wait for anyone.
-  return { now, panelLang, docLang: docLanguage(repo), project: path.basename(path.resolve(repo)), current, discovery, next, milestones, backlog_stages: stageCounts(rows, rows.filter(r => !r.milestone && !r.change)), backlog_rework: reworkOf(rows.filter(r => !r.milestone && !r.change), null), scan: scanState(repo, x.evidence, now), untried: { count: rows.filter(r => !r.change && r.status === 'delivered').length, limit: untriedLimit(repo) }, archived, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions, departures: departures(repo, x.decision_records) };
+  return { now, changed_at: recordsChanged(x), panelLang, docLang: docLanguage(repo), project: path.basename(path.resolve(repo)), current, discovery, next, milestones, backlog_stages: stageCounts(rows, rows.filter(r => !r.milestone && !r.change)), backlog_rework: reworkOf(rows.filter(r => !r.milestone && !r.change), null), scan: scanState(repo, x.evidence, now), untried: { count: rows.filter(r => !r.change && r.status === 'delivered').length, limit: untriedLimit(repo) }, archived, slices: rows, waiting, view: groupWaiting(waiting, rows, milestones), requests, decisions, departures: departures(repo, x.decision_records) };
 }
 
 // Several acceptances of one milestone are one line (R164): how many wait, since when, and the one way to see and answer them (the review of the
@@ -225,7 +255,7 @@ export function sayScanOnce(repo, b) {   // called by the commands that print: m
 export const scanText = s => (!s ? null : s.never ? 'No security scan has run in this project yet: run one (this is said once)' : s.last && s.days > s.limit ? `The last security scan is ${s.days} days old (it is valid for ${s.limit}): run it again` : null);
 export function boardText(b) {
   const cur = b.current || [];
-  const out = [`BOARD  ${b.now.slice(0, 16).replace('T', ' ')} UTC`, '', ...(cur.length > 1 ? [`Now (${cur.length})`, ...cur.map(c => `  - ${currentText(c)}`)] : [nowLine(b)]), nextLine(b), '', (b.view ?? b.waiting).length ? `Waiting for you (${(b.view ?? b.waiting).length})` : 'Nothing is waiting for you.'];
+  const out = [`BOARD  ${when16(b.now)} UTC${changedText(b.changed_at)}`, '', ...(cur.length > 1 ? [`Now (${cur.length})`, ...cur.map(c => `  - ${currentText(c)}`)] : [nowLine(b)]), nextLine(b), '', (b.view ?? b.waiting).length ? `Waiting for you (${(b.view ?? b.waiting).length})` : 'Nothing is waiting for you.'];
   for (const w of b.view ?? b.waiting) { out.push(`  - ${waitLine(w, b.now)}`); for (const u of w.under || []) out.push(`      - ${waitLine(u, b.now)}`); }
   if (b.untried?.count) out.push('', untriedText(b.untried));
   if (scanText(b.scan)) out.push('', scanText(b.scan));
@@ -262,7 +292,7 @@ export function boardText(b) {
 // switched by one script; with no script English shows. The titles and texts of the records are shown as written (A4), escaped and marked with their language.
 // A text with a count says its plural in the table: {0?one|many} picks by the count in {0}.
 const W = {
-  title: ['Board', 'Tablero de Buddy'], gen: ['generated from the records, nothing here is narrated by the agent', 'generado desde los registros; nada aquí lo cuenta el agente'],
+  title: ['Board', 'Tablero de Buddy'], changed: ['records last changed', 'los registros cambiaron por última vez'], gen: ['generated from the records, nothing here is narrated by the agent', 'generado desde los registros; nada aquí lo cuenta el agente'],
   waiting: ['Waiting for you ({0})', 'Espera por ti ({0})'], nothing: ['Nothing is waiting for you', 'Nada espera por ti'],
   now: ['Now', 'Ahora'], idle: ['nothing is being built', 'nadie está construyendo'], d1: ['Discovering the product: stage 1 of 3 (research and brief)', 'Descubriendo el producto: etapa 1 de 3 (investigación y brief)'], d2: ['Discovering the product: stage 2 of 3 (flows and wireframes)', 'Descubriendo el producto: etapa 2 de 3 (flujos y wireframes)'], d3: ['Discovering the product: stage 3 of 3 (prototype and its test)', 'Descubriendo el producto: etapa 3 de 3 (prototipo y su prueba)'], step: ['step {0} of {1}: {2}', 'paso {0} de {1}: {2}'],
   next: ['Next', 'Sigue'], queued: ['nothing queued', 'nada en cola'], nextMs: ['milestone {0} [{1}] · waits for your go-ahead', 'hito {0} [{1}] · espera tu visto bueno'],
@@ -307,7 +337,7 @@ const W = {
 };
 // What waits for you is composed in English by the program; the common lines are put into Spanish here, any other keeps its English words.
 const n1 = (n, one, many) => (n === '1' ? one : many);
-export const ES = [[/^try and accept: /, 'prueba y acepta: '], [/^decide: /, 'decide: '], [/^accept the milestone: /, 'acepta el hito: '], [/^answer: /, 'responde: '],
+export const ES = [[/^try and accept: /, 'prueba y acepta: '], [/^decide: /, 'decide: '], [/^accept the milestone: /, 'acepta el hito: '], [/^answer: /, 'responde: '], [/^answer \(it stops the work\): /, 'responde (detiene el trabajo): '], [/^stops the work: /, 'detiene el trabajo: '],
   [/: the work stopped after several reviews and needs your decision$/, ': el trabajo se detuvo tras varias revisiones y necesita tu decisión'],
   [/^merge branch (.+) into (.+): (\d+) slices? accepted$/, (_, br, tr, n) => `integra la rama ${br} en ${tr}: ${n} ${n1(n, 'cambio aceptado', 'cambios aceptados')}`],
   [/: (\d+) changes wait for your acceptance \(see each and answer: /, ': $1 cambios esperan tu aceptación (míralos y responde: '],
@@ -490,12 +520,13 @@ export function boardHtml(b, m) {
   // The owner's line (AC1): where he stands (the milestone and its stage) and the one thing to do now, before everything else.
   const gc = current ? groupCounts(b.slices, top.filter(r => r.milestone === current.id)) : null;
   const stage = !current ? '' : current.status === 'delivered' || (gc.owner && !gc.agent && !gc.define) ? tx('stReview') : mstate(current);
-  const act = ownerCh.length ? tx('lineTry', ownerCh.length, recA(ownerCh[0].title)) : others.length ? waitInner(others[0]) : current?.status === 'ready' ? tx('pGo') : (b.current || []).length ? tx('lineBuild', recA(b.current[0].title)) : tx('lineNone');
+  const stop = others.filter(w => w.stops); const besides = others.filter(w => !w.stops);
+  const act = stop.length ? waitInner(stop[0]) : ownerCh.length ? tx('lineTry', ownerCh.length, recA(ownerCh[0].title)) : others.length ? waitInner(others[0]) : current?.status === 'ready' ? tx('pGo') : (b.current || []).length ? tx('lineBuild', recA(b.current[0].title)) : tx('lineNone');
   const tone = total || current?.status === 'ready' ? 'owner' : (b.current || []).length ? 'agent' : 'define';
   const whereHtml = `<p class="where ${tone}">${current ? `<b>${rec(current.title)} [${esc(current.id)}]</b><span class="stage">${stage}</span>` : ''}<span class="do">${act}</span></p>`;
   // What waits for the owner, once (AC2, AC3): the changes by milestone (each is in its own card below), then every other thing that waits.
   const perMs = ms.map(m => [m, of(top.filter(r => r.milestone === m.id), 'owner').length]).filter(([, n]) => n); const nLoose = of(loose, 'owner').length;
-  const tiles = `<div class="tiles"><section class="box ${total ? 'owner' : ''}"><h2>${ownerCh.length ? tx('waiting', ownerCh.length) : others.length ? tx('waitingAny') : tx('nothing')}</h2>${b.untried?.count ? `<p class="meta">${both(untriedText(b.untried), untriedText(b.untried, 'es'))}</p>` : ''}${total ? `<ul>${[...perMs.map(([m, n]) => `<li>${tx('tileMs', recA(m.title), n)}</li>`), ...(nLoose ? [`<li>${tx('tileLoose', nLoose)}</li>`] : []), ...(ownerCh.length && others.length ? [`<li class="meta">${tx('alsoWait')}</li>`] : []), ...others.map(waitHtml)].join('')}</ul>` : ''}</section>
+  const tiles = `<div class="tiles"><section class="box ${total ? 'owner' : ''}"><h2>${ownerCh.length ? tx('waiting', ownerCh.length) : others.length ? tx('waitingAny') : tx('nothing')}</h2>${b.untried?.count ? `<p class="meta">${both(untriedText(b.untried), untriedText(b.untried, 'es'))}</p>` : ''}${total ? `<ul>${[...stop.map(waitHtml), ...perMs.map(([m, n]) => `<li>${tx('tileMs', recA(m.title), n)}</li>`), ...(nLoose ? [`<li>${tx('tileLoose', nLoose)}</li>`] : []), ...(ownerCh.length && besides.length ? [`<li class="meta">${tx('alsoWait')}</li>`] : []), ...besides.map(waitHtml)].join('')}</ul>` : ''}</section>
 <section class="box agent"><h2>${tx('now')}</h2>${(b.current || []).length ? `<ul>${b.current.map(c => `<li>${rec(c.title)} [${esc(c.id)}]${c.step ? ` · ${stepOf(c)}` : ''}</li>`).join('')}</ul>` : `<p>${b.discovery ? tx('d' + b.discovery) : tx('idle')}</p>`}<h2 style="margin-top:10px">${tx('next')}</h2><p>${nextHtml}</p></section></div>`;
   // What changed since the owner last looked (AC20): from the digest's own reading of his last look, in his words; nothing when he never marked one. A change that waits for him is in its card, not here again.
   const lk = m?.looked; const lkItems = (lk?.items || []).filter(i => !(i.kind === 'delivered' && ownerCh.some(r => r.id === i.id))); const shownLk = lkItems.slice(0, 8);
@@ -515,7 +546,7 @@ export function boardHtml(b, m) {
   const pn = b.project ? `${esc(b.project)} · ` : ''; const dl = b.panelLang === 'es' ? 'es' : 'en';
   return `<!doctype html><html lang="${dl}"${b.panelLang ? ` data-default="${dl}"` : ''} data-title-en="${pn}Buddy board" data-title-es="${pn}Tablero de Buddy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pn}${dl === 'es' ? 'Tablero de Buddy' : 'Buddy board'}</title><style>
 ${style}
-</style></head><body><main><div class="top"><div><h1>${pn}${tx('title')}</h1><p class="sub"><time datetime="${esc(b.now)}">${esc(b.now.slice(0, 16).replace('T', ' '))} UTC</time> · ${tx('gen')}</p></div><div class="ctl"><span class="hold" role="status" hidden>${tx('hold')}</span><button type="button" class="pause" data-state="run" hidden><span data-s="run">${tx('pause')}</span><span data-s="paused">${tx('resume')}</span></button><div class="lang" hidden role="group" aria-label="Language / Idioma"><button type="button" data-set="en" aria-pressed="true">EN</button><button type="button" data-set="es" aria-pressed="false">ES</button></div></div></div>
+</style></head><body><main><div class="top"><div><h1>${pn}${tx('title')}</h1><p class="sub"><time datetime="${esc(b.now)}">${esc(b.now.slice(0, 16).replace('T', ' '))} UTC</time> · ${tx('gen')}${b.changed_at ? ` · ${tx('changed')} <time datetime="${esc(b.changed_at)}">${esc(when16(b.changed_at))} UTC</time>` : ''}</p></div><div class="ctl"><span class="hold" role="status" hidden>${tx('hold')}</span><button type="button" class="pause" data-state="run" hidden><span data-s="run">${tx('pause')}</span><span data-s="paused">${tx('resume')}</span></button><div class="lang" hidden role="group" aria-label="Language / Idioma"><button type="button" data-set="en" aria-pressed="true">EN</button><button type="button" data-set="es" aria-pressed="false">ES</button></div></div></div>
 ${whereHtml}
 ${tiles}
 ${lookHtml}${pathHtml}

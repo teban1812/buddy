@@ -43,6 +43,7 @@ For a command's options, run `buddy help <command>`: it prints every option, wit
 | Write how the owner will try a criterion | `buddy try` |
 | Name the prototype's screens a change covers, and record the owner's verdict on a departure | `buddy slice screens`, `buddy slice divergence` |
 | Put questions to the owner, record an answer, proceed on defaults | `buddy queue` |
+| Show every open question whole; say how to try a change | `buddy queue open`, `buddy slice try show <name>` |
 | Write a decision of the owner as an ADR | `buddy decide` |
 | Move a change or slice (only legal moves) | `buddy move` |
 | Plan and tick steps | `buddy step` |
@@ -83,7 +84,7 @@ When the owner asks for something, tell which it is and treat it accordingly. Sa
 ## Milestones
 Work the owner hands over as a whole (a PRD, a large specification) is delivered in milestones, each a delivery of value on its own. A milestone follows the same ready rule as a change (criteria and what it excludes), and is accepted only when every change in it is accepted or abandoned.
 
-Once a milestone is planned and its costly questions are asked, the owner may step away. Build the milestone's changes in order without asking; a change that depends on an open question waits and the others go on. Interrupt the owner only for a blocking exception: a `must` standard that would have to be broken, a costly question found during the build, a project that is no longer healthy, or review rounds exhausted. Everything else waits for their return, when they accept the delivered changes one by one. Every costly decision you ask, also in the conversation and also during the build, goes through `buddy queue new` (blocking when nothing of its change may go on without it), so the board lists it under what waits for the owner; and when you propose a dependency between requests, say so in that same reply.
+Once a milestone is planned and its costly questions are asked, the owner may step away. Build the milestone's changes in order without asking; a change that depends on an open question waits and the others go on. Interrupt the owner only for a blocking exception: a `must` standard that would have to be broken, a costly question found during the build, a project that is no longer healthy, or review rounds exhausted. Everything else waits for their return, when they accept the delivered changes one by one. Every costly decision you ask, also in the conversation and also during the build, goes through `buddy queue new` (blocking when nothing of its change may go on without it), so the board lists it under what waits for the owner; and when you propose a dependency between requests, say so in that same reply. Right before you ask an open question, read them all again (`buddy queue open`): another conversation may have brought the answer.
 
 A new milestone starts only with the owner's go-ahead. When the one being built is finished, and before you study, present or start a milestone, run `buddy help milestone-start`.
 

@@ -5,14 +5,14 @@ import path from 'node:path';
 import { parseDocument } from './frontmatter.mjs';
 import { dumpDocument } from './yaml.mjs';
 import { newId, named } from './ids.mjs';
-import { refreshBoardPage } from './board.mjs';
+import { refreshBoardPage, changedText } from './board.mjs';
 
 // A question named in a refusal goes with its situation, its id beside it (R78).
 const qn = q => named(q.situation, q.id);
 // A question that is not in the batch, in plain words, with the questions it has (R78).
 const noQuestion = (batch, qid) => `there is no question ${qid} in this batch; its questions are: ${batch.questions.map(qn).join(' | ') || '(none)'}`;
 
-const today = () => new Date().toISOString().slice(0, 10);
+const stamp = (d = new Date()) => d.toISOString().slice(0, 19) + 'Z';
 
 export function loadBatchFile(file) {
   if (!fs.existsSync(file)) throw new Error(`there is no question batch at ${file}: a batch is a file such as docs/questions.md`);
@@ -23,9 +23,10 @@ export function loadBatchFile(file) {
 }
 
 // spec: { slice?, round?, raised_by?, because?, questions: [{ situation, because?, blocking?, recommended?, default?, options: [{id?, label, cost}] }] }
-export function createBatch(spec, { date = today(), taken = new Set(), rand } = {}) {
+// `created` keeps the time when the batch is dated today, so its wait is counted from when it was asked (show-what-waits-once).
+export function createBatch(spec, { now = new Date(), date = stamp(now).slice(0, 10), taken = new Set(), rand } = {}) {
   if (!spec.questions?.length) throw new Error('a batch needs at least one question');
-  const batch = { schema: 'buddy/question-batch@0', id: newId('B', date, taken, rand), ...(spec.slice ? { slice: spec.slice } : {}), status: 'open', round: spec.round ?? 1, raised_by: spec.raised_by ?? 'intake', ...(spec.because ? { because: spec.because } : {}), created: date, questions: [] };
+  const batch = { schema: 'buddy/question-batch@0', id: newId('B', date, taken, rand), ...(spec.slice ? { slice: spec.slice } : {}), status: 'open', round: spec.round ?? 1, raised_by: spec.raised_by ?? 'intake', ...(spec.because ? { because: spec.because } : {}), created: stamp(now).startsWith(date) ? stamp(now) : date, questions: [] };
   for (const q of spec.questions) {
     if (!q.situation) throw new Error('every question needs a situation');
     if (!q.options || q.options.length < 2) throw new Error(`question "${q.situation.slice(0, 40)}" needs at least two options, each with its cost`);
@@ -41,22 +42,30 @@ export function createBatch(spec, { date = today(), taken = new Set(), rand } = 
 }
 
 // `only`: a question id; just that card is printed (the answer to one question does not need the whole batch again), with the status line.
+function card(batch, q, i) {
+  const tag = [q.blocking ? 'blocking' : 'not blocking (proceeds on the default)', q.status === 'open' ? (q.blocking ? 'waiting for you' : 'open') : q.status].join(' · ');
+  const out = [`Q${i + 1} of ${batch.questions.length} (${q.id}) · ${tag}`];
+  if (q.because) out.push(`Because ${q.because}`);
+  out.push(`Situation   ${q.situation}`);
+  q.options.forEach((o, j) => out.push(`${j === 0 ? 'Options     ' : '            '}${o.id}) ${o.label}   cost: ${o.cost}${o.id === q.recommended ? '   <- recommended' : ''}${o.id === q.default && o.id !== q.recommended ? '   <- default' : ''}`));
+  if (q.recommended || q.default) out.push(`If you say "your call"   I will use ${q.recommended ?? q.default}) and record it as your delegated decision.`);
+  if (q.answer) out.push(`Answer      ${q.answer.option ?? ''} ${q.answer.text ?? ''} (${q.answer.origin}, ${q.answer.at})`);
+  return out;
+}
+
+// Every open question whole, from `openQuestions` (board.mjs): the ones that stop the work first, each with its change and the file to answer it in.
+export function openText(list, changedAt) {
+  const stop = list.filter(o => o.q.blocking).length;
+  const head = list.length ? `OPEN QUESTIONS (${list.length}${stop ? `, ${stop} stop${stop === 1 ? 's' : ''} the work` : ''})${changedText(changedAt)}` : `No question is open.${changedText(changedAt)}`;
+  return [head, ...list.flatMap(({ batch, q, i, owner }) => ['', owner ? `For ${owner.title} [${owner.id}]` : 'For no change in particular', ...(batch.because ? [batch.because] : []), ...card(batch, q, i), `Answer it   buddy queue answer ${batch.file} --q ${q.id} --option <id>`])].join('\n');
+}
+
 export function cards(batch, { only } = {}) {
   const open = batch.questions.filter(q => q.status === 'open');
   const waiting = open.filter(q => q.blocking).length;
   const out = [];
   if (batch.because) out.push(batch.because, '');
-  batch.questions.forEach((q, i) => {
-    if (only && q.id !== only) return;
-    const tag = [q.blocking ? 'blocking' : 'not blocking (proceeds on the default)', q.status === 'open' ? (q.blocking ? 'waiting for you' : 'open') : q.status].join(' · ');
-    out.push(`Q${i + 1} of ${batch.questions.length} (${q.id}) · ${tag}`);
-    if (q.because) out.push(`Because ${q.because}`);
-    out.push(`Situation   ${q.situation}`);
-    q.options.forEach((o, j) => out.push(`${j === 0 ? 'Options     ' : '            '}${o.id}) ${o.label}   cost: ${o.cost}${o.id === q.recommended ? '   <- recommended' : ''}${o.id === q.default && o.id !== q.recommended ? '   <- default' : ''}`));
-    if (q.recommended || q.default) out.push(`If you say "your call"   I will use ${q.recommended ?? q.default}) and record it as your delegated decision.`);
-    if (q.answer) out.push(`Answer      ${q.answer.option ?? ''} ${q.answer.text ?? ''} (${q.answer.origin}, ${q.answer.at})`);
-    out.push('');
-  });
+  batch.questions.forEach((q, i) => { if (!only || q.id === only) out.push(...card(batch, q, i), ''); });
   if (batch.assumed_defaults?.length) { out.push('Assumed defaults (nobody decided these; please review):'); batch.assumed_defaults.forEach(d => out.push(`  - [${d.status}] ${d.text}`)); out.push(''); }
   out.push(waiting ? `I am waiting for you on ${waiting} blocking question(s); nothing else will happen until you answer.` : open.length ? 'No blocking question; the work can proceed on the defaults.' : 'All questions are settled.');
   return out.join('\n');
@@ -83,7 +92,7 @@ function settle(batch) {
 }
 
 // Records the human's answer. delegated: "your call" -> the recommended (else default) option, origin delegated.
-export function answerQuestion(batch, qid, { option, text, delegated = false, at = today() } = {}) {
+export function answerQuestion(batch, qid, { option, text, delegated = false, at = stamp() } = {}) {
   const q = batch.questions.find(x => x.id === qid); if (!q) throw new Error(noQuestion(batch, qid));
   if (!['open', 'assumed'].includes(q.status)) throw new Error(`${qn(q)} is already ${q.status}`);
   let opt = option;
@@ -95,7 +104,7 @@ export function answerQuestion(batch, qid, { option, text, delegated = false, at
 }
 
 // The work proceeds on minimal defaults for the open non-blocking questions; they are recorded as assumed by the agent.
-export function assumeDefaults(batch, { at = today() } = {}) {
+export function assumeDefaults(batch, { at = stamp().slice(0, 10) } = {}) {
   const applied = [];
   for (const q of batch.questions) if (q.status === 'open' && !q.blocking) {
     if (!q.default) throw new Error(`${qn(q)} is non-blocking but has no default`);
@@ -107,7 +116,7 @@ export function assumeDefaults(batch, { at = today() } = {}) {
 export function blockingOpen(batch) { return batch.questions.filter(q => q.status === 'open' && q.blocking); }
 
 // The owner reviewed an assumed default: confirmed as it is (origin becomes human) or changed to another option.
-export function confirmAssumed(batch, qid, { option, at = today() } = {}) {
+export function confirmAssumed(batch, qid, { option, at = stamp() } = {}) {
   const m = /^(.+)#(\d+)$/.exec(qid);                       // a free-text assumed default: <batch id>#<index>
   if (m) {
     const d = m[1] === batch.id ? (batch.assumed_defaults || [])[Number(m[2])] : null;
@@ -123,7 +132,7 @@ export function confirmAssumed(batch, qid, { option, at = today() } = {}) {
 }
 
 // The Product Owner says "ok" to everything that was assumed on their behalf in this batch (questions and free-text defaults).
-export function confirmAllAssumed(batch, { at = today() } = {}) {
+export function confirmAllAssumed(batch, { at = stamp() } = {}) {
   const ids = [...batch.questions.filter(q => q.status === 'assumed').map(q => q.id), ...(batch.assumed_defaults || []).flatMap((d, i) => (d.status === 'assumed' ? [`${batch.id}#${i}`] : []))];
   for (const id of ids) confirmAssumed(batch, id, { at });
   return ids;

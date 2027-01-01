@@ -20,3 +20,11 @@ test('AC2: a standard the project edited is shown and kept, unless the owner tak
   const forced = run(['library', 'update', '--apply', '--by', 'owner', '--force-file', f], e, { env: WHO }); assert.equal(forced.status, 0, forced.stderr);
   assert.match(read(e, f), /Rule B, new in 1\.1\.\n$/);
 });
+
+// Windows checks the project's files out with other line endings (core.autocrlf): that is no edit, so the new version is taken.
+test('a standard that differs from the library\'s only in its line endings is not one the project edited', () => {
+  const lib = library(); const d = born(lib); publish(lib, V2, 'v1.1.0');
+  const f = 'docs/standards/general/standards.md'; fs.writeFileSync(path.join(d, f), read(d, f).replace(/\r?\n/g, '\r\n'));
+  const show = run(['library', 'update'], d); assert.equal(show.status, 0, show.stderr);
+  assert.match(show.stdout, /docs\/standards\/general\/standards\.md\): changed/); assert.doesNotMatch(show.stdout, /the project edited it/);
+});

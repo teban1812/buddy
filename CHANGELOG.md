@@ -2,6 +2,32 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.11 (2027-01-01)
+
+**Before you update**
+- Update Buddy on every computer that works on the same project, and start a new session in every conversation that was open: an earlier version rejects the questions this one writes, because they now keep the time they were asked.
+
+
+**What waits for you**
+- What stops the work comes first and says so.
+- A matter that already has an open question appears once, as that question.
+- Buddy stops saying that a change needs your decision after several reviews once you answered a question of it, or once it went back to work after that review.
+- Each question counts its wait from when it was asked.
+- Ask Buddy to show every open question whole, with its options and the recommended one.
+- The board and the digest say when the records last changed, and Buddy reads the open questions again before asking you one.
+- The digest lists only the checks that found something, the latest ten, and counts the rest.
+
+**Trying and reviewing**
+- `buddy slice try show <change>` lists how to try a change, delivered ones too.
+- The milestone review writes once a criterion that a change and its pieces share.
+- When your project's documentation is in Spanish, the reviewer writes in Spanish what you read.
+
+**Reviews**
+- When a change's work is in a library and a new commit there fixes what the reviewer found, his next verdict is no longer reported as a contradiction, and no extra review is asked for.
+
+**On Windows**
+- Buddy no longer says that the prototype changed, that you edited a file he wrote, or that the project edited a rule of its library when the only difference is how Windows ends the lines. In one project the first of those notices appeared in 36 of 240 checks. The third one also kept an old version of the rule when the library was updated.
+
 ## 0.9.10 (2026-12-31)
 
 **Reporting a problem**

@@ -2,7 +2,7 @@
 // Spanish with the same table as the board's page (`ES` in core/src/board.mjs). The panel cannot import from core (it is installed apart),
 // so this is a copy, and core/test/panelwords.test.mjs fails when the two differ: change both together.
 const n1 = (n, one, many) => (n === '1' ? one : many)
-export const ES = [[/^try and accept: /, 'prueba y acepta: '], [/^decide: /, 'decide: '], [/^accept the milestone: /, 'acepta el hito: '], [/^answer: /, 'responde: '],
+export const ES = [[/^try and accept: /, 'prueba y acepta: '], [/^decide: /, 'decide: '], [/^accept the milestone: /, 'acepta el hito: '], [/^answer: /, 'responde: '], [/^answer \(it stops the work\): /, 'responde (detiene el trabajo): '], [/^stops the work: /, 'detiene el trabajo: '],
   [/: the work stopped after several reviews and needs your decision$/, ': el trabajo se detuvo tras varias revisiones y necesita tu decisión'],
   [/^merge branch (.+) into (.+): (\d+) slices? accepted$/, (_, br, tr, n) => `integra la rama ${br} en ${tr}: ${n} ${n1(n, 'cambio aceptado', 'cambios aceptados')}`],
   [/: (\d+) changes wait for your acceptance \(see each and answer: /, ': $1 cambios esperan tu aceptación (míralos y responde: '],
@@ -45,7 +45,10 @@ export const kindOf = w => (w.kind === 'step' ? 'step' : ({ group: 'accept', gro
 const isGroup = w => ['group', 'groupNone'].includes(actOf(w))
 export const countOf = w => (isGroup(w) ? w.count ?? 1 : 1) + (w.under ?? []).reduce((s, u) => s + countOf(u), 0)
 const total = ws => ws.reduce((s, w) => s + countOf(w), 0)
+// A line that stops the work (the board says so in its words) keeps its group first, folded away by kind or not (show-what-waits-once).
+const stops = w => /^(answer \(it stops the work\): |stops the work: |decide: .*: the work stopped after several reviews)/.test(w.text) || (w.under ?? []).some(stops)
 export const byKind = ws => KINDS.map(k => ({ kind: k, lines: ws.filter(w => kindOf(w) === k) })).filter(g => g.lines.length).map(g => ({ ...g, n: total(g.lines) }))
+  .sort((a, b) => b.lines.some(stops) - a.lines.some(stops))
 export const isLong = ws => total(ws) > FOLD_AT
 // Folded, a group's own button stays under the summary line (the review of the milestone, where each change is seen and answered); its changes' buttons wait for the unfold.
 export const heldOf = ws => ws.filter(isGroup)

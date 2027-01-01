@@ -12,7 +12,7 @@ const COMMANDS = {
   context: 'the business context and its risk-appetite gate (add, check, card, confirm, approve, accept-assumed, intake)',
   plain: 'mark the words in a text meant for the owner that they may not know (paths, commands, code names, technical terms, HTML tags); it warns, never blocks ("<text>", or - to read it from the standard input)',
   feedback: 'report what got in the way: a form about Buddy or the library, filled in for the person to send ("<text>" --about buddy or library), or a line in the field log of Buddy\'s factory (--factory <path>)',
-  queue: 'question batches: new, show, answer, assume, confirm, status, analyse, defaults',
+  queue: 'question batches: new, show, open (every open question whole), answer, assume, confirm, status, analyse, defaults',
   scan: 'anti-gaming signals on a git range (deleted tests, skip markers, protected files)',
   decide: 'write an architecture decision record (MADR 4) to docs/decisions/, marking the one it supersedes',
   verify: 'check Buddy files (schemas, ids, references, states) and theme CSS contrast (verify theme [--sample])',

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -85,4 +86,12 @@ test('the CLI end to end: facts, draft, card, confirm a line with a correction, 
   assert.match(run(d, 'screens').stdout, /list +Buddy's reading\nadd +confirmed \d{4}-\d{2}-\d{2}/); assert.match(run(d, 'card').stdout, /\[confirmed \d{4}-\d{2}-\d{2}\]/);
   const none = run(fs.mkdtempSync(path.join(os.tmpdir(), 'pm-')), 'facts'); assert.equal(none.status, 1); assert.match(none.stderr, /no HTML found in docs\/inputs\/prototype/);
   assert.equal(run(d, 'confirm').status, 1); assert.equal(run(d, 'nonsense').status, 2);
+});
+test('the same prototype with other line endings has not changed, whichever form the manifest was drafted from', () => {
+  const d = project(LIST); const html = path.join(d, 'docs/inputs/prototype/index.html'); const f = path.join(d, MANIFEST); const lf = LIST.replace(/\r\n/g, '\n'), crlf = lf.replace(/\n/g, '\r\n'); assert.notEqual(lf, crlf);
+  const changed = () => manifestProblems(d).problems.filter(p => /the prototype changed/.test(p));
+  fs.writeFileSync(html, lf); assert.equal(run(d, 'draft', '--reading').status, 0); fs.writeFileSync(html, crlf); assert.deepEqual(changed(), []);
+  const old = crypto.createHash('sha256').update(`index.html\0${crlf}\0`).digest('hex').slice(0, 16);   // what earlier versions recorded from a Windows copy
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(readManifest(f).data.fingerprint, old)); assert.equal(readManifest(f).data.fingerprint, old); fs.writeFileSync(html, lf); assert.deepEqual(changed(), []);
+  fs.writeFileSync(html, crlf + '<p>new</p>'); assert.equal(changed().length, 1);
 });

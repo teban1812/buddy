@@ -10,7 +10,8 @@ const short = (s, n = 100) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…
 const isClickable = el => el.tag === 'button' || (el.tag === 'a' && 'href' in el.attrs) || el.attrs.role === 'button' || (el.tag === 'input' && ['button', 'submit', 'reset'].includes((el.attrs.type || '').toLowerCase()));
 const isField = el => ['input', 'select', 'textarea'].includes(el.tag) && !['button', 'submit', 'reset', 'hidden', 'image'].includes((el.attrs.type || 'text').toLowerCase());
 
-const fingerprintOf = files => crypto.createHash('sha256').update([...files].sort((a, b) => a.name.localeCompare(b.name)).map(f => `${f.name}\0${f.html}\0`).join('')).digest('hex').slice(0, 16);
+// Line endings are no change: Windows checks a file out with others (core.autocrlf), and the prototype is the same.
+const fingerprintOf = (files, eol = '\n') => crypto.createHash('sha256').update([...files].sort((a, b) => a.name.localeCompare(b.name)).map(f => `${f.name}\0${f.html.replace(/\r?\n/g, eol)}\0`).join('')).digest('hex').slice(0, 16);
 
 // The facts of a prototype, without deciding what is a screen (R131): per file its ids, links, buttons, headings, forms and the names of the
 // functions its scripts define (simple patterns over the script text, not a parser). Buddy, the agent, interprets them with the source.
@@ -213,7 +214,7 @@ export function manifestProblems(repo) {
     if (s.section !== SECTIONS.gone && s.text.includes('(not backed by the prototype: ')) problems.push(`line ${s.line}: not backed by the prototype: "${short(s.text, 60)}": correct the reading and draft again, or correct the line`);
   }
   const files = prototypeFiles(repo);
-  if (files.length) { const now = fingerprintOf(files); if (now !== m.data.fingerprint) problems.push(`the prototype changed since the manifest was drafted (${m.data.fingerprint} to ${now}): run \`buddy prototype draft\` again; what you confirmed is kept`); }
+  if (files.length) { const now = fingerprintOf(files); if (![now, fingerprintOf(files, '\r\n')].includes(m.data.fingerprint)) problems.push(`the prototype changed since the manifest was drafted (${m.data.fingerprint} to ${now}): run \`buddy prototype draft\` again; what you confirmed is kept`); }
   // a manifest drafted from Buddy's reading: the reading is checked again against the HTML as it is now
   if (m.data.reading) {
     const r = loadReading(repo); const again = 'correct it and run `buddy prototype draft --reading` again';

@@ -148,7 +148,7 @@ test('questions at the level of a milestone: queue new --slice <milestone> write
   assert.match(q('new', '--in', spec, '--slice', 'nowhere').stderr, /no slice or change nowhere/);
   assert.deepEqual(problems(d), []);
   assert.throws(() => toReady(d, 'mvp'), /not ready: blocking question\(s\) still open: Which database\? \[Q-/);
-  assert.match(boardText(loadBoard(d, NOW)), /  - answer: Which database\? \[Q-[0-9a-f-]+\] \(for First release \[mvp\]\)/);
+  assert.match(boardText(loadBoard(d, NOW)), /  - answer \(it stops the work\): Which database\? \[Q-[0-9a-f-]+\] \(for First release \[mvp\]\)/);
   const qid = fs.readFileSync(file, 'utf8').match(/id: (Q-\S+)/)[1];
   assert.equal(q('answer', file, '--q', qid, '--option', 'b').status, 0);
   assert.equal(toReady(d, 'mvp').data.status, 'ready'); assert.deepEqual(problems(d), []);

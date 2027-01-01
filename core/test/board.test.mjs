@@ -28,7 +28,7 @@ function fixture() {
   withWays(d, b.id); for (const to of ['ready', 'building', 'delivered']) moveSlice(d, b.id, to, { now });
   const c = startSlice({ repo: d, title: 'Export the list', request: 'r', now });
   const batch = createBatch({ slice: c.id, questions: [{ situation: 'Which format?', blocking: true, options: [{ label: 'CSV', cost: 'none' }, { label: 'JSON', cost: 'none' }] }, { situation: 'File name?', options: [{ label: 'list.csv', cost: 'none' }, { label: 'books.csv', cost: 'none' }] }] }, { date: '2026-10-31', rand: (() => { let n = 0; return () => 'f00' + n++; })() });
-  assumeDefaults(batch); writeBatchFile(path.join(d, 'docs', 'questions.md'), batch);
+  assumeDefaults(batch, { at: '2026-10-31' }); writeBatchFile(path.join(d, 'docs', 'questions.md'), batch);
   return { d, epic, a, b, c, batch };
 }
 
@@ -37,14 +37,14 @@ test('age: whole units, no locale', () => {
 });
 test('the board text matches the golden text byte for byte', () => {
   const { d, epic, a, b, c, batch } = fixture(); const text = boardText(loadBoard(d, NOW)); const QID = batch.questions[0].id;
-  const golden = `BOARD  2026-10-31 18:00 UTC
+  const golden = `BOARD  2026-10-31 18:00 UTC · records last changed 2026-10-31 08:15 UTC
 
 Now: Save books [${a.id}] · step 2 of 2: Screen
 Next: Export the list [${c.id}] · refining
 
 Waiting for you (3)
+  - answer (it stops the work): Which format? [${QID}] (for Export the list [${c.id}])  · <1 h
   - try and accept: Remove a book [${b.id}]  · 9 h
-  - answer: Which format? [${QID}] (for Export the list [${c.id}])  · 9 h
   - 1 assumed default(s) not confirmed
 
 Delivered changes waiting to be tried: 1 of 5

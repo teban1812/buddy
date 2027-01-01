@@ -29,6 +29,7 @@
 //   slice.mjs divergence remove <id> <V id>                             Dev withdraws one it has undone
 //   slice.mjs try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<proof>"]   how to try one acceptance criterion in the owner's terms (a screen, a click, what he sees; it warns of a test, table, command or path; --evidence is Dev's own proof, never shown to him)
 //   slice.mjs try remove <id> <criterion>                               withdraws it
+//   slice.mjs try show <id>                                             how to try a change, its pieces included, in any state (delivered too): each criterion with what to do and what to see
 //   slice.mjs try open                                                  says whether the owner's test copy answers and where; when it is off, opens it again as it was, with its data
 //   slice.mjs unverified accept <id> <screen> --by owner [--channel chat|cli|view] [--note "<why>"]   the owner decides nobody tries again to verify a screen the reviewer could not (it never becomes a pass)
 //   slice.mjs unverified undo <id> <screen>                              it is a screen to verify again
@@ -52,7 +53,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { milestoneCard } from '../src/startcard.mjs';
-import { milestoneReview } from '../src/review.mjs';
+import { milestoneReview, tryText } from '../src/review.mjs';
 import { howtoSet, howtoRemove } from '../src/slicestore.mjs';
 import { TRY_ADVICE } from '../src/plainwords.mjs';
 import { recordApproval, openCopy, openCopyText } from '../src/proc.mjs';
@@ -130,9 +131,10 @@ try {
   } else if (cmd === 'try') {
     const sub = pos.shift(); if (sub === 'open') { const t = openCopy(repo); out(t, openCopyText(t)); process.exit(0); }
     const id = need(pos[0], '<id>');
-    if (sub === 'set') { const r = howtoSet(repo, id, need(pos[1], '<criterion>'), { steps: need(o.steps, '--steps "<what to do>"'), expect: need(o.expect, '--expect "<what to see>"'), evidence: o.evidence }); out({ id, criterion: r.criterion, warnings: r.warnings }, `how to try ${r.criterion} of ${id} is written${r.warnings.length ? `\nBut it names what the owner does not use (${r.warnings.map(w => w.message).join('; ')}). ${TRY_ADVICE}.` : ''}`); }
+    if (sub === 'show') { console.log(tryText(repo, id).trimEnd()); }
+    else if (sub === 'set') { const r = howtoSet(repo, id, need(pos[1], '<criterion>'), { steps: need(o.steps, '--steps "<what to do>"'), expect: need(o.expect, '--expect "<what to see>"'), evidence: o.evidence }); out({ id, criterion: r.criterion, warnings: r.warnings }, `how to try ${r.criterion} of ${id} is written${r.warnings.length ? `\nBut it names what the owner does not use (${r.warnings.map(w => w.message).join('; ')}). ${TRY_ADVICE}.` : ''}`); }
     else if (sub === 'remove') { const r = howtoRemove(repo, id, need(pos[1], '<criterion>')); out({ id, criterion: r.criterion }, `the way to try ${r.criterion} of ${id} is withdrawn`); }
-    else { console.error('usage: try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<the developer\'s proof>"] | try remove <id> <criterion> | try open'); process.exit(2); }
+    else { console.error('usage: try set <id> <criterion> --steps "<what to do>" --expect "<what to see>" [--evidence "<the developer\'s proof>"] | try remove <id> <criterion> | try show <id> | try open'); process.exit(2); }
   } else if (cmd === 'unverified') {
     const sub = pos.shift(); const id = need(pos[0], '<id>');
     if (sub === 'accept') { const r = unverifiedAccept(repo, id, need(pos[1], '<screen>'), { by: o.by, channel: o.channel, note: o.note }); out({ id, screen: r.screen }, `${r.screen} of ${id} stays unverified by your decision; the check still reads "not run", never a pass`); recordApproval(repo, [r.file], `decision to leave ${r.screen} of ${id} unverified`); }

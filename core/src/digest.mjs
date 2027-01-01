@@ -4,7 +4,7 @@
 // Without an activity log (Q76) it reports the present state of what changed (by the slice's `updated`), not each transition.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadBoard, ago, pulseText, nowLine, nextLine, effState, stagesText, reworkText, untriedText, scanText } from './board.mjs';
+import { loadBoard, ago, pulseText, nowLine, nextLine, effState, stagesText, reworkText, untriedText, scanText, changedText } from './board.mjs';
 import { workers } from './workers.mjs';
 import { buildIndex } from './index.mjs';
 import { requestTotalsText, readRequests, mapChanges, mapChangesText, REQUESTS } from './requests.mjs';
@@ -108,7 +108,7 @@ export function digest(repo, now, { since, staleMinutes, index } = {}) {
     ...b.slices.filter(r => !r.change && after(r.updated) && r.check_times?.measured).map(r => ({ id: r.id, title: r.title, times: r.check_times }))];
   // where each milestone not accepted stands, and the changes of no milestone, in the board's own four counts (show-three-stages-from-records, AC3)
   const stages = [...b.milestones.filter(m => m.status !== 'accepted' && m.stages.total).map(m => ({ id: m.id, title: m.title, stages: m.stages, rework: m.rework })), ...(b.backlog_stages.total ? [{ id: null, stages: b.backlog_stages, rework: b.backlog_rework }] : [])];   // with each one's rework (show-rework-as-cost)
-  return { now, since: from ?? null, first: !from, current: b.current, next: b.next, waiting: b.waiting, view: b.view, untried: b.untried, scan: b.scan, stages, requests: b.requests ?? null, requests_changed, changed, checkpoints, check_times, workers_finished: finished, stalled, settled, minutes, work_mix, routes, departures: b.departures };
+  return { now, changed_at: b.changed_at, since: from ?? null, first: !from, current: b.current, next: b.next, waiting: b.waiting, view: b.view, untried: b.untried, scan: b.scan, stages, requests: b.requests ?? null, requests_changed, changed, checkpoints, check_times, workers_finished: finished, stalled, settled, minutes, work_mix, routes, departures: b.departures };
 }
 
 // A newer version of the project's library (update-from-library, src/libupdate.mjs): what changed in what the project follows, in plain words.
@@ -139,7 +139,7 @@ const t16 = t => t.slice(0, 16).replace('T', ' ');
 const ROUTE_ORDER = ['feat', 'fix', 'chore', 'refactor', 'docs'];
 const routeRank = k => k === 'quick_fix' ? 999 : (ROUTE_ORDER.indexOf(k) + 1 || 100);
 export function digestText(d) {
-  const o = [`DIGEST  ${t16(d.now)} UTC · ${d.first ? 'first look: everything is new' : `since ${t16(d.since)} UTC`}`, '', nowLine(d), nextLine(d), ''];
+  const o = [`DIGEST  ${t16(d.now)} UTC · ${d.first ? 'first look: everything is new' : `since ${t16(d.since)} UTC`}${changedText(d.changed_at)}`, '', nowLine(d), nextLine(d), ''];
   const view = d.view ?? d.waiting;
   o.push(view.length ? `Waiting for you (${view.length})` : 'Nothing is waiting for you.', ...view.flatMap(w => [`  - ${w.text}`, ...(w.under || []).map(u => `      - ${u.text}`)]), ...(d.untried?.count ? [untriedText(d.untried)] : []));
   if (scanText(d.scan)) o.push('', scanText(d.scan));
@@ -151,7 +151,10 @@ export function digestText(d) {
   if (d.new_models) o.push('', d.new_models.text);   // unseen Antigravity model family (R373, AC4)
   if (d.stalled.length) o.push('', `Possibly stalled (${d.stalled.length})`, ...d.stalled.map(s => `  - ${s.title} [${s.id}]: Dev ${s.dev} last seen ${s.ago} ago`));
   if (d.changed.length) o.push('', `Changed${d.first ? '' : ' since then'} (${d.changed.length})`, ...d.changed.map(c => `  ${c.id}  ${c.status.padEnd(9)} ${[c.title, c.steps.total ? `[${c.steps.done}/${c.steps.total}]` : null, `· ${c.ago} ago`, pulseText(c.pulse)].filter(Boolean).join('  ')}`));
-  if (d.checkpoints.length) o.push('', `Checkpoints run (${d.checkpoints.length}, ${d.checkpoints.filter(c => c.exceptions).length} with exceptions)`, ...d.checkpoints.map(c => `  ${c.slice ? named(c.title, c.slice) : '(no slice)'}  ${c.exceptions ? `${c.exceptions} exception(s): ${c.reasons.slice(0, 2).join(' | ').slice(0, 140)}` : 'clean'}`));
+  // only the checks that found something, the latest ten; the rest are counted (show-what-waits-once)
+  if (d.checkpoints.length) { const found = d.checkpoints.filter(c => c.exceptions); const shown = found.slice(-10); const more = d.checkpoints.length - shown.length;
+    o.push('', `Checkpoints run (${d.checkpoints.length}, ${found.length} with exceptions)`, ...shown.map(c => `  ${c.slice ? named(c.title, c.slice) : '(no slice)'}  ${c.exceptions} exception(s): ${c.reasons.slice(0, 2).join(' | ').slice(0, 140)}`),
+      ...(more ? [`  and ${more} more not listed (${found.length - shown.length} with exceptions, ${d.checkpoints.length - found.length} clean)`] : [])); }
   if (d.settled?.length) o.push('', `Quick fixes settled (${d.settled.length}, ${d.settled.filter(x => x.needs_owner).length} need your look)`, ...d.settled.map(x => `  ${x.subjects.slice(0, 3).join(' · ')}${x.commits > 3 ? ` · and ${x.commits - 3} more` : ''} (${x.stat || 'no files'}): ${x.needs_owner ? [x.validate_exit ? 'the checks fail' : null, x.kind === 'grew' ? 'it grew past a quick fix' : null, ...x.deviations].filter(Boolean).join('; ') : 'nothing deviated, the checks pass'}`));
   if (d.stages?.length) o.push('', 'Where each milestone stands', ...d.stages.flatMap(m => [`  ${m.id ? `milestone ${named(m.title, m.id)}` : 'no milestone'}: ${stagesText(m.stages)}`, ...(m.rework?.built || m.rework?.fixes ? [`    rework: ${reworkText(m.rework)}`] : [])]));
   if (d.check_times?.length) o.push('', 'Where the time of the checks went', ...d.check_times.map(c => `  ${c.milestone ? 'milestone ' : ''}${named(c.title, c.id)}: ${checkTimesText(c.times)}`));

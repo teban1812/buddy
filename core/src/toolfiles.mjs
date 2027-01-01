@@ -12,7 +12,11 @@ import { findTools } from './tools.mjs';
 export const INSTRUCTIONS = { claude: 'CLAUDE.md', agy: 'AGENTS.md' };
 export const FULL = '.agents/skills', WRAPPED = '.claude/skills', MANIFEST = 'docs/buddy/tool-files.json';
 const FRONT = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
-const hash = text => createHash('sha256').update(text).digest('hex');
+// Line endings are no edit: Windows checks a file out with others (core.autocrlf). A hash recorded before this rule may be of either form.
+const lf = text => text.replace(/\r\n/g, '\n');
+const sha = text => createHash('sha256').update(text).digest('hex');
+const hash = text => sha(lf(text));
+const asWritten = (text, was) => [hash(text), sha(lf(text).replace(/\n/g, '\r\n'))].includes(was);
 
 export function readManifest(root) {
   try { const m = JSON.parse(fs.readFileSync(path.join(root, MANIFEST), 'utf8')); return m && typeof m.files === 'object' && m.files ? m.files : {}; } catch { return {}; }
@@ -47,8 +51,8 @@ export function bringTools(root, tools = findTools()) {
     const name = rel.split('/')[2], real = had(rel), wrap = `${WRAPPED}/${name}/SKILL.md`; if (real == null) continue;
     const want = wrapperOf(name, real), have = had(wrap);
     if (have == null) { writeNew(root, wrap, want); wrote.push(wrap); out.push({ done: 'created', what: wrap, note: `reads ${FULL}/${name}/SKILL.md` }); }
-    else if (have !== want && hash(have) === files[wrap]) { fs.writeFileSync(path.join(root, wrap), want); wrote.push(wrap); out.push({ done: 'merged', what: wrap, note: "its prompt's front matter changed, so the wrapper follows it" }); }
-    else if (have !== want) out.push({ done: 'kept', what: wrap, note: "you edited it, and its prompt's front matter differs; left as it was" });
+    else if (lf(have) !== lf(want) && asWritten(have, files[wrap])) { fs.writeFileSync(path.join(root, wrap), want); wrote.push(wrap); out.push({ done: 'merged', what: wrap, note: "its prompt's front matter changed, so the wrapper follows it" }); }
+    else if (lf(have) !== lf(want)) out.push({ done: 'kept', what: wrap, note: "you edited it, and its prompt's front matter differs; left as it was" });
   }
   if (wrote.length) recordFiles(root, wrote);
   return out;

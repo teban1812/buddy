@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { BLOCK } from '../src/claudemd.mjs';
-import { wrapperOf, readManifest } from '../src/toolfiles.mjs';
+import { bringTools, recordFiles, wrapperOf, readManifest } from '../src/toolfiles.mjs';
 import { g } from './_init.helper.mjs';
 
 // Bringing each tool its files (support-antigravity, steps 6.2 and 6.3): stand-in programs on a scratch PATH and a scratch BUDDY_HOME, no model is called.
@@ -111,4 +111,14 @@ test('Claude Code only: init, the board and the checkpoint run as in 0.4.0, the 
   assert.match(k.stdout, /APPROVE|decision/i); assert.doesNotMatch(k.stdout + k.stderr, /agy|Antigravity/);
   const ev = fs.readdirSync(path.join(d, '.buddy')).filter(f => /^evidence-.*\.json$/.test(f) && !/summary/.test(f)); assert.equal(ev.length, 1);
   const e = JSON.parse(at(d, `.buddy/${ev[0]}`)); assert.equal(e.review.not_run, undefined); assert.match(JSON.stringify(e.review), /fine/); assert.equal(e.environment?.reviewer ?? 'claude', 'claude');
+});
+// Windows checks files out with other line endings (core.autocrlf): that is no edit of the owner. No program of a tool is called, so it runs on every system.
+test('a wrapper that differs from what Buddy wrote only in its line endings is not reported as edited, and still follows its prompt', () => {
+  const d = tmp(); const real = path.join(d, '.agents/skills/p/SKILL.md'), wrap = path.join(d, '.claude/skills/p/SKILL.md'); const crlf = t => t.replace(/\n/g, '\r\n');
+  for (const [f, t] of [[real, PROMPT], [wrap, wrapperOf('p', PROMPT)]]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }
+  fs.writeFileSync(path.join(d, 'CLAUDE.md'), BLOCK); recordFiles(d, ['.agents/skills/p/SKILL.md', '.claude/skills/p/SKILL.md']);
+  fs.writeFileSync(wrap, crlf(wrapperOf('p', PROMPT))); assert.deepEqual(bringTools(d, ['claude']), []);
+  const edited = PROMPT.replace('Reviews a change', 'Reviews every change'); fs.writeFileSync(real, edited);
+  assert.deepEqual(bringTools(d, ['claude']).map(a => a.done), ['merged']); assert.equal(fs.readFileSync(wrap, 'utf8'), wrapperOf('p', edited));
+  fs.writeFileSync(wrap, 'Mine.\r\n'); assert.deepEqual(bringTools(d, ['claude']).map(a => a.done), ['kept']);
 });

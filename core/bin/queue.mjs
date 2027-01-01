@@ -4,6 +4,7 @@
 //                                                               or a milestone (--slice <name> or the spec's `slice`) it goes to the folder of the change
 //                                                               or of the milestone as questions-<n>.md (R87, R118), otherwise to docs/questions.md
 //   queue.mjs show <file>                                       print the cards
+//   queue.mjs open [--repo <dir>]                               every open question whole, of every change not closed, the ones that stop the work first
 //   queue.mjs answer <file> --q <id> (--option <id> | --text <t> | --delegated)
 //   queue.mjs assume <file>                                     proceed on the defaults of open non-blocking questions
 //   queue.mjs confirm <file> (--q <id> [--option <id>] | --all)  the owner reviewed an assumed default (a question id, or <batch id>#<n> for a free-text one), or says ok to all of them
@@ -14,11 +15,13 @@
 // example: buddy queue answer docs/buddy/backlog/2026-01-05-add-login/questions-1.md --q Q-2026-01-05-1a2b --option a
 import fs from 'node:fs';
 import path from 'node:path';
-import { confirmAllAssumed, loadBatchFile, createBatch, writeBatchFile, cards, answerQuestion, assumeDefaults, confirmAssumed, blockingOpen, unconfirmedDefaults, addAssumedDefaults } from '../src/queue.mjs';
+import { openText, confirmAllAssumed, loadBatchFile, createBatch, writeBatchFile, cards, answerQuestion, assumeDefaults, confirmAssumed, blockingOpen, unconfirmedDefaults, addAssumedDefaults } from '../src/queue.mjs';
 import { analyseAnswers, buildAnalysisPrompt, claudeAsk } from '../src/analysis.mjs';
 import { changeDirOf } from '../src/slicestore.mjs';
 import { named } from '../src/ids.mjs';
 import { recordApproval } from '../src/proc.mjs';
+import { openQuestions, recordsChanged } from '../src/board.mjs';
+import { refreshIndex } from '../src/index.mjs';
 
 const argv = process.argv.slice(2); const cmd = argv.shift(); const pos = []; const o = {}; const flags = new Set(['delegated', 'dry', 'all']);
 for (let i = 0; i < argv.length; i++) { if (argv[i].startsWith('--')) { const k = argv[i].slice(2); if (flags.has(k)) o[k] = true; else o[k] = argv[++i]; } else pos.push(argv[i]); }
@@ -30,6 +33,7 @@ try {
     let n = 1; while (dir && fs.existsSync(path.join(dir, `questions-${n}.md`))) n++;
     const file = o.out || (dir ? path.join(dir, `questions-${n}.md`) : 'docs/questions.md');
     const b = createBatch(spec); writeBatchFile(file, b); console.log(`wrote ${file} (${b.id})\n\n${cards(b)}`);
+  } else if (cmd === 'open') { const { index } = refreshIndex(o.repo || process.cwd()); console.log(openText(openQuestions(index), recordsChanged(index)));
   } else if (cmd === 'show') console.log(cards(loadBatchFile(need(pos[0], '<file>'))));
   else if (cmd === 'answer') {
     const f = need(pos[0], '<file>'); const b = loadBatchFile(f);
@@ -58,5 +62,5 @@ try {
   } else if (cmd === 'defaults') {
     const list = unconfirmedDefaults(pos); for (const d of list) console.log(`${d.id}  ${d.text}`);
     console.log(`${list.length} assumed default(s) not confirmed by the human`); process.exit(list.length ? 1 : 0);
-  } else { console.error('usage: queue.mjs new|show|answer|assume|confirm|status|analyse|defaults ...'); process.exit(2); }
+  } else { console.error('usage: queue.mjs new|show|open|answer|assume|confirm|status|analyse|defaults ...'); process.exit(2); }
 } catch (e) { console.error(`error: ${e.message}`); process.exit(1); }

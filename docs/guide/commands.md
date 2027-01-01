@@ -39,8 +39,8 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | `buddy start` | Open a change (in a milestone, or in the backlog). |
 | `buddy criteria` and `buddy excludes` | Add or correct a change's criteria and exclusions, while it is refining. |
 | `buddy slice assume` | Announce, confirm or correct the assumptions of a change. |
-| `buddy slice try` | Write how you will try one criterion: what to do and what to see (Buddy, before the change is ready; Dev may add detail while it is built). Written in your terms, a screen, a click and what you see: if a line names a test, a table, a command or a file path, Buddy warns and says what to write instead (it still saves it). `--evidence` keeps the developer's own proof apart; it is never shown on the board, in the summary to accept or in the review script. |
-| `buddy queue` | Put the costly questions to you, and record your answers. |
+| `buddy slice try` | Write how you will try one criterion: what to do and what to see (Buddy, before the change is ready; Dev may add detail while it is built). Written in your terms, a screen, a click and what you see: if a line names a test, a table, a command or a file path, Buddy warns and says what to write instead (it still saves it). `--evidence` keeps the developer's own proof apart; it is never shown on the board, in the summary to accept or in the review script. `buddy slice try show <change>` lists how to try a change, its pieces included, also once it is delivered. |
+| `buddy queue` | Put the costly questions to you, and record your answers. `buddy queue open` shows every open question whole, with its options and the recommended one, the ones that stop the work first; ask Buddy *"show me every open question whole"*. |
 | `buddy requests` | Keep the map of everything you asked for, with its priority and where it went. |
 | `buddy prototype` | List what an HTML prototype holds (`facts`), draft its manifest from Buddy's reading (`draft --reading`) and correct a line or add a screen if he read it wrong (`confirm`, by line with the words you saw as with the context, and `add`); nothing waits for your approval of his reading. |
 | `buddy verify theme` | Measure a theme CSS file's WCAG AA contrast in light and dark (`<file.css>... [--json]`), or generate `docs/discovery/theme-sample.html` linking every theme in `docs/design/themes/` (`--sample [dir] [--out <file>]`). |
@@ -72,7 +72,7 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 
 | Command | What it is for |
 | :-- | :-- |
-| `buddy board` | Every milestone and change by state, and what waits for you; `--out .buddy/board.html` writes the page that refreshes itself. It also says in one line when your Buddy is behind the latest published one, or when the new one is installed and only a new session is missing, and when the last security scan is older than its validity period (7 days unless the context says otherwise). |
+| `buddy board` | Every milestone and change by state, and what waits for you; `--out .buddy/board.html` writes the page that refreshes itself. It also says in one line when your Buddy is behind the latest published one, or when the new one is installed and only a new session is missing, and when the last security scan is older than its validity period (7 days unless the context says otherwise). What waits for you lists what stops the work first and says so, and the first line says when the records last changed. |
 | `buddy digest` | What changed since you last looked (and, in one line, when your Buddy is behind the latest published one or the last security scan has run out). |
 | `buddy status` | The changes in order, with their steps done. |
 | `buddy minutes` | How often each change asked you something, and how long it waited for you (archived milestones are left out unless you name one). |

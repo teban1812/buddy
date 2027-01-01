@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { claudeReviewer, setLibraryFolder, libraryFolder, libraryWork } from '../src/checkpoint.mjs';
+import { moveSlice } from '../src/slicestore.mjs';
 import { setup, run, clean, G, commitAll } from './_checkpointslice.helper.mjs';
 
 const CLAUDE_ONLY = (() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lw-')); fs.mkdirSync(path.join(d, 'bin')); fs.writeFileSync(path.join(d, 'bin/claude'), '#!/bin/sh\n'); fs.chmodSync(path.join(d, 'bin/claude'), 0o755); return { PATH: path.join(d, 'bin'), BUDDY_HOME: path.join(d, 'home'), CLAUDE_PLUGIN_ROOT: '/x' }; })();
@@ -59,6 +60,15 @@ test('a library with no commit for the piece, or no folder named, changes nothin
   const { d: d2, id: id2 } = setup(); library(id2);
   let call2; run(d2, id2, { review: capture(CLAUDE_ONLY, c => { call2 = c; }) });
   assert.doesNotMatch(call2.o.input, /companion library/); assert.ok(!call2.args.includes('--add-dir'));
+});
+
+test('a new library commit is new content: a different verdict is not taken for a contradiction of the reviewer', () => {
+  const { d, id } = setup(); const l = library(id); setLibraryFolder(d, l); let asked = 0;
+  const rv = p => { asked++; return /SAME content/.test(p) ? { cause: 'chance', holds: 'this', finding_holds: false, explanation: 'x' } : { ...clean(), ...(asked === 1 ? { criteria_not_met: ['AC1: x'] } : {}) }; }; rv.agent = true;
+  run(d, id, { review: rv }); moveSlice(d, id, 'rework'); moveSlice(d, id, 'building');
+  fs.writeFileSync(path.join(l, 'standards/rule.md'), '# must: RULE-FIXED\n'); G(l, 'add', '-A'); G(l, 'commit', '-qm', `feat: fix the rule\n\nSlice: ${id}`);
+  const r = run(d, id, { review: rv, id: 'again' });
+  assert.equal(asked, 2, 'no investigation was asked for'); assert.equal(r.evidence.consistency, undefined);
 });
 
 test('a library diff past the cap is cut and the prompt says so', () => {

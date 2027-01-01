@@ -91,10 +91,11 @@ export function libraryDifference(repo, pin, target) {
   try {
     now = fetchLibrary(lib(target));
     const a = followed(was.dir, pin.profile, repo), b = followed(now.dir, pin.profile, repo); const changes = [], rules = [];
+    // the library is read with the line endings it committed; the project's copy may have Windows' (core.autocrlf), and that is no edit
     const known = new Map([...a.values()].flatMap(f => rowsOf(fs.readFileSync(f, 'utf8')).map(r => [r.id, r])));
     for (const rel of [...new Set([...a.keys(), ...b.keys()])].sort()) {
       const p = a.has(rel) ? fs.readFileSync(a.get(rel), 'utf8') : null, l = b.has(rel) ? fs.readFileSync(b.get(rel), 'utf8') : null; if (p === l) continue;
-      const have = readText(path.join(repo, rel)); const vals = p == null ? (have == null || have === l ? {} : null) : have == null ? null : fillsOf(p, have);
+      const have = readText(path.join(repo, rel))?.replace(/\r\n/g, '\n') ?? null; const vals = p == null ? (have == null || have === l ? {} : null) : have == null ? null : fillsOf(p, have);
       changes.push({ rel, kind: p == null ? 'added' : l == null ? 'removed' : 'changed', title: titleOf(l ?? p, rel), drift: !vals, text: l == null ? null : l.replace(OPEN_VALUE, (m, n) => vals?.[n] ?? m) });
       for (const r of rel.endsWith('.md') ? rowsOf(l) : []) if (r.zone === 'must' && (!known.has(r.id) || known.get(r.id).rule !== r.rule || known.get(r.id).zone !== 'must')) rules.push({ id: r.id, rel, rule: r.rule, reworded: known.has(r.id) && known.get(r.id).rule !== r.rule, promoted: known.has(r.id) && known.get(r.id).rule === r.rule, fixes: /fixes what exists/i.test(r.checked), program: /\bprogram\b/i.test(r.checked) });
     }

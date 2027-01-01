@@ -11,6 +11,26 @@ import path from 'node:path';
 const DONE = ['delivered', 'accepted'];
 const label = { delivered: 'delivered, waits for you', accepted: 'accepted', rework: 'sent back to rework', building: 'still being built', blocked: 'blocked', ready: 'ready, not started', refining: 'still being refined' };
 
+// How to try what these records promise (a change and its pieces), each criterion's text once (show-what-waits-once): a copy in a piece adds only a
+// way to try that differs; what is only in a piece stays.
+const flat = s => String(s).replace(/\s+/g, ' ').trim().replace(/\.$/, '').toLowerCase();
+export function tryLines(records) {
+  const by = new Map();
+  for (const r of records) for (const k of r.data?.criteria || []) {
+    const e = by.get(flat(k.text)) ?? { id: k.id, text: k.text, ways: new Map() }; by.set(flat(k.text), e);
+    const h = (r.data.howto || []).find(h => h.criterion === k.id); if (h) e.ways.set(flat(`${h.steps}\n${h.expect}`), h);
+  }
+  return [...by.values()].flatMap(e => [`     ${e.id}  ${e.text}`, ...(e.ways.size ? [...e.ways.values()].map(h => `          do:  ${h.steps}\n          see: ${h.expect}`) : ['          (nobody wrote how to try it: ask Buddy for it)'])]);
+}
+
+// How to try one change with its pieces, or one piece, in any state: what `buddy slice try show` prints (a delivered change has nothing to resume).
+export function tryText(repo, id, { index } = {}) {
+  const x = index ?? buildIndex(repo);
+  const c = x.changes.find(r => r.id === id); if (!c) throw new Error(`there is no change ${id}`);
+  const lines = tryLines([c, ...x.changes.filter(r => r.change === id && r.status !== 'abandoned')]);
+  return [`HOW TO TRY  ${c.title} [${c.id}]  ·  ${label[c.status] ?? c.status}`, `For what: ${c.request ?? '(no request written)'}`, '', ...(lines.length ? lines : ['(the change has no acceptance criteria written)'])].join('\n') + '\n';
+}
+
 export function milestoneReview(repo, id, { index, now = new Date() } = {}) {
   const x = index ?? buildIndex(repo);
   const m = x.milestones.find(r => r.id === id); if (!m) throw new Error(`there is no milestone ${id}${x.milestones.length ? `; they are: ${x.milestones.map(r => r.id).join(', ')}` : ''}`);
@@ -32,13 +52,8 @@ export function milestoneReview(repo, id, { index, now = new Date() } = {}) {
     o.push('', `${i + 1}. ${c.title} [${c.id}]  ·  ${label[c.status]}`, `   For what: ${c.request ?? '(no request written)'}`);
     if (c.status === 'accepted') { o.push(`   You accepted it${c.data?.accepted?.at ? ` on ${c.data.accepted.at.slice(0, 10)}` : ''}.`); return; }
     o.push('   How to try it:');
-    let any = false;
-    for (const r of records) for (const k of r.data?.criteria || []) {
-      any = true; const h = (r.data.howto || []).find(h => h.criterion === k.id);
-      o.push(`     ${k.id}  ${k.text}`, h ? `          do:  ${h.steps}\n          see: ${h.expect}` : '          (nobody wrote how to try it: ask Buddy for it)');
-    }
-    if (!any) o.push('     (the change has no acceptance criteria written)');
-    const excl = records.flatMap(r => r.data?.excludes || []); if (excl.length) o.push(`   Not included: ${excl.map(e => e.text).join('; ')}`);
+    const tried = tryLines(records); o.push(...(tried.length ? tried : ['     (the change has no acceptance criteria written)']));
+    const excl = [...new Map(records.flatMap(r => r.data?.excludes || []).map(e => [flat(e.text), e.text])).values()]; if (excl.length) o.push(`   Not included: ${excl.join('; ')}`);
     const ev = x.evidence.filter(e => records.some(r => r.id === e.slice)).sort((a, b) => String(a.when).localeCompare(String(b.when))).pop();
     const found = [];
     for (const reason of ev?.reasons || []) found.push(reason);

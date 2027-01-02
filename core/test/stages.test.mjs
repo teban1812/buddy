@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { startSlice, startMilestone } from '../src/slicestore.mjs';
 import { loadBoard, boardText, boardHtml, stagesText, STAGE_WORDS } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
-import { stagesText as panelStages, STAGE_WORDS as PANEL_WORDS, countOf, isLong } from '../../panel/claude/hooks/words.js';
+import { milestoneText, STAGE_WORDS as PANEL_WORDS, waitsOf, isLong } from '../../panel/claude/hooks/words.js';
 import { fromBoard } from '../../panel/antigravity/src/view.js';
 
 // Each milestone in its stages, from the records (show-three-stages-from-records): the board counts a milestone's changes, and the backlog's, in four stages
@@ -81,13 +81,13 @@ test('AC3: the board text, its page, the digest and both panels show the same co
   assert.ok(boardHtml(b).includes(line) && boardHtml(b).includes(stagesText(s, 'es')), 'the milestone\'s card on the page');
   const dg = digestText(digest(d, NOW)); assert.ok(dg.includes(`milestone First release [${m.id}]: ${line}`)); assert.ok(dg.includes(`no milestone: ${stagesText(b.backlog_stages)}`));
   const json = JSON.parse(JSON.stringify(b));   // the panels read `buddy board --json`; register.tsx reads it as view.js does (core/test/panelantigravity.test.mjs)
-  for (const l of ['en', 'es']) { const p = fromBoard(json, l).milestone; assert.deepEqual(p.stages, s); assert.equal(p.stages && panelStages(p.stages, l), stagesText(s, l)); }
+  for (const l of ['en', 'es']) assert.deepEqual(fromBoard(json, l).milestone.stages, s);   // the panels word them as one sentence (order-panel-by-what-waits, AC5)
   assert.deepEqual(fromBoard(json, 'en').milestone.groups, { done: 1, owner: 2, agent: 3, define: 2 }, 'the bar is drawn from the same counts');
 });
 
 test('AC3: the panels word the stages as core does (their copy of the words is the same)', () => {
   const s = { spec: 3, dev: 1, built: 0, done: 4, total: 8 };
-  for (const l of ['en', 'es']) { assert.deepEqual(PANEL_WORDS[l], STAGE_WORDS[l]); assert.equal(panelStages(s, l), stagesText(s, l)); }
+  for (const l of ['en', 'es']) { assert.deepEqual(PANEL_WORDS[l], STAGE_WORDS[l]); for (const k of ['spec', 'dev', 'done']) assert.ok(milestoneText(s, l).includes(`${s[k]} ${STAGE_WORDS[l][k]}`) === s[k] > 0, k); }
   assert.equal(stagesText(s), '3 of 8 in specification · 1 of 8 in development · 0 of 8 built, not accepted · 4 of 8 in verification or done');
 });
 
@@ -95,8 +95,9 @@ test('A2: the panels count a group of changes from the board\'s data, not from t
   const d = repo(); const m = startMilestone({ repo: d, title: 'First release', name: 'mvp', request: 'r', ...goal, now: at('2026-12-01T10:00:00Z') });
   for (const t of ['One', 'Two', 'Three', 'Four']) { const r = startSlice({ repo: d, title: t, request: 'r', ...goal, milestone: m.id, now: at('2026-12-01T10:00:00Z') }); fs.writeFileSync(r.file, fs.readFileSync(r.file, 'utf8').replace(/^status: .*$/m, 'status: delivered')); }
   const g = loadBoard(d, NOW).view.find(w => w.ref === m.id);
-  assert.equal(g.count, 4); assert.equal(countOf(g), 4); assert.equal(isLong([g]), true);
+  const count = view => waitsOf({ view }).changes;
+  assert.equal(g.count, 4); assert.equal(count([g]), 4); assert.equal(isLong(waitsOf({ view: [g] })), true);
   const reworded = { ...g, text: 'First release: four changes are ready for you to try' };   // a line reworded tomorrow still counts the same
-  assert.equal(countOf(reworded), 4);
-  assert.equal(countOf(fromBoard(JSON.parse(JSON.stringify({ ...loadBoard(d, NOW), view: [reworded] })), 'en').waiting[0]), 4, 'the panel keeps the count when it reads the board');
+  assert.equal(count([reworded]), 4);
+  assert.equal(fromBoard(JSON.parse(JSON.stringify({ ...loadBoard(d, NOW), view: [reworded] })), 'en').waits.changes, 4, 'the panel keeps the count when it reads the board');
 });

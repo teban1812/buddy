@@ -62,7 +62,7 @@ test('the server lists its two tools and its one page, and the page is served as
     const page = (await call('resources/read', { uri: 'ui://buddy/panel.html' })).result.contents[0];
     assert.equal(page.mimeType, 'text/html;profile=mcp-app');
     assert.match(page.text, /^<!doctype html>/); assert.match(page.text, /<script>/);
-    assert.ok(page.text.includes('sendMessage') && page.text.includes('buddy_board') && page.text.includes('buddy_open_board') && page.text.includes('3e4') && page.text.includes('visibilitychange'), 'the page sends messages, calls both tools and refreshes every 30 s while shown');
+    assert.ok(page.text.includes('sendMessage') && page.text.includes('buddy_board') && page.text.includes('buddy_open_board') && page.text.includes('6e4') && page.text.includes('visibilitychange'), 'the page sends messages, calls both tools and refreshes every minute while shown');
     assert.ok(!page.text.includes('/Users/'), 'no personal folder in the page');
     // The audit's findings (docs/research/2026-11-23-buddy-mod-ux-audit.md): the page follows the host's theme, keeps focus by key, declares its language,
     // names each Ask button by its change, announces messages and labels the time. Read from the page's text: no browser runs here.
@@ -79,7 +79,7 @@ test('buddy_board answers the short view from the board, in English, and in Span
     assert.equal(s.lang, 'en'); assert.equal(s.error, null);
     assert.deepEqual(s.milestone, { id: 'm', title: 'Version 1', stages: { spec: 1, dev: 1, built: 1, done: 2, total: 5 }, groups: { done: 2, owner: 1, agent: 1, define: 1 } });   // a board with no stages: its groups stand for them
     assert.deepEqual(s.current[0], { id: 'a', title: 'Piece A', of: { title: 'The change', n: 1, total: 1 }, done: 1, total: 4, status: '' });
-    assert.equal(s.next.title, 'Next one'); assert.equal(s.waiting[0].ref, 'save-books');
+    assert.equal(s.next.title, 'Next one'); assert.equal(s.waits.groups[0].changes[0].id, 'save-books');
   });
   const home = tmp('panelag-es-'); fs.writeFileSync(path.join(home, 'environment.json'), '{"language":"es"}');
   await session(d, { BUDDY_HOME: home }, async call => assert.equal((await call('tools/call', { name: 'buddy_board', arguments: {} })).result.structuredContent.lang, 'es'));
@@ -127,8 +127,8 @@ test('the panel shares Claude Code\'s finder and words (one source) and follows 
   // Copied from register.tsx, so they must not drift: the rules that choose what a button asks, and how the board's lines become the view.
   const claude = fs.readFileSync(path.join(PLUGIN, '..', 'claude', 'hooks', 'register.tsx'), 'utf8');
   const mine = fs.readFileSync(path.join(PLUGIN, 'src', 'view.js'), 'utf8');
-  const rules = s => [...s.matchAll(/^\s*(?:if \(w\.kind[^\n]*|const (?:open|n|q|what|pieces|steps|rows) = [^\n]*|waiting: [^\n]*|current: [^\n]*|next: [^\n]*|milestone: [^\n]*)/gm)].map(m => m[0].trim().replace(/: Snapshot|: Waiting|: Lang|[ ]as const/g, '').replace(/\s+/g, ' ').replace(/;$/, ''));
-  for (const line of rules(mine)) if (/ms\.find|b\.next|b\.view/.test(line)) assert.ok(rules(claude).includes(line), `drifted from panel/claude/hooks/register.tsx: ${line}`);
+  const rules = s => [...s.matchAll(/^\s*(?:if \(w\.kind[^\n]*|const (?:open|n|q|what|pieces|steps|rows) = [^\n]*|waits: [^\n]*|current: [^\n]*|next: [^\n]*|milestone: [^\n]*)/gm)].map(m => m[0].trim().replace(/: Snapshot|: Waiting|: Lang|[ ]as const/g, '').replace(/\s+/g, ' ').replace(/;$/, ''));
+  for (const line of rules(mine)) if (/ms\.find|b\.next|waitsOf/.test(line)) assert.ok(rules(claude).includes(line), `drifted from panel/claude/hooks/register.tsx: ${line}`);
   assert.ok(claude.includes('q[actOf(w)]') && mine.includes('q[actOf(w)]'), 'both choose the request by the one classification, actOf (R259)');
 });
 
@@ -207,43 +207,13 @@ test('each panel\'s missing-program message names how to install Buddy in its to
   assert.ok(bundle.includes('agy plugin install <ruta del repositorio de Buddy>/core'), 'Antigravity bundle carries its install command in ES');
 });
 
-// fold-waiting-list-in-panel: Antigravity's page folds a long list with Claude Code's own rules (words.js), so both panels fold, count, group and remember alike.
-test('Antigravity\'s page folds more than three things behind one line, groups them by kind and keeps the fold until something new waits, with Claude Code\'s rules', async () => {
-  const { isLong, byKind, foldOf, summaryOf, headOf } = await import(pathToFileURL(path.join(CLAUDE, 'words.js')).href);
-  const a = (ref, kind = 'accept', text = `try and accept: ${ref} [${ref}]`) => ({ kind, text, ref });
-  const five = [a('save-books'), a('q1', 'answer', 'answer: Which database? [q1]'), a('export-csv'), a('s1.md', 'step', 's1.md, the record of the step s1, waits for your approval'), a('v2', 'accept', 'accept the milestone: Version 2 [v2]')];
-  assert.equal(summaryOf(five, 'en'), '5 wait for you: 3 to accept, 1 question, 1 approval');
-  assert.equal(summaryOf(five, 'es'), '5 esperan por ti: 3 por aceptar, 1 pregunta, 1 aprobación');
-  assert.deepEqual(byKind(five).map(g => [headOf(g, 'en'), g.lines.map(w => w.ref)]), [['To accept (3)', ['save-books', 'export-csv', 'v2']], ['Question (1)', ['q1']], ['Approval (1)', ['s1.md']]]);
-  assert.equal(isLong(five), true); assert.equal(isLong(five.slice(0, 3)), false, 'three or fewer show as before');
-  let f = foldOf(null, five); assert.equal(f.open, false, 'a long list starts folded');
-  f = foldOf({ ...f, open: true }, five.slice(1)); assert.equal(f.open, true, 'a refresh with nothing new keeps it unfolded');
-  assert.equal(foldOf(f, [...five.slice(1), a('q2', 'answer', 'answer: Which host? [q2]')]).open, false, 'something new folds it again');
+// fold-waiting-list-in-panel, as order-panel-by-what-waits left it: both panels count and fold with the one reading of words.js (tested in panelorder.test.mjs).
+test('both panels read what waits with the one reading of words.js, and the bundle carries it', async () => {
+  for (const f of [path.join(PLUGIN, 'src', 'view.js'), path.join(CLAUDE, 'register.tsx')]) assert.ok(fs.readFileSync(f, 'utf8').includes('waits: waitsOf(b)'), f);
   const page = fs.readFileSync(path.join(PLUGIN, 'src', 'page.js'), 'utf8');
-  for (const name of ['isLong', 'byKind', 'foldOf', 'summaryOf', 'headOf']) assert.ok(page.includes(`${name}(`), `the page uses words.js ${name}`);
+  for (const name of ['isLong', 'foldOf', 'alsoText', 'milestoneText', 'idleText']) assert.ok(page.includes(`${name}(`), `the page uses words.js ${name}`);
   const bundle = fs.readFileSync(path.join(PLUGIN, 'dist', 'server.mjs'), 'utf8');
-  assert.ok(bundle.includes('esperan por ti') && bundle.includes('wait for you: ') && bundle.includes('aria-expanded'), 'the bundle is current');
-});
-
-// count-milestone-changes-in-panel-fold: each change of a milestone's group counts as one thing (its number and each line under it), so one group of 19 folds,
-// and folded its Review the milestone button stays (heldOf); Antigravity's page uses the same rules.
-test('a milestone\'s group of many changes folds, each change counted, with the group\'s own button kept for the folded view, in both panels', async () => {
-  const { isLong, byKind, summaryOf, countOf, heldOf } = await import(pathToFileURL(path.join(CLAUDE, 'words.js')).href);
-  const group = (n, under = []) => ({ kind: 'accept', ref: 'pe', count: n, text: `Primera entrega [pe]: ${n} changes wait for your acceptance (see each and answer: buddy milestone review pe)`,
-    under: under.map(r => ({ kind: 'accept', text: `try and accept: ${r} [${r}] (1 departure from the prototype to decide)`, ref: r })) });
-  assert.equal(isLong([group(19)]), true, 'one line of 19 changes folds');
-  assert.equal(summaryOf([group(19)], 'en'), '19 wait for you: 19 to accept');
-  assert.equal(summaryOf([group(19)], 'es'), '19 esperan por ti: 19 por aceptar');
-  assert.equal(countOf(group(19, ['a1', 'a2'])), 21, 'the lines under a group are changes too');
-  const q = { kind: 'answer', text: 'answer: Which database? [q1]', ref: 'q1' };
-  assert.deepEqual(byKind([group(19, ['a1']), q]).map(g => [g.kind, g.n]), [['accept', 20], ['answer', 1]]);
-  assert.deepEqual(heldOf([group(19, ['a1']), q]).map(w => w.ref), ['pe'], 'folded, only the group\'s own button stays');
-  const outside = { kind: 'accept', ref: null, count: 2, text: 'Outside any milestone: 2 changes wait for your acceptance (see them: buddy slice list, then buddy slice accept-card <change>)' };
-  assert.equal(countOf(outside), 2); assert.equal(isLong([group(2), q]), false, 'three or fewer show as before');
-  const page = fs.readFileSync(path.join(PLUGIN, 'src', 'page.js'), 'utf8');
-  assert.ok(page.includes('heldOf('), 'the page keeps the group\'s button when folded');
-  const bundle = fs.readFileSync(path.join(PLUGIN, 'dist', 'server.mjs'), 'utf8');
-  assert.ok(bundle.includes('changes wait for your acceptance/'), 'the bundle is current');
+  assert.ok(bundle.includes('cambios esperan por ti') && bundle.includes('changes wait for you') && bundle.includes('aria-expanded'), 'the bundle is current');
 });
 
 // ask-board-only-while-shown: the page itself runs here, with its host, its document and its timer stood in for (no browser, no package): its own
@@ -260,13 +230,13 @@ async function runPage() {
     callServerTool({ arguments: args }) { return new Promise((resolve, reject) => calls.push({ args, resolve, reject })); }
   }
   let ids = 0;
-  const env = { ...words, ask, App, applyDocumentTheme() {}, applyHostStyleVariables() {}, document, CSS: { escape: x => x }, setInterval: (f, ms) => { timers.set(++ids, { f, ms }); return ids; }, clearInterval: id => timers.delete(id) };
+  const env = { ...words, ask, App, applyDocumentTheme() {}, applyHostStyleVariables() {}, document, CSS: { escape: x => x }, performance: { now: () => 0 }, setTimeout: (f, ms) => { timers.set(++ids, { f, ms }); return ids; }, clearTimeout: id => timers.delete(id) };
   new Function(...Object.keys(env), src)(...Object.values(env));
   const settle = () => new Promise(r => setImmediate(r));
-  const snapshot = { lang: 'en', error: null, projectName: 'p', project: '/p', projects: [{ path: '/p', name: 'p' }, { path: '/q', name: 'q' }], current: [], next: null, milestone: null, waiting: [], version: 'Buddy 1' };
+  const snapshot = { lang: 'en', error: null, projectName: 'p', project: '/p', projects: [{ path: '/p', name: 'p' }, { path: '/q', name: 'q' }], current: [], next: null, milestone: null, waits: words.waitsOf({}), version: 'Buddy 1' };
   return {
     calls, settle,
-    tick: async () => { assert.deepEqual([...timers.values()].map(t => t.ms), [30_000], 'one timer, of 30 s'); for (const t of timers.values()) t.f(); await settle(); },
+    tick: async () => { assert.deepEqual([...timers.values()].map(t => t.ms), [60_000], 'one timer, of a minute'); for (const t of [...timers.values()]) t.f(); await settle(); },   // a copy: a tick may set the next timer
     answer: async (i = calls.length - 1) => { calls[i].resolve({ structuredContent: snapshot }); await settle(); },
     fail: async () => { calls.at(-1).reject(new Error('timed out')); await settle(); },
     show: async hidden => { document.hidden = hidden; heard.visibilitychange(); await settle(); },
@@ -275,7 +245,7 @@ async function runPage() {
   };
 }
 
-test('hidden, the page does not ask for the board; shown again, it asks at once and then every 30 seconds', async () => {
+test('hidden, the page does not ask for the board; shown again, it asks at once and then every minute', async () => {
   const p = await runPage(); await p.settle(); await p.answer();
   await p.tick(); assert.equal(p.calls.length, 2); await p.answer();
   await p.show(true); await p.tick(); await p.tick();

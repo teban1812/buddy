@@ -12,7 +12,7 @@ import { loadBoard, boardText, boardHtml } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
 import { milestoneReview } from '../src/review.mjs';
 import { reviewerPrompt, checkpoint } from '../src/checkpoint.mjs';
-import { byKind, es } from '../../panel/claude/hooks/words.js';
+import { waitsOf, es } from '../../panel/claude/hooks/words.js';
 import { withWays } from './_ready.helper.mjs';
 
 const BUDDY = fileURLToPath(new URL('../bin/buddy.mjs', import.meta.url));
@@ -52,7 +52,7 @@ test('AC1: a question that stops the work goes before the others and says so, on
   assert.match(boardText(board), /Waiting for you \(5\)\n  - answer \(it stops the work\): Which database\?/);
   assert.equal(es(board.waiting[0].text).startsWith('responde (detiene el trabajo): '), true);
   assert.match(boardHtml(board), /<span class="do">[^\n]*it stops the work/);
-  assert.equal(byKind(board.view)[0].kind, 'answer', 'the panel keeps its group first when it folds by kind');
+  assert.equal(waitsOf(board).first[0].ref, stop.id, 'the panel puts it first, with its button, without unfolding');
 });
 
 test('AC2: a decision that names an open question is listed only as that question; one that names none still is', () => {

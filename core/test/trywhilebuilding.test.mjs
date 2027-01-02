@@ -112,12 +112,12 @@ test('AC4, the example that meets it: the board shows the delivered changes wait
   assert.equal(untriedText(b.untried), line); assert.ok(boardText(b).includes(`\n${line}\n`));
   const page = boardHtml(b); assert.ok(page.includes(line)); assert.ok(page.includes('Cambios entregados que esperan ser probados: 3 de 5'));
   assert.ok(digestText(digest(d, NOW)).includes(line));
-  assert.equal(fromBoard(b, 'en').untried, line); assert.equal(fromBoard(b, 'es').untried, 'Cambios entregados que esperan ser probados: 3 de 5');
+  assert.equal(panelText(fromBoard(b, 'en').untried, 'en'), line); assert.equal(panelText(fromBoard(b, 'es').untried, 'es'), 'Cambios entregados que esperan ser probados: 3 de 5');
 });
 
 test('AC4, the example that does not meet it: with nothing waiting to be tried no count is shown; at the limit the owner\'s own setting says so', () => {
   const none = fs.mkdtempSync(path.join(os.tmpdir(), 'untried-')); fs.mkdirSync(path.join(none, 'docs')); G(none, 'init', '-q', '-b', 'main');
-  const b0 = loadBoard(none, NOW); assert.deepEqual(b0.untried, { count: 0, limit: 5 }); assert.doesNotMatch(boardText(b0), /waiting to be tried/); assert.equal(fromBoard(b0, 'en').untried, '');
+  const b0 = loadBoard(none, NOW); assert.deepEqual(b0.untried, { count: 0, limit: 5 }); assert.doesNotMatch(boardText(b0), /waiting to be tried/); assert.equal(fromBoard(b0, 'en').untried, null);
   const b = loadBoard(project('At most 3 delivered changes wait to be tried.'), NOW);
   assert.deepEqual(b.untried, { count: 3, limit: 3 }); assert.ok(boardText(b).includes('Delivered changes waiting to be tried: 3 of 3 · at the limit'));
 });

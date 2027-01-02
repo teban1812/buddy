@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Item, Snapshot, Waiting } from '../types'
+import type { Change, Item, Snapshot, Waiting } from '../types'
 import { SCRIPT } from './find.js'
-import { TEXT, GROUPS, groupsOf, stagesOf, es, lang, shown, actOf, isLong, heldOf, byKind, foldOf, summaryOf, headOf, checksLine, changeChecksOf, reworkLine, untriedLine, versionLine, libraryLine } from './words.js'
+import { TEXT, GROUPS, groupsOf, stagesOf, milestoneText, es, lang, shown, actOf, waitsOf, isLong, foldOf, alsoText, numbersOf, untriedOf, untriedText, idleText, versionLine, libraryLine } from './words.js'
 import type { Fold, Groups, Lang, Stages } from './words.js'
 
 // Claude Code's panel of the change `buddy-mod`: it reads Buddy's board (`buddy board --json`) and holds no logic of its own. Its buttons
@@ -12,10 +12,14 @@ import type { Fold, Groups, Lang, Stages } from './words.js'
 // mod API gives a mod no language of the viewer to follow.
 const PANE = 'buddy-panel'
 const TITLE = 'Buddy'
-const EVERY_MS = 30_000
-const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-12' })
-// Whether a long list of what waits is unfolded, and the lines the last reading had: it stays as the owner left it until a new line arrives (words.js foldOf).
-const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape: 'fold-1' })
+// While shown it asks again every minute, and waits at least ten times what the last answer took, at most ten minutes.
+const EVERY_MS = 60_000
+const AT_MOST_MS = 600_000
+const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-13' })
+// Whether what waits is unfolded change by change, which changes are open and the lines the last reading had: it stays as the owner left it until a new line arrives (words.js foldOf).
+const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape: 'fold-2' })
+// Whether the rework and the check times are unfolded: they start folded each time the panel opens.
+const numbers = atom({ plugin: 'buddy-panel', key: 'numbers' } as const, false, { shape: 'numbers-1' })
 
 // Buddy's program is found by hooks/find.js (a small Node program: see there). `json` reads the board; `open` writes its full page and opens it.
 const FIND = ['node', '-e', SCRIPT, 'json']
@@ -40,7 +44,7 @@ type Board = {
   slices?: { id: string; title: string; change?: string | null; rank?: number; steps?: { done: number; total: number }; milestone?: string | null; status?: string; check_times?: unknown }[]
 }
 
-const empty = (error: Snapshot['error'], l: Lang): Snapshot => ({ at: '', lang: l, projectName: '', current: [], next: null, milestone: null, waiting: [], error })
+const empty = (error: Snapshot['error'], l: Lang): Snapshot => ({ at: '', lang: l, projectName: '', current: [], next: null, milestone: null, waits: waitsOf({}), error })
 
 // What a piece belongs to: its change's title and its place among the change's pieces, in the board's order.
 function pieceOf(b: Board, id: string, change: string | null | undefined): Item['of'] {
@@ -56,10 +60,6 @@ function item(b: Board, id: string, title: string, change: string | null | undef
   return { id, title, of: pieceOf(b, id, change), done: steps?.done ?? 0, total: steps?.total ?? 0, status }
 }
 
-// What waits for the owner is the board's own list as it says it: `view` (a change once, several of a hito in one line, with what each needs
-// under it), else `waiting`. The panel adds nothing and drops nothing.
-const lines = (ws: Waiting[]): Waiting[] => ws.map(w => ({ kind: w.kind, text: w.text, ref: w.ref ?? null, ...(w.count ? { count: w.count } : {}), under: lines(w.under ?? []) }))
-
 function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
   const ms = b.milestones ?? []
   const open = ms.find(m => m.status === 'building') ?? ms.find(m => m.status !== 'accepted') ?? null
@@ -71,9 +71,11 @@ function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
     current: (b.current ?? []).map(c => item(b, c.id, c.title, c.change)),
     discovery: b.discovery ?? null,
     next: !n ? null : n.kind === 'milestone' ? { ...item(b, n.id, n.title, null, 'waits'), label: 'milestone' } : item(b, n.id, n.title, n.change?.id, n.status),
-    milestone: open ? { id: open.id, title: open.title, stages: stagesOf(open), groups: groupsOf(open), ...(t => (t ? { rework: t } : {}))(reworkLine(open, l)), ...(open.check_times ? { checks: checksLine(open, l), changeChecks: changeChecksOf(b, open, l) } : {}) } : null,
-    waiting: lines(b.view ?? b.waiting ?? []),
-    untried: untriedLine(b, l),
+    milestone: open ? { id: open.id, title: open.title, stages: stagesOf(open), groups: groupsOf(open) } : null,
+    // What waits, read from the board's own lines: the panel adds nothing and drops nothing.
+    waits: waitsOf(b),
+    untried: untriedOf(b),
+    numbers: numbersOf(b, open, l),
     version: versionLine(b, l),
     library: libraryLine(b, l),
     error: null,
@@ -88,9 +90,6 @@ function ask(w: Waiting, l: Lang): string {
   const v = q[actOf(w)]
   return typeof v === 'function' ? v(what) : v
 }
-// The board's lines in the order it gives them, a group's own lines right under it, each with how deep it sits.
-const flat = (ws: Waiting[], depth = 0): { w: Waiting; depth: number }[] => ws.flatMap(w => [{ w, depth }, ...flat(w.under ?? [], depth + 1)])
-
 // Completed cells of a 10-cell step bar, clamped to [0, n]. Uses the same uniform CELL glyph as the milestone bar so every cell has one size on Windows.
 const stepFull = (done: number, total: number, n = 10) => (total > 0 ? Math.min(n, Math.max(0, Math.round((n * done) / total))) : 0)
 // The open milestone's bar (R285): ten cells of one glyph, each group in the colour of its group on the board page (the theme's own green, orange, blue
@@ -151,25 +150,32 @@ const askLabel = (it: Waiting, l: Lang) => cut(`${TEXT[l].act[actOf(it)]}: ${it.
 const clock = (iso: string, l: Lang) => (iso ? `${UPDATED[l]} ${new Date(iso).toLocaleTimeString(TEXT[l].time, { hour: '2-digit', minute: '2-digit' })}` : '')
 
 let fallbackProject = ''
+// What the last answer took sets how long the next one waits.
+let wait = EVERY_MS
 async function query($: EngineInterface, find: string[]): Promise<void> {
-  let snap: Snapshot
+  const began = await $.clock.now()
+  let snap: Snapshot | null = null   // null: the board did not answer
   let l: Lang = 'en'
   try {
-    const [r, g] = await Promise.all([$.process.run(find, { timeoutMs: find === CHECK ? 180_000 : 60_000 }), $.process.run(LANGUAGE, { timeoutMs: 10_000 }).catch(() => null)])
+    const [r, g] = await Promise.all([
+      $.process.run(find, { timeoutMs: find === CHECK ? 180_000 : 60_000 }).catch(() => null),
+      $.process.run(LANGUAGE, { timeoutMs: 10_000 }).catch(() => null),
+    ])
     l = lang((g?.stdout ?? '').trim())
-    if (r.exitCode === 3) snap = empty({ code: 'noBuddy' }, l)
-    else if (r.exitCode === 4) snap = empty({ code: 'noProgram' }, l)
-    else if (r.exitCode !== 0) snap = empty({ code: 'noAnswer', detail: (r.stderr || r.stdout).trim().slice(0, 200) }, l)
-    else snap = fromBoard(JSON.parse(r.stdout) as Board, l, fallbackProject)
-  } catch (err) {
-    snap = empty({ code: 'noAnswer', detail: String(err).slice(0, 200) }, l)
+    if (r?.exitCode === 3) snap = empty({ code: 'noBuddy' }, l)
+    else if (r?.exitCode === 4) snap = empty({ code: 'noProgram' }, l)
+    else if (r?.exitCode === 0) snap = fromBoard(JSON.parse(r.stdout) as Board, l, fallbackProject)
+  } catch {
+    snap = null
   }
-  await update($, snapshot, () => snap)
-  if (!snap.error) await update($, fold, f => foldOf(f, snap.waiting))
+  wait = Math.min(AT_MOST_MS, Math.max(EVERY_MS, 10 * ((await $.clock.now()) - began)))
+  // With no answer the panel keeps what it showed, marked as not updated; only one that never had an answer says it failed.
+  await update($, snapshot, was => snap ?? (was && was.error?.code !== 'noAnswer' ? { ...was, stale: true } : empty({ code: 'noAnswer' }, l)))
+  if (snap && !snap.error) await update($, fold, f => foldOf(f, snap.waits))
 }
 
 // One query of the board at a time, whoever asks: asked while one runs, the caller gets that one. A press of the check button is kept and asked
-// when it ends, since the running query may not be a check.
+// when it ends, since the running query may not be a check. When it ends, the next one is counted from there.
 let running: Promise<void> | null = null
 let checkWaits = false
 function refresh($: EngineInterface, find = FIND): Promise<void> {
@@ -186,6 +192,7 @@ function refresh($: EngineInterface, find = FIND): Promise<void> {
       }
     } finally {
       running = null
+      if (tick) schedule($)
     }
   })()
   return running
@@ -212,20 +219,31 @@ async function isShown($: EngineInterface): Promise<boolean> {
   }
 }
 
-// The refresh every 30 seconds, while the panel is shown. A reload of the mod runs `register` again in a fresh copy (its old timer stops) and may or may not raise
+// The refresh while the panel is shown. A reload of the mod runs `register` again in a fresh copy (its old timer stops) and may or may not raise
 // `session.start` again, so the timer is also started from the first thing the panel does (a command, a drawing): `ensure` starts it when
-// this copy has none, `restart` (session.start) always replaces it, so there is never more than one.
+// this copy has none, `schedule` always replaces it, so there is never more than one.
 let tick: { cancel: () => void } | null = null
 let away = false   // the last tick found the panel not shown: its next drawing asks at once
-function restart($: EngineInterface): void {
+function schedule($: EngineInterface): void {
   tick?.cancel()
-  tick = $.clock.every(EVERY_MS, async () => {
+  tick = $.clock.after(wait, async () => {
     away = !(await isShown($))
-    if (!away) await refresh($)
+    if (away) schedule($)
+    else await refresh($)
   })
 }
 function ensure($: EngineInterface): void {
-  if (!tick) restart($)
+  if (!tick) schedule($)
+}
+
+// One name and one figure: the name wraps and the figure stays on its right, whole.
+function pair(Box: any, Text: any, key: string, name: any, figure: string) {
+  return (
+    <Box key={key} flexDirection="row" justifyContent="space-between" columnGap={1}>
+      <Box flexShrink={1}>{name}</Box>
+      {figure !== '' && <Box flexShrink={0}><Text dimColor>{figure}</Text></Box>}
+    </Box>
+  )
 }
 
 export const register: Register = on => {
@@ -234,11 +252,12 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     fallbackProject = e.cwd ? e.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '' : ''
+    await update($, numbers, () => false)
     await $.command.register({ name: 'buddy-panel', description: 'Show what Buddy is building and what waits for you in a panel' })
     void (async () => {
       await refresh($)
       if ((await read($, snapshot))?.error?.code === 'noBuddy') return
-      restart($)
+      schedule($)
       void $.ui.open({ id: PANE, title: TITLE })
     })()
     return started
@@ -246,6 +265,7 @@ export const register: Register = on => {
 
   on('command.run', { command: 'buddy-panel' }, async $ => {
     ensure($)
+    await update($, numbers, () => false)
     away = false   // this command reads the board itself, so the drawing its open raises does not ask a second time
     await $.ui.open({ id: PANE, title: TITLE })
     await refresh($)
@@ -255,11 +275,11 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     ensure($)
-    // Shown again after a tick that skipped it: ask now and count the 30 seconds from here. Asked from a timer, since a drawing may not write
+    // Shown again after a tick that skipped it: ask now and count the wait from here. Asked from a timer, since a drawing may not write
     // state; `away` is already false when the answer redraws the pane, so this does not loop.
     if (away && (await isShown($))) {
       away = false
-      restart($)
+      schedule($)
       $.clock.after(0, () => refresh($))
     }
     const s = await read($, snapshot)
@@ -268,88 +288,130 @@ export const register: Register = on => {
     if (!s) return <Text dimColor>{TEXT.en.reading}</Text>
     const l = s.lang
     const w = TEXT[l]
-    const open = !!(await read($, fold) as Fold | null)?.open
-    // Keyed by the change (its ref), not its place: a surface keeps the focus ring on the key across a redraw, so a line that leaves or arrives must not move it to another change.
-    const button = (it: Waiting, n: string) => (
-      <Button key={`ask-${it.kind}-${it.ref ?? n}`} label={askLabel(it, l)} variant="primary" onPress={() => fill(ask(it, l))}>
-        {w.act[actOf(it)]}
-      </Button>
-    )
-    // Each line with its button, as the board gives them, a group's own lines right under it.
-    const rows = (ws: Waiting[], tag = '') => flat(ws).map(({ w: it, depth }, i) => (
-      <Box key={`w${tag}${i}`} flexDirection="column" paddingLeft={2 * depth}>
-        <Text>{cut(shown(it.text, l))}</Text>
-        {button(it, `n${tag}${i}`)}
-      </Box>
-    ))
     if (s.error) {
       return (
         <Box flexDirection="column" gap={1}>
-          <Text>{s.error.code === 'noAnswer' ? w.noAnswer(s.error.detail ?? '') : w[s.error.code]}</Text>
+          <Text>{w[s.error.code]}</Text>
           <Button key="refresh" onPress={() => refresh($)}>{w.refresh}</Button>
         </Box>
       )
     }
+    const f = await read($, fold) as Fold | null
+    const open = !!f?.open
+    const opened = f?.opened ?? []
+    const unfolded = await read($, numbers)
+    // Keyed by the change (its ref), not its place: a surface keeps the focus ring on the key across a redraw, so a line that leaves or arrives must not move it to another change.
+    const button = (it: Waiting, n: string, key = `ask-${it.kind}-${it.ref ?? n}`) => (
+      <Button key={key} label={askLabel(it, l)} variant="primary" onPress={() => fill(ask(it, l))}>
+        {w.act[actOf(it)]}
+      </Button>
+    )
+    // Each line with its button, as the board gives it.
+    const line = (it: Waiting, n: string, key?: string) => (
+      <Box key={`w-${n}`} flexDirection="column">
+        <Text>{cut(shown(it.text, l))}</Text>
+        {button(it, n, key)}
+      </Box>
+    )
+    const waits = s.waits
+    const long = isLong(waits)
+    const toggle = (id: string) => update($, fold, was => {
+      const now = was ?? foldOf(null, waits)
+      return { ...now, opened: now.opened.includes(id) ? now.opened.filter(x => x !== id) : [...now.opened, id] }
+    })
+    // A change: its name and how many decisions it holds; open, its decisions and its buttons. With little waiting every change is open.
+    const change = (c: Change) => {
+      const isOpen = !long || opened.includes(c.id)
+      const figure = [c.decisions ? w.decisionsN(c.decisions) : '', c.unfinished ? w.unfinished : ''].filter(Boolean).join(' · ')
+      return (
+        <Box key={`g-${c.id}`} flexDirection="column" paddingLeft={2}>
+          {pair(Box, Text, `h-${c.id}`, <Text>{c.title}</Text>, figure)}
+          {long && <Button key={`open-${c.id}`} label={cut(`${isOpen ? w.hide : w.see}: ${c.title}`, 30)} onPress={() => toggle(c.id)}>{isOpen ? w.hide : w.see}</Button>}
+          {isOpen && <Box flexDirection="column" paddingLeft={2}>{c.lines.map((it, i) => line(it, `${c.id}-${i}`))}</Box>}
+        </Box>
+      )
+    }
+    const idle = s.current.length === 0 && !s.next && !s.discovery
+    const figures = (title: string, rows: [string, string][], tag: string) => rows.length > 0 && (
+      <Box flexDirection="column">
+        <Text bold>{title}</Text>
+        {rows.map(([name, figure], i) => pair(Box, Text, `${tag}-${i}`, <Text>{name}</Text>, figure))}
+      </Box>
+    )
 
     return (
       <Box flexDirection="column" gap={1}>
         {s.projectName && <Text dimColor bold>{s.projectName}</Text>}
+
+        <Box flexDirection="column" gap={1}>
+          <Text bold>{waits.changes ? w.headline(waits.changes) : w.waits}</Text>
+          {waits.things === 0 && <Text dimColor>{w.nothingWaits}</Text>}
+          {/* What stops the work and the questions go first, each with its button. */}
+          {waits.first.map((it, i) => line(it, `first-${i}`, it.kind === 'accept' ? `ask-stop-${it.ref}` : undefined))}
+          {waits.groups.map(g => (
+            <Box key={`m-${g.id ?? 'none'}`} flexDirection="column">
+              {pair(Box, Text, `mh-${g.id ?? 'none'}`, <Text bold>{g.title ?? w.loose}</Text>, w.changesN(g.n))}
+              {g.decisions > 0 && <Text dimColor>{w.inside(g.decisions)}</Text>}
+              {g.button && button(g.button, 'outside')}
+              {(!long || open) && g.changes.map(change)}
+            </Box>
+          ))}
+          {long && !open && waits.also.length > 0 && <Text dimColor>{alsoText(waits, l)}</Text>}
+          {(!long || open) && waits.others.map((it, i) => line(it, `other-${i}`))}
+          {long && (waits.groups.length > 0 || waits.others.length > 0) && (
+            <Button key="fold" onPress={() => update($, fold, was => ({ ...(was ?? foldOf(null, waits)), open: !was?.open }))}>{open ? w.fold : w.unfold}</Button>
+          )}
+        </Box>
+
         {s.milestone && (
           <Box flexDirection="column">
             <Text>
-              <Text bold>{w.milestone} </Text>{s.milestone.title}
+              <Text bold>{w.milestone}: </Text>{s.milestone.title}
             </Text>
             <Text>
               {(c => GROUPS.filter(k => c[k] > 0).map(k => (
                 <Text key={`m-${k}`} color={COLOR[k]}>{CELL.repeat(c[k])}</Text>
-              )))(cells(s.milestone.groups))}{' '}
-              {w.progress(s.milestone.stages)}
+              )))(cells(s.milestone.groups))}
             </Text>
-            {s.milestone.rework && <Text dimColor>{s.milestone.rework}</Text>}
-            {s.milestone.checks && <Text dimColor>{s.milestone.checks}</Text>}
-            {(s.milestone.changeChecks ?? []).map((t, i) => <Text key={`ct-${i}`} dimColor>{`  ${t}`}</Text>)}
+            <Text>{milestoneText(s.milestone.stages, l)}</Text>
           </Box>
         )}
 
-        <Box flexDirection="column">
-          <Text bold>{w.waits}</Text>
-          {s.waiting.length === 0 && <Text dimColor>{w.nothingWaits}</Text>}
-          {s.untried && <Text dimColor>{s.untried}</Text>}
-          {isLong(s.waiting) && <Text>{summaryOf(s.waiting, l)}</Text>}
-          {isLong(s.waiting) && !open && heldOf(s.waiting).map((it, i) => button(it, `h${i}`))}
-          {isLong(s.waiting) && (
-            <Button key="fold" onPress={() => update($, fold, f => ({ open: !f?.open, keys: foldOf(null, s.waiting).keys }))}>{open ? w.fold : w.unfold}</Button>
-          )}
-          {!isLong(s.waiting)
-            ? rows(s.waiting)
-            : open && byKind(s.waiting).map(g => (
-                <Box key={`k-${g.kind}`} flexDirection="column">
-                  <Text dimColor>{headOf(g, l)}</Text>
-                  {rows(g.lines, g.kind)}
+        {idle ? (
+          <Text dimColor>{idleText(s.untried, l)}</Text>
+        ) : (
+          <Box flexDirection="column" gap={1}>
+            <Box flexDirection="column">
+              <Text bold>{w.now}</Text>
+              {s.current.length === 0 && <Text dimColor>{s.discovery ? w.discovering(s.discovery) : w.idle}</Text>}
+              {s.current.map(c => (
+                <Box key={`c-${c.id}`} flexDirection="column">
+                  {What({ it: c, $e: { Box, Text }, l })}
                 </Box>
               ))}
-        </Box>
-
-        <Box flexDirection="column">
-          <Text bold>{w.now}</Text>
-          {s.current.length === 0 && <Text dimColor>{s.discovery ? w.discovering(s.discovery) : w.idle}</Text>}
-          {s.current.map(c => (
-            <Box key={`c-${c.id}`} flexDirection="column">
-              {What({ it: c, $e: { Box, Text }, l })}
             </Box>
-          ))}
-        </Box>
+            <Box flexDirection="column">
+              <Text bold>{w.next}</Text>
+              {s.next ? What({ it: s.next, $e: { Box, Text }, l }) : <Text dimColor>{w.queue}</Text>}
+            </Box>
+            {s.untried && <Text dimColor>{untriedText(s.untried, l)}</Text>}
+          </Box>
+        )}
 
-        <Box flexDirection="column">
-          <Text bold>{w.next}</Text>
-          {s.next ? What({ it: s.next, $e: { Box, Text }, l }) : <Text dimColor>{w.queue}</Text>}
-        </Box>
+        {s.numbers && (
+          <Box flexDirection="column">
+            <Button key="numbers" onPress={() => update($, numbers, v => !v)}>{unfolded ? w.numbersHide : w.numbers}</Button>
+            {unfolded && figures(w.rework, s.numbers.rework, 'rw')}
+            {unfolded && figures(w.checks, s.numbers.checks, 'ct')}
+          </Box>
+        )}
 
         <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
           <Button key="refresh" onPress={() => refresh($)}>{w.refresh}</Button>
           <Button key="page" onPress={() => openBoard($)}>{w.page}</Button>
-          <Box flexShrink={0}><Text dimColor>{clock(s.at, l)}</Text></Box>
+          {!s.stale && <Box flexShrink={0}><Text dimColor>{clock(s.at, l)}</Text></Box>}
         </Box>
+        {s.stale && <Text color="warning">{clock(s.at, l)} · {w.stale}</Text>}
         {s.library && <Text dimColor>{s.library}</Text>}
         {s.version && (
           <Box flexDirection="column">

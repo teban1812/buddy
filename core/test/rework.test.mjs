@@ -9,7 +9,7 @@ import { startSlice, startMilestone, changeDirOf } from '../src/slicestore.mjs';
 import { writeEvidence, evidenceName, TIMED_OUT } from '../src/evidence.mjs';
 import { loadBoard, boardText, boardHtml, reworkText, REWORK_WORDS } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
-import { reworkText as panelText, REWORK_WORDS as PANEL_WORDS } from '../../panel/claude/hooks/words.js';
+import { REWORK_WORDS as PANEL_WORDS } from '../../panel/claude/hooks/words.js';
 import { fromBoard } from '../../panel/antigravity/src/view.js';
 
 // Rework as a cost (show-rework-as-cost): each milestone, and the changes of no milestone, count what came back, from what Buddy records when it happens.
@@ -60,8 +60,9 @@ test('AC1: each milestone, and the work of no milestone in one more row, counts 
   assert.doesNotMatch(text.match(/ {2}rework: [^\n]*/g).join('\n'), /\d+ ?(min|h|d)\b|%/, 'counted, never timed');
   const page = boardHtml(b); assert.ok(page.includes(line)); assert.ok(page.includes(reworkText(w, 'es'))); assert.match(page, /Changes of no milestone[^]*?changes built 1/);
   assert.ok(digestText(digest(d, NOW)).includes(`    rework: ${line}`));
-  assert.equal(fromBoard(b, 'en').milestone.rework, `Rework: ${line}`);   // both panels read the board this way (register.tsx follows view.js)
-  assert.match(fromBoard(b, 'es').milestone.rework, /^Retrabajo: cambios construidos 3 · devueltos tras la entrega 1 · /);
+  // the panels show the same counts as rows of one name and one figure (order-panel-by-what-waits, AC7)
+  assert.deepEqual(fromBoard(b, 'en').numbers.rework.slice(0, 2), [['Changes built', '3'], ['Sent back after delivery', '1']]);
+  assert.deepEqual(fromBoard(b, 'es').numbers.rework[0], ['Cambios construidos', '3']);
 });
 
 test('AC2: a planned fix names the accepted change it corrects when it is opened, and counts as rework of that change\'s milestone', () => {
@@ -87,5 +88,5 @@ test('AC4: the QA report names the rule or criterion each finding breaks, and a 
 
 test('the panels word the rework as core does: their copy of the words is the same', () => {
   const w = { built: 3, after_delivery: 1, to_definition: 1, rounds: 2, fixes: 1, partial: 1, qa: { breaks: 1, unwritten: 0, unclassified: 2 } };
-  for (const l of ['en', 'es']) { assert.equal(panelText(w, l), reworkText(w, l)); assert.deepEqual(PANEL_WORDS[l], REWORK_WORDS[l]); }
+  for (const l of ['en', 'es']) { assert.deepEqual(PANEL_WORDS[l], REWORK_WORDS[l]); }
 });

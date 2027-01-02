@@ -10,47 +10,30 @@ const AG_PAGE = path.join(ROOT, 'panel', 'antigravity', 'src', 'page.js');
 const AG_HTML = path.join(ROOT, 'panel', 'antigravity', 'src', 'page.html');
 const AG_BUNDLE = path.join(ROOT, 'panel', 'antigravity', 'dist', 'server.mjs');
 
-test('AC1: Claude Code panel renders sections in order Project -> Milestone -> Waiting for you -> Now -> Next', () => {
+// The order is the one of order-panel-by-what-waits (AC1): what waits, the milestone, now and next, rework and times.
+test('AC1: Claude Code panel renders sections in order Project -> Waiting for you -> Milestone -> Now -> Next -> rework and times', () => {
   const reg = fs.readFileSync(CLAUDE_REG, 'utf8');
   const renderBlock = reg.slice(reg.indexOf("on('ui.render'"));
-  const iProject = renderBlock.indexOf('{s.projectName &&');
-  const iMilestone = renderBlock.indexOf('{s.milestone &&');
-  const iWaits = renderBlock.indexOf('{w.waits}');
-  const iNow = renderBlock.indexOf('{w.now}');
-  const iNext = renderBlock.indexOf('{w.next}');
-
-  assert.ok(iProject >= 0, 'renders project name');
-  assert.ok(iMilestone > iProject, 'Milestone renders immediately after Project');
-  assert.ok(iWaits > iMilestone, 'Waiting for you renders after Milestone');
-  assert.ok(iNow > iWaits, 'Now renders after Waiting for you');
-  assert.ok(iNext > iNow, 'Next renders after Now');
+  const at = ['{s.projectName &&', 'w.headline(', '{s.milestone &&', '{w.now}', '{w.next}', 'key="numbers"'].map(x => renderBlock.indexOf(x));
+  assert.ok(at.every(i => i >= 0), String(at));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
 });
 
-test('AC1: Antigravity panel (source and built bundle) renders sections in order Project -> Milestone -> Waiting for you -> Now -> Next', () => {
+test('AC1: Antigravity panel (source and built bundle) renders sections in the same order', () => {
   const page = fs.readFileSync(AG_PAGE, 'utf8');
-  const replaceBlock = page.slice(page.indexOf('root.replaceChildren('));
-  const iHeader = replaceBlock.indexOf('header()');
-  const iMilestone = replaceBlock.indexOf('snap.milestone ?');
-  const iWaits = replaceBlock.indexOf('section(w.waits');
-  const iNow = replaceBlock.indexOf('section(w.now');
-  const iNext = replaceBlock.indexOf('section(w.next');
-
-  assert.ok(iHeader >= 0, 'renders project header');
-  assert.ok(iMilestone > iHeader, 'Milestone renders immediately after Project');
-  assert.ok(iWaits > iMilestone, 'Waiting for you renders after Milestone');
-  assert.ok(iNow > iWaits, 'Now renders after Waiting for you');
-  assert.ok(iNext > iNow, 'Next renders after Now');
-
-  // Verify the built dist/server.mjs bundle preserves the same order inside replaceChildren
+  const block = page.slice(page.indexOf('root.replaceChildren(...'));
+  const at = ['header()', 'waiting,', 'snap.milestone ?', '...now', 'numbers,'].map(x => block.indexOf(x));
+  assert.ok(at.every(i => i >= 0), String(at));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  // The built bundle keeps that order (what the page draws is tested in panelorder.test.mjs).
   const bundle = fs.readFileSync(AG_BUNDLE, 'utf8');
-  const match = bundle.match(/replaceChildren\([^;]*?\.waits[\s\S]*?\.next[\s\S]*?\)/);
-  assert.ok(match, 'built bundle contains replaceChildren with panel sections');
-  const call = match[0];
-  const bMilestone = call.indexOf('.milestone');
-  const bWaits = call.indexOf('.waits');
-  const bNow = call.indexOf('.now');
-  const bNext = call.indexOf('.next');
-  assert.ok(bMilestone >= 0 && bWaits > bMilestone && bNow > bWaits && bNext > bNow, 'built bundle preserves Milestone -> Waiting -> Now -> Next order');
+  // Minified, a section is a variable: what its definition (the last one before the call) draws says which it is.
+  const call = /replaceChildren\(\.\.\.\[([\w$]+)\(\),([\w$]+),[\w$]+\.milestone\?[^;]*?:"",\.\.\.([\w$]+),([\w$]+),/.exec(bundle);
+  assert.ok(call, 'built bundle draws the project, a section, the milestone and two more, in that order');
+  const drawn = v => { const i = Math.max(bundle.lastIndexOf(`,${v}=`, call.index), bundle.lastIndexOf(` ${v}=`, call.index)); return bundle.slice(i, i + 400); };
+  assert.match(drawn(call[2]), /headline/, 'what waits goes between the project and the milestone');
+  assert.match(drawn(call[3]), /\.now\b/, 'now and next go after the milestone');
+  assert.match(drawn(call[4]), /"data-key":"numbers"/, 'the rework and the times go last');
 });
 
 test('AC2: Claude Code panel uses the single uniform █ glyph for step progress instead of ●/○', () => {

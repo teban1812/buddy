@@ -4,9 +4,11 @@
 :root{color-scheme:light dark;--fg:var(--color-text-primary,light-dark(#1f2328,#e6edf3));--dim:var(--color-text-secondary,light-dark(#6a737d,#8b949e));--line:var(--color-border-primary,light-dark(#8c959f,#6e7681));--accent:var(--color-text-info,light-dark(#0969da,#4493f8))}
 body{font:14px/1.45 system-ui,sans-serif;color:var(--fg);background:transparent;margin:0;padding:12px}
 section{margin-bottom:16px}h2{font-size:13px;margin:0 0 6px}.proj{font-size:12px;font-weight:600;color:var(--dim);margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}.proj-select{font:inherit;color:var(--dim);background:transparent;border:1px solid transparent;border-radius:4px;padding:1px 4px;margin:-2px 0 -2px -4px;max-width:100%;cursor:pointer}.proj-select:hover,.proj-select:focus-visible{border-color:var(--line);color:var(--fg)}.dim{color:var(--dim)}.w{margin:6px 0}h3{font-size:12px;font-weight:600;color:var(--dim);margin:10px 0 2px}
+/* one name and one figure: the name wraps, the figure stays whole on the right; an unfoldable change is the whole row */
+.pair{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.pair>span:first-child{min-width:0;overflow-wrap:anywhere}.fig{white-space:nowrap}button.row{width:100%;text-align:left;border-color:transparent;padding:3px 0;min-height:24px}button.row:hover,button.row:focus-visible{border-color:var(--line)}button.row>span:first-child::before{content:"▸ "}button.row[aria-expanded="true"]>span:first-child::before{content:"▾ "}.change{margin:2px 0}.in{padding-left:16px}ul{list-style:none;margin:0;padding:0}
 button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:6px;padding:2px 10px;cursor:pointer}button.p{border-color:var(--accent);color:var(--accent);margin-top:3px}
 /* the version of Buddy, small, under the buttons */
-.ver{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:12px;color:var(--dim)}.ver button{color:var(--dim)}
+.ver{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:12px;color:var(--dim)}.ver button{color:var(--dim);min-height:24px}
 footer{display:flex;gap:8px;align-items:center}
 /* the open milestone's bar: the board page's colours (core/src/board.mjs), light and dark */
 .mbar{display:flex;height:10px;max-width:320px;border-radius:5px;overflow:hidden;margin:2px 0 4px;background:light-dark(#eeeeec,#2a2a2e)}.mbar span{display:block}

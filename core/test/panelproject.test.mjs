@@ -117,5 +117,5 @@ test('AC3: loadBoard emits project basename and Claude Code panel renders projec
   assert.match(reg, /projectName:\s*b\.project\s*\|\|\s*fallback/);
   assert.match(reg, /\{s\.projectName\s*&&\s*<Text[^>]*>\{s\.projectName\}<\/Text>\}/);
   // Rendered above the Waiting for you section
-  assert.ok(reg.indexOf('{s.projectName &&') < reg.indexOf('{w.waits}'), 'projectName renders above Waiting for you');
+  assert.ok(reg.indexOf('{s.projectName &&') < reg.indexOf('w.headline('), 'projectName renders above Waiting for you');
 });

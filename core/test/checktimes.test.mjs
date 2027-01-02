@@ -8,7 +8,6 @@ import { startSlice, startMilestone, changeDirOf } from '../src/slicestore.mjs';
 import { loadBoard, boardText, boardHtml } from '../src/board.mjs';
 import { digest, digestText } from '../src/digest.mjs';
 import { setup, run, again, clean, G } from './_checkpointslice.helper.mjs';
-import { checksText, checksLine, TIME_WORDS as PANEL_WORDS } from '../../panel/claude/hooks/words.js';
 import { fromBoard } from '../../panel/antigravity/src/view.js';
 
 // How long each part of a change's check took (measure-check-times): measured by the checkpoint, kept in its evidence, shown on the board, the digest and both panels.
@@ -73,23 +72,14 @@ test('AC2: a milestone shows where its checks went by part and by machine, slowe
   assert.equal(checkTimesText(ms.check_times), line);
   assert.ok(boardText(board).includes(`  check time: ${line}`));
   assert.ok(digestText(digest(d, now)).includes(`milestone First release [${m.id}]: ${line}`));
-  assert.equal(fromBoard(board, 'en').milestone.checks, `Check time: ${line}`);   // both panels read the board this way (register.tsx follows view.js)
-  assert.equal(fromBoard(board, 'es').milestone.checks, 'Tiempo de las comprobaciones: pruebas 22 min (reutilizado de una comprobación anterior en 1 de 2 comprobaciones), revisor 13 min, escaneo 2 min, total 37 min, Windows, 2 comprobaciones; pruebas 2 min, escaneo 0.1 min, total 2.1 min, macOS; 1 comprobación sin medir');
   assert.ok(boardText(board).includes(`      check time: tests 22 min, reviewer 6 min, scan 1 min, total 29 min, Windows`), 'a change shows its own');
   // each open change, in both panels and on the page, with the same line the board text puts under it
   const text = boardText(board).split('\n'), lineOf = title => text[text.findIndex(l => l.includes(`  ${title}`)) + 1].replace(/^\s*check time: /, '');
   const sortLine = 'reviewer 7 min, scan 1 min, tests 0 min (reused), total 8 min, Windows; tests 2 min, scan 0.1 min, total 2.1 min, macOS; 1 check not measured';
   assert.equal(lineOf('Sort books'), sortLine);
-  assert.deepEqual(fromBoard(board, 'en').milestone.changeChecks, [`Save books: ${lineOf('Save books')}`, `Sort books: ${sortLine}`]);
-  assert.match(fromBoard(board, 'es').milestone.changeChecks[0], /^Save books: pruebas 22 min, revisor 6 min, escaneo 1 min, total 29 min, Windows$/);
+  // the panels show one row of name and total per change, the slowest first, then the milestone; the split stays on the board and the digest (order-panel-by-what-waits, AC7)
+  assert.deepEqual(fromBoard(board, 'en').numbers.checks, [['Save books', '29 min'], ['Sort books', '10.1 min'], ['The whole milestone', '39.1 min'], ['Checks not measured', '1']]);
+  assert.equal(fromBoard(board, 'es').numbers.checks.at(-2)[0], 'Todo el hito');
   const page = boardHtml(board); for (const l of [line, lineOf('Save books'), sortLine]) assert.ok(page.includes(`check time: ${l}`), l);
 });
 
-test('the panels word the check times as core does: their copy of the words is the same', () => {
-  const t = checkTimes([ev({ validate: { seconds: 0, reused: true }, rerun: { seconds: 90 }, scan: { seconds: 60 }, reviewer: { seconds: 360 }, total: { seconds: 600 } }), ev({ validate: { seconds: 30 }, total: { seconds: 31 } }), { when: 'x' }]);
-  for (const l of ['en', 'es']) {
-    assert.equal(checksText(t, l), checkTimesText(t, l));
-    assert.deepEqual(Object.keys(PANEL_WORDS[l]), Object.keys(TIME_WORDS[l])); assert.equal(PANEL_WORDS[l].head, TIME_WORDS[l].head);
-  }
-  assert.equal(checksLine({}, 'en'), '');
-});

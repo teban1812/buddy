@@ -42,7 +42,7 @@ The words Buddy uses, in alphabetical order.
 
 **Normative document.** An outside document the standards cite, such as a security standard at a given version. The library brings an index of them (`docs/standards/normative.md`), never the documents themselves.
 
-**Panel.** A view beside the conversation, in Claude Code or Antigravity App, of what waits for you, now and next, with a button for each thing that waits; when more than three wait (each change of a milestone counts as one), they fold behind one line of how many and of which kind. A plugin of its own, installed once per machine.
+**Panel.** A view beside the conversation, in Claude Code or Antigravity App, of what waits for you (counted in changes, each change's decisions inside it), the milestone, now and next, with a button for each thing that waits; when more than three things wait, the changes fold behind one button. A plugin of its own, installed once per machine.
 
 **Piece.** See *Slice*.
 

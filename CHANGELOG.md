@@ -2,6 +2,17 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## Panels 0.5.0 (2027-01-01)
+
+Only the panels change; Buddy stays at 0.9.11.
+
+**The panel beside the conversation**
+- What waits for you comes first and is counted in changes, with each change's decisions inside it. What stops the work and your questions stay in view; the rest is said by name and number.
+- With more than three things waiting, one button shows them change by change, the one with most decisions first; open a change to decide or to try it.
+- The milestone says where it stands in one sentence, and with nothing being built or queued one line says so, and why.
+- Rework and check times are folded behind one button, one name and one figure per row, the slowest change first. The time of each part of a check is on the full board and the digest.
+- It refreshes every minute, less often while your computer is busy, and when it cannot update it keeps what it showed, with its time, instead of an error.
+
 ## 0.9.11 (2027-01-01)
 
 **Before you update**

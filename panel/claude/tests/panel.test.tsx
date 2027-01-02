@@ -14,6 +14,8 @@ const BOARD = {
     { id: 'board', title: 'The board refreshes itself', change: null, rank: 1 },
     { id: 'shape', title: 'Tests are classified', change: 'board', rank: 2, steps: { done: 1, total: 4 } },
     { id: 'later', title: 'Later piece', change: 'board', rank: 3 },
+    { id: 'drop-a-voided-step', title: 'Drop a step', change: null, milestone: null, status: 'delivered' },
+    { id: 'live-board', title: 'Live board', change: null, milestone: 'v0-5-0', status: 'delivered' },
   ],
   next: { id: 'report-work-mix', title: 'See how the work is split', status: 'refining', milestone: 'v0-5-0', waits_for: [] },
   milestones: [
@@ -29,6 +31,7 @@ const BOARD = {
       text: 'Version 0.5.0 [v0-5-0]: 2 changes wait for your acceptance (see each and answer: buddy milestone review v0-5-0)',
       ref: 'v0-5-0',
       since: null,
+      count: 2,
       under: [{ kind: 'accept', text: 'try and accept: Live board [live-board] (1 departure from the prototype to decide)', ref: 'live-board', since: null }],
     },
     { kind: 'answer', text: 'answer: Which database? [q1]', ref: 'q1', since: null },
@@ -47,24 +50,28 @@ function engine(on: any, run: () => { value: unknown }, language = '') {
     if (e.argv.at(-1) === 'language') return done(0, `${language}\n`)
     ran.push(e.argv.at(-1) ?? ''); argvs.push(e.argv); return run()
   })
-  on('clock.every', () => ({ value: {} }))
+  mock.clock(on)
   on('ui.panes', () => ({ value: [SHOWN] }))
 }
 const SHOWN = { id: 'buddy-panel', title: 'Buddy', isShown: true, isFocused: false, isPlaced: true }
 
+// Opens every change of what waits that is folded (each has its own button).
+const openAll = async (ui: any) => { for (const b of (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key?.startsWith('open-'))) await ui.press({ key: b.key }) }
+const asks = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key?.startsWith('ask-')).map((b: any) => b.key)
+
 // What the panel says in each language: the board's English lines as they are, or in Spanish with the board page's table; the rest are the panel's own words.
 const SAYS = {
   en: {
-    note: /^try and accept: Drop a step \[drop-a-voided-step\] \(the reviews left 3 notes\)$/, group: /^Version 0.5.0: 2 changes wait for your acceptance/, departure: /1 departure from the prototype to decide/, answer: /^answer: Which database\?/,
-    piece: /^Piece 1 of 2 of the change «The board refreshes itself»$/, tasks: /1 of 4 tasks done$/, milestone: /^Milestone Version 0.5.0$/, accepted: /2 of 14 in specification · 2 of 14 in development · 3 of 14 built, not accepted · 7 of 14 in verification or done$/, heads: ['Waiting for you', 'Now', 'Next'], buttons: ['Refresh', 'Open the full board'],
-    acts: ['Try and accept', 'Review the milestone', 'Try and accept', 'Answer'],
-    ask: ['Show me the summary to accept [drop-a-voided-step]', 'I want to review the changes of the milestone [v0-5-0]', 'Show me the summary to accept [live-board]', 'I want to answer the question [q1]'],
+    note: /^try and accept: Drop a step \[drop-a-voided-step\] \(the reviews left 3 notes\)$/, group: /^3 changes$/, departure: /1 departure from the prototype to decide/, answer: /^answer: Which database\?/,
+    piece: /^Piece 1 of 2 of the change «The board refreshes itself»$/, tasks: /1 of 4 tasks done$/, milestone: /^Milestone: Version 0.5.0$/, accepted: /^Of its 14 changes: 2 in specification · 2 in development · 3 built, not accepted · 7 in verification or done$/, heads: ['4 changes wait for you', 'Now', 'Next'], buttons: ['Refresh', 'Open the full board'],
+    acts: ['Answer', 'Review the milestone', 'Try and accept', 'Try and accept'],
+    ask: ['I want to answer the question [q1]', 'I want to review the changes of the milestone [v0-5-0]', 'Show me the summary to accept [live-board]', 'Show me the summary to accept [drop-a-voided-step]'],
   },
   es: {
-    note: /^prueba y acepta: Drop a step \[drop-a-voided-step\] \(las revisiones dejaron 3 notas\)$/, group: /^Version 0.5.0: 2 cambios esperan tu aceptación/, departure: /1 desviación del prototipo por decidir/, answer: /^responde: Which database\?/,
-    piece: /^Pieza 1 de 2 del cambio «The board refreshes itself»$/, tasks: /1 de 4 tareas hechas$/, milestone: /^Hito Version 0.5.0$/, accepted: /2 de 14 en especificación · 2 de 14 en desarrollo · 3 de 14 construidos sin aceptar · 7 de 14 en verificación o hechos$/, heads: ['Espera por ti', 'Ahora', 'Sigue'], buttons: ['Actualizar', 'Abrir el tablero completo'],
-    acts: ['Probar y aceptar', 'Revisar el hito', 'Probar y aceptar', 'Responder'],
-    ask: ['Muéstrame el resumen para aceptar [drop-a-voided-step]', 'Quiero revisar los cambios del hito [v0-5-0]', 'Muéstrame el resumen para aceptar [live-board]', 'Quiero responder la pregunta [q1]'],
+    note: /^prueba y acepta: Drop a step \[drop-a-voided-step\] \(las revisiones dejaron 3 notas\)$/, group: /^3 cambios$/, departure: /1 desviación del prototipo por decidir/, answer: /^responde: Which database\?/,
+    piece: /^Pieza 1 de 2 del cambio «The board refreshes itself»$/, tasks: /1 de 4 tareas hechas$/, milestone: /^Hito: Version 0.5.0$/, accepted: /^De sus 14 cambios: 2 en especificación · 2 en desarrollo · 3 construidos sin aceptar · 7 en verificación o hechos$/, heads: ['4 cambios esperan por ti', 'Ahora', 'Sigue'], buttons: ['Actualizar', 'Abrir el tablero completo'],
+    acts: ['Responder', 'Revisar el hito', 'Probar y aceptar', 'Probar y aceptar'],
+    ask: ['Quiero responder la pregunta [q1]', 'Quiero revisar los cambios del hito [v0-5-0]', 'Muéstrame el resumen para aceptar [live-board]', 'Muéstrame el resumen para aceptar [drop-a-voided-step]'],
   },
 } as const
 
@@ -76,10 +83,10 @@ for (const language of ['en', 'es'] as const) {
     on('prompt.fill', (_: unknown, e: { text: string }) => { filled = e.text; return { isFilled: true } })
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     await $.command.run({ command: 'buddy-panel', args: '' })
-    // count-milestone-changes-in-panel-fold: the group's two changes and the one under it count one each, so five things wait and the list folds; it is
-    // unfolded once (it stays so across mounts) to see every line.
+    // Four changes and one question wait, so what waits folds; it is unfolded and each change opened once (it stays so across mounts) to see every line.
     const first = await $.ui.mount({ ...PANE, surface: 'terminal' })
     await first.press({ key: 'fold' })
+    await openAll(first)
     await first.unmount()
 
     for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
@@ -93,7 +100,7 @@ for (const language of ['en', 'es'] as const) {
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
     // R259: each button names its act, with no hint and no command of Buddy's program on the lines.
-    const keys = ['ask-accept-drop-a-voided-step', 'ask-accept-v0-5-0', 'ask-accept-live-board', 'ask-answer-q1']
+    const keys = ['ask-answer-q1', 'ask-accept-v0-5-0', 'ask-accept-live-board', 'ask-accept-drop-a-voided-step']
     for (const [i, act] of say.acts.entries()) expect((await ui.find({ type: 'Button', key: keys[i] }))?.props.label).toMatch(new RegExp(`^${act}: `))
     expect(await ui.find({ type: 'Text', text: /goes to the text box|va al cuadro de texto|buddy milestone review|Ask Buddy|Pedírselo/ })).toBeUndefined()
     for (const [i, want] of say.ask.entries()) {
@@ -124,16 +131,16 @@ test('the milestone bar is one glyph per cell, coloured by group in the page\'s 
   await $.command.run({ command: 'buddy-panel', args: '' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const cells = (await barOf(ui, /^█{10} 2 of 14 in specification/)).map(t => [t.props.color, t.text.length])
+    const cells = (await barOf(ui, /^█{10}$/)).map(t => [t.props.color, t.text.length])
     expect(cells).toEqual([['success', 5], ['warning', 2], ['suggestion', 2], ['inactive', 1]])
-    expect((await ui.find({ type: 'Text', text: /^█{10} 2 of 14 in specification · 2 of 14 in development · 3 of 14 built, not accepted · 7 of 14 in verification or done$/ }))?.text).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /^Of its 14 changes: 2 in specification · 2 in development · 3 built, not accepted · 7 in verification or done$/ }))?.text).toBeDefined()
     await ui.unmount()
   }
   board = { ...BOARD, milestones: [{ id: 'v0-5-0', title: 'Version 0.5.0', status: 'building', changes: { accepted: 7, total: 14 } }] }
   await $.command.run({ command: 'buddy-panel', args: '' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /^█{10} 7 of 14 in specification · 0 of 14 in development · 0 of 14 built, not accepted · 7 of 14 in verification or done$/ }))?.text).toBeDefined()
-  expect((await barOf(ui, /^█{10} 7 of 14 in specification/)).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
+  expect((await ui.find({ type: 'Text', text: /^Of its 14 changes: 7 in specification · 7 in verification or done$/ }))?.text).toBeDefined()
+  expect((await barOf(ui, /^█{10}$/)).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
   await ui.unmount()
 })
 
@@ -155,7 +162,7 @@ test('with no language set, or one the panel does not know, the panel speaks Eng
   engine(on, () => done(0, JSON.stringify(BOARD)), 'klingon')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /^Waiting for you$/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^4 changes wait for you$/ }))?.text).toBeDefined()
   expect((await ui.find({ type: 'Button', key: 'refresh' }))).toBeDefined()
   await ui.unmount()
 })
@@ -211,7 +218,7 @@ test('without the board\'s program the panel says how to get it', async ($, on) 
 
 // AC3: the panel keeps refreshing by itself, and after the mod reloads (register and session.start run again in a fresh copy) there is
 // still exactly one timer: the one reload started, not two and not none.
-test('the panel refreshes every 30 seconds, once, and keeps doing so after a reload', async ($, on) => {
+test('the panel refreshes every minute, once, and keeps doing so after a reload', async ($, on) => {
   const clock = mock.clock(on)
   let reads = 0
   on('command.register', () => ({ value: { command: 'buddy-panel' } }))
@@ -223,20 +230,20 @@ test('the panel refreshes every 30 seconds, once, and keeps doing so after a rel
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()
   const first = reads
-  await clock.advance(29_000)
+  await clock.advance(59_000)
   expect(reads).toBe(first)
   await clock.advance(1_000)
   expect(reads).toBe(first + 1)
-  await clock.advance(30_000)
+  await clock.advance(60_000)
   expect(reads).toBe(first + 2)
 
   // The reload: the module starts again and session.start runs again; a second timer would read twice in a period.
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()
   const second = reads
-  await clock.advance(30_000)
+  await clock.advance(60_000)
   expect(reads).toBe(second + 1)
-  await clock.advance(30_000)
+  await clock.advance(60_000)
   expect(reads).toBe(second + 2)
 })
 
@@ -247,7 +254,8 @@ test('each Ask button is keyed by its change, not its place, and the time says "
   engine(on, () => done(0, JSON.stringify({ ...BOARD, view: lines })), 'es')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'fold' })   // four things wait: the list is folded until it is opened
+  await ui.press({ key: 'fold' })   // what waits is folded until it is opened
+  await openAll(ui)
   for (const key of ['ask-answer-q9', 'ask-accept-drop-a-voided-step', 'ask-accept-live-board', 'ask-answer-q1']) expect(await ui.find({ type: 'Button', key })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'ask-0' })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /^Actualizado \d/ }))?.text).toBeDefined()
@@ -260,11 +268,12 @@ test('each Ask button has a short label that names its change', async ($, on) =>
   engine(on, () => done(0, JSON.stringify(BOARD)))
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
-  await ui.press({ key: 'fold' })   // the group's changes count one each: five things wait, folded until opened
-  const asks =(await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('ask-'))
-  expect(asks.length).toBeGreaterThan(0)
-  for (const b of asks) expect(String(b.props.label).length).toBeLessThanOrEqual(30)
-  expect(asks.find(b => b.key === 'ask-accept-live-board')?.props.label).toBe('Try and accept: live-board')
+  await ui.press({ key: 'fold' })
+  await openAll(ui)
+  const asked = (await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('ask-'))
+  expect(asked.length).toBeGreaterThan(0)
+  for (const b of asked) expect(String(b.props.label).length).toBeLessThanOrEqual(30)
+  expect(asked.find(b => b.key === 'ask-accept-live-board')?.props.label).toBe('Try and accept: live-board')
   await ui.unmount()
 })
 
@@ -275,21 +284,22 @@ const KINDS = [
   { kind: 'merge', text: 'merge branch feature/x into main: 3 slices accepted', ref: 'feature/x', since: null },
   { kind: 'answer', text: 'answer: Which database? [q1]', ref: 'q1', since: null },
   { kind: 'accept', text: '2 priorities proposed by Buddy wait for your confirmation (buddy requests confirm --priorities, or change the ones you disagree with)', ref: null, since: null },
-  { kind: 'accept', text: 'Version 0.5.0 [v0-5-0]: 4 changes wait for your acceptance (see each and answer: buddy milestone review v0-5-0)', ref: 'v0-5-0', since: null },
-  { kind: 'accept', text: 'Outside any milestone: 2 changes wait for your acceptance (see them: buddy slice list, then buddy slice accept-card <change>)', ref: null, since: null },
+  { kind: 'accept', text: 'Version 0.5.0 [v0-5-0]: 4 changes wait for your acceptance (see each and answer: buddy milestone review v0-5-0)', ref: 'v0-5-0', since: null, count: 4 },
+  { kind: 'accept', text: 'Outside any milestone: 2 changes wait for your acceptance (see them: buddy slice list, then buddy slice accept-card <change>)', ref: null, since: null, count: 2 },
 ]
 const ACTS = { en: ['Accept the milestone', 'Decide', 'Merge', 'Answer', 'Review the changes', 'Review the milestone'], es: ['Aceptar el hito', 'Decidir', 'Integrar', 'Responder', 'Revisar los cambios', 'Revisar el hito'] }
 for (const language of ['en', 'es'] as const) {
   test(`each kind of line names its act and shows no command, in ${language}`, async ($, on) => {
-    engine(on, () => done(0, JSON.stringify({ ...BOARD, view: KINDS })), language)
+    engine(on, () => done(0, JSON.stringify({ ...BOARD, view: KINDS, waiting: KINDS.filter((w: any) => !w.count) })), language)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    await ui.press({ key: 'fold' })   // seven things wait: the list is folded until it is opened
+    await ui.press({ key: 'fold' })
+    await openAll(ui)
     const labels = (await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('ask-')).map(b => String(b.props.label))
-    expect(labels.length).toBe(KINDS.length)
+    expect(labels.length).toBe(KINDS.length + 1)   // the change stopped by its reviews shows first and again inside its change
     for (const act of ACTS[language]) expect(labels.some(x => x.startsWith(`${act}`))).toBe(true)
     expect(await ui.find({ type: 'Text', text: /buddy |--priorities|\[v0-5-0\]/ })).toBeUndefined()
-    expect((await ui.find({ type: 'Text', text: language === 'en' ? /^Version 0\.5\.0: 4 changes wait for your acceptance$/ : /^Version 0\.5\.0: 4 cambios esperan tu aceptación$/ }))?.text).toBeDefined()
+    for (const re of [/^Version 0\.5\.0$/, language === 'en' ? /^4 changes$/ : /^4 cambios$/]) expect((await ui.find({ type: 'Text', text: re }))?.text).toBeDefined()
     await ui.unmount()
   })
 }
@@ -302,7 +312,7 @@ test('the panel shows the project name at the top when the board provides it', a
   await ui.unmount()
 })
 
-test('the step bar uses the uniform █ glyph and sections render as Project -> Milestone -> Waiting for you -> Now -> Next', async ($, on) => {
+test('the step bar uses the uniform █ glyph and sections render as Project -> Waiting for you -> Milestone -> Now -> Next', async ($, on) => {
   engine(on, () => done(0, JSON.stringify({ ...BOARD, project: 'my-project' })))
   await $.session.start({ cwd: '/tmp/my-project', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -313,133 +323,131 @@ test('the step bar uses the uniform █ glyph and sections render as Project -> 
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   const idx = (re: RegExp) => texts.findIndex(t => re.test(t))
   expect(idx(/^my-project$/)).toBeGreaterThanOrEqual(0)
-  expect(idx(/^my-project$/)).toBeLessThan(idx(/^Milestone Version 0\.5\.0$/))
-  expect(idx(/^Milestone Version 0\.5\.0$/)).toBeLessThan(idx(/^Waiting for you$/))
-  expect(idx(/^Waiting for you$/)).toBeLessThan(idx(/^Now$/))
+  expect(idx(/^my-project$/)).toBeLessThan(idx(/^4 changes wait for you$/))
+  expect(idx(/^4 changes wait for you$/)).toBeLessThan(idx(/^Milestone: Version 0\.5\.0$/))
+  expect(idx(/^Milestone: Version 0\.5\.0$/)).toBeLessThan(idx(/^Now$/))
   expect(idx(/^Now$/)).toBeLessThan(idx(/^Next$/))
   await ui.unmount()
 })
 
-// fold-waiting-list-in-panel: more than three things waiting fold behind one line that says how many and of which kind; one click unfolds them, grouped
-// by kind with their buttons; three or fewer show as before; the list stays as the owner left it until something new waits.
+// order-panel-by-what-waits: with more than three things (changes, and lines of no change) the changes fold behind one button, what stops the work and the
+// questions stay in view with their buttons, and the rest is said by name and number; three or fewer show whole.
 const LONG = [
   { kind: 'accept', text: 'try and accept: Save books [save-books]', ref: 'save-books', since: null },
   { kind: 'answer', text: 'answer: Which database? [q1]', ref: 'q1', since: null },
   { kind: 'accept', text: 'try and accept: Export CSV [export-csv]', ref: 'export-csv', since: null },
-  { kind: 'step', text: 's1.md, the record of the step s1, waits for your approval: read it whole and approve it with buddy context approve s1.md --by owner', ref: 's1.md', since: null },
+  { kind: 'step', stops: true, text: 's1.md, the record of the step s1, waits for your approval: read it whole and approve it with buddy context approve s1.md --by owner', ref: 's1.md', since: null },
   { kind: 'accept', text: 'accept the milestone: Version 2 [v2]', ref: 'v2', since: null },
 ]
+const board = (view: object[]) => JSON.stringify({ ...BOARD, view, waiting: view.filter((w: any) => w.count == null) })
 const FOLDED = {
-  en: { line: '5 wait for you: 3 to accept, 1 question, 1 approval', open: 'Show all', close: 'Hide', heads: ['To accept (3)', 'Question (1)', 'Approval (1)'] },
-  es: { line: '5 esperan por ti: 3 por aceptar, 1 pregunta, 1 aprobación', open: 'Ver todo', close: 'Ocultar', heads: ['Por aceptar (3)', 'Pregunta (1)', 'Aprobación (1)'] },
+  en: { head: '2 changes wait for you', also: 'Also: 1 milestone to accept', open: 'See change by change', close: 'Hide' },
+  es: { head: '2 cambios esperan por ti', also: 'Además: 1 hito por aceptar', open: 'Ver cambio por cambio', close: 'Ocultar' },
 } as const
-const asks = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key?.startsWith('ask-')).map((b: any) => b.key)
 for (const language of ['en', 'es'] as const) {
   const f = FOLDED[language]
-  test(`more than three things waiting fold behind one line of how many and which kind, and one click unfolds them grouped by kind, in ${language}`, async ($, on) => {
-    engine(on, () => done(0, JSON.stringify({ ...BOARD, view: LONG })), language)
+  test(`more than three things waiting fold behind one button, with what stops the work and the questions in view, in ${language}`, async ($, on) => {
+    engine(on, () => done(0, board(LONG)), language)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await $.ui.mount({ ...PANE, surface })
-      expect((await ui.find({ type: 'Text', text: new RegExp(`^${f.line}$`) }))?.text).toBeDefined()
-      expect(await asks(ui)).toEqual([])
+      for (const t of [f.head, f.also]) expect((await ui.find({ type: 'Text', text: new RegExp(`^${t}$`) }))?.text).toBeDefined()
+      expect(await asks(ui)).toEqual(['ask-step-s1.md', 'ask-answer-q1'])
       expect(await ui.find({ type: 'Text', text: /Save books/ })).toBeUndefined()
       expect((await ui.find({ type: 'Button', key: 'fold' }))?.text).toBe(f.open)
       await ui.press({ key: 'fold' })
-      expect(await asks(ui)).toEqual(['ask-accept-save-books', 'ask-accept-export-csv', 'ask-accept-v2', 'ask-answer-q1', 'ask-step-s1.md'])
-      const texts = (await ui.findAll({ type: 'Text' })).map((t: any) => t.text)
-      const at = (x: string) => texts.findIndex((t: string) => t.includes(x))
-      for (const h of f.heads) expect(at(h)).toBeGreaterThanOrEqual(0)
-      const order = [f.heads[0], 'Save books', 'Export CSV', 'Version 2', f.heads[1], 'Which database', f.heads[2], 's1.md'].map(at)
-      expect(order).toEqual([...order].sort((a, b) => a - b))
+      expect(await asks(ui)).toEqual(['ask-step-s1.md', 'ask-answer-q1', 'ask-accept-v2'])
+      expect((await ui.find({ type: 'Text', text: /^Save books$/ }))?.text).toBeDefined()
+      await openAll(ui)
+      expect(await asks(ui)).toEqual(['ask-step-s1.md', 'ask-answer-q1', 'ask-accept-save-books', 'ask-accept-export-csv', 'ask-accept-v2'])
       expect((await ui.find({ type: 'Button', key: 'fold' }))?.text).toBe(f.close)
+      await openAll(ui)   // closes them again, for the next surface
       await ui.press({ key: 'fold' })
-      expect(await asks(ui)).toEqual([])
       await ui.unmount()
     }
   })
 }
 
-test("three things or fewer show as before: no folded line, every button in the board's order",async ($, on) => {
-  engine(on, () => done(0, JSON.stringify({ ...BOARD, view: LONG.slice(0, 3) })))
+test('three things or fewer show whole: no button to fold or open, every button in view', async ($, on) => {
+  engine(on, () => done(0, board(LONG.slice(0, 3))))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', key: 'fold' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /wait for you:|\(\d+\)$/ })).toBeUndefined()
-  expect(await asks(ui)).toEqual(['ask-accept-save-books', 'ask-answer-q1', 'ask-accept-export-csv'])
+  expect(await ui.find({ type: 'Button', key: 'open-save-books' })).toBeUndefined()
+  expect(await asks(ui)).toEqual(['ask-answer-q1', 'ask-accept-save-books', 'ask-accept-export-csv'])
   await ui.unmount()
 })
 
-test('the list stays unfolded across refreshes until something new waits, which folds it again', async ($, on) => {
+test('what waits stays unfolded across refreshes until something new waits, which folds it again', async ($, on) => {
   const clock = mock.clock(on)
   let view = LONG
   on('command.register', () => ({ value: { command: 'buddy-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [SHOWN] }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
-  on('process.run', (_: unknown, e: { argv: string[] }) => (e.argv.at(-1) === 'language' ? done(0, '') : done(0, JSON.stringify({ ...BOARD, view }))))
+  on('process.run', (_: unknown, e: { argv: string[] }) => (e.argv.at(-1) === 'language' ? done(0, '') : done(0, board(view))))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()
   let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'fold' })
-  expect((await asks(ui)).length).toBe(5)
-  await ui.unmount()
-  view = LONG.slice(1)   // one leaves: nothing new
-  await clock.advance(30_000)
-  ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'open-export-csv' })
   expect((await asks(ui)).length).toBe(4)
   await ui.unmount()
-  view = [...LONG.slice(1), { kind: 'answer', text: 'answer: Which host? [q2]', ref: 'q2', since: null }]   // something new waits
-  await clock.advance(30_000)
+  view = LONG.slice(1)   // one leaves: nothing new
+  await clock.advance(60_000)
   ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await asks(ui)).toEqual([])
-  expect((await ui.find({ type: 'Text', text: /^5 wait for you: 2 to accept, 2 questions, 1 approval$/ }))?.text).toBeDefined()
+  expect(await asks(ui)).toEqual(['ask-step-s1.md', 'ask-answer-q1', 'ask-accept-export-csv', 'ask-accept-v2'])
+  await ui.unmount()
+  view = [...LONG.slice(1), { kind: 'answer', text: 'answer: Which host? [q2]', ref: 'q2', since: null }]   // something new waits
+  await clock.advance(60_000)
+  ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await asks(ui)).toEqual(['ask-step-s1.md', 'ask-answer-q1', 'ask-answer-q2'])
   await ui.unmount()
 })
 
-// count-milestone-changes-in-panel-fold (AC1, AC2): each change of a milestone's group counts as one thing, the group's number and each line under it, so
-// a real project's one group of 19 changes folds; folded, the milestone's Review button stays under the summary line and each change's button waits for the unfold.
+// count-milestone-changes-in-panel-fold: each change of a milestone's group counts as one change, the group's number and each line under it.
 const group = (n: number, under: string[] = []) => ({
   kind: 'accept', ref: 'primera-entrega', since: null, count: n,
   text: `Primera entrega [primera-entrega]: ${n} changes wait for your acceptance (see each and answer: buddy milestone review primera-entrega)`,
   under: under.map(r => ({ kind: 'accept', text: `try and accept: ${r} [${r}] (1 departure from the prototype to decide)`, ref: r, since: null })),
 })
 for (const language of ['en', 'es'] as const) {
-  test(`one milestone group of 19 changes folds, with only its Review the milestone button under the summary, in ${language}`, async ($, on) => {
-    engine(on, () => done(0, JSON.stringify({ ...BOARD, view: [group(19)] })), language)
+  test(`one milestone group of 19 changes folds, with only its Review the milestone button, in ${language}`, async ($, on) => {
+    engine(on, () => done(0, board([group(19)])), language)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await $.ui.mount({ ...PANE, surface })
-      expect((await ui.find({ type: 'Text', text: language === 'en' ? /^19 wait for you: 19 to accept$/ : /^19 esperan por ti: 19 por aceptar$/ }))?.text).toBeDefined()
+      expect((await ui.find({ type: 'Text', text: language === 'en' ? /^19 changes wait for you$/ : /^19 cambios esperan por ti$/ }))?.text).toBeDefined()
+      expect((await ui.find({ type: 'Text', text: /^Primera entrega$/ }))?.text).toBeDefined()
       expect(await asks(ui)).toEqual(['ask-accept-primera-entrega'])
       expect((await ui.find({ type: 'Button', key: 'ask-accept-primera-entrega' }))?.text).toBe(language === 'en' ? 'Review the milestone' : 'Revisar el hito')
-      expect(await ui.find({ type: 'Text', text: /Primera entrega/ })).toBeUndefined()
       await ui.unmount()
     }
   })
 }
 
-test('a group\'s lines under it count one each; folded, only the Review the milestone button shows, unfolded every change has its button', async ($, on) => {
+test('a group\'s lines under it count one each; unfolded and opened, every listed change has its button', async ($, on) => {
   let filled = ''
-  engine(on, () => done(0, JSON.stringify({ ...BOARD, view: [group(19, ['a1', 'a2']), LONG[1]] })))
+  engine(on, () => done(0, board([group(19, ['a1', 'a2']), LONG[1]!])))
   on('prompt.fill', (_: unknown, e: { text: string }) => { filled = e.text; return { isFilled: true } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^22 wait for you: 21 to accept, 1 question$/ }))?.text).toBeDefined()
-  expect(await asks(ui)).toEqual(['ask-accept-primera-entrega'])
+  expect((await ui.find({ type: 'Text', text: /^21 changes wait for you$/ }))?.text).toBeDefined()
+  expect(await asks(ui)).toEqual(['ask-answer-q1', 'ask-accept-primera-entrega'])
   await ui.press({ key: 'ask-accept-primera-entrega' })
   expect(filled).toBe('I want to review the changes of the milestone [primera-entrega]')
   await ui.press({ key: 'fold' })
-  expect(await asks(ui)).toEqual(['ask-accept-primera-entrega', 'ask-accept-a1', 'ask-accept-a2', 'ask-answer-q1'])
-  expect((await ui.find({ type: 'Text', text: /^To accept \(21\)$/ }))?.text).toBeDefined()
+  await openAll(ui)
+  expect(await asks(ui)).toEqual(['ask-answer-q1', 'ask-accept-primera-entrega', 'ask-accept-a1', 'ask-accept-a2'])
   await ui.unmount()
 })
 
-test('a group of two changes and one more thing is three: the panel shows them as before', async ($, on) => {
-  engine(on, () => done(0, JSON.stringify({ ...BOARD, view: [group(2), LONG[1]] })))
+test('a group of two changes and one more thing is three: the panel shows them whole', async ($, on) => {
+  engine(on, () => done(0, board([group(2), LONG[1]!])))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', key: 'fold' })).toBeUndefined()
-  expect(await asks(ui)).toEqual(['ask-accept-primera-entrega', 'ask-answer-q1'])
+  expect(await asks(ui)).toEqual(['ask-answer-q1', 'ask-accept-primera-entrega'])
   await ui.unmount()
 })
 
@@ -503,27 +511,27 @@ test('with the panel closed the board is not asked for until it is opened again 
   await start($, state)
   state.panes = []
   const before = state.seen.length
-  await state.clock.advance(120_000)
+  await state.clock.advance(180_000)
   expect(state.seen.length).toBe(before)
   state.panes = [SHOWN]
   await $.command.run({ command: 'buddy-panel', args: '' })
   expect(state.seen.length).toBe(before + 1)
-  await state.clock.advance(30_000)
+  await state.clock.advance(60_000)
   expect(state.seen.length).toBe(before + 2)
 })
 
-test('behind another tab the board is not asked for; shown again, at once and then every 30 seconds (AC2)', async ($, on) => {
+test('behind another tab the board is not asked for; shown again, at once and then every minute (AC2)', async ($, on) => {
   const state = watched(on)
   await start($, state)
   state.panes = [{ ...SHOWN, isShown: false }]
   const before = state.seen.length
-  await state.clock.advance(100_000)
+  await state.clock.advance(150_000)
   expect(state.seen.length).toBe(before)
   state.panes = [SHOWN]
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await state.clock.settle()
   expect(state.seen.length).toBe(before + 1)
-  await state.clock.advance(29_000)
+  await state.clock.advance(59_000)
   expect(state.seen.length).toBe(before + 1)
   await state.clock.advance(1_000)
   expect(state.seen.length).toBe(before + 2)
@@ -535,16 +543,16 @@ test('a query never starts while the one before runs, and a press of the check b
   await start($, state)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const before = state.seen.length
-  state.slow = 70_000
-  await state.clock.advance(30_000)
+  state.slow = 5_000
+  await state.clock.advance(60_000)
   expect(state.seen.slice(before)).toEqual(['json'])
   const pressed = [ui.press({ key: 'check' }), ui.press({ key: 'refresh' })]
-  await state.clock.advance(65_000)   // two ticks fall inside the slow query
+  await state.clock.advance(4_000)
   expect(state.seen.slice(before)).toEqual(['json'])
-  await state.clock.advance(5_000)
+  await state.clock.advance(1_000)
   await Promise.all(pressed)
   expect(state.seen.slice(before)).toEqual(['json', 'check'])
-  await state.clock.advance(30_000)
+  await state.clock.advance(60_000)
   expect(state.seen.slice(before)).toEqual(['json', 'check', 'json'])
   await ui.unmount()
 })
@@ -554,8 +562,8 @@ test('a query that fails leaves the way free for the next one (AC3)', async ($, 
   await start($, state)
   state.fail = true
   const before = state.seen.length
-  await state.clock.advance(30_000)
-  await state.clock.advance(30_000)
+  await state.clock.advance(60_000)
+  await state.clock.advance(60_000)
   expect(state.seen.length).toBe(before + 2)
 })
 
@@ -570,6 +578,111 @@ test('a Claude Code that cannot say which panel is shown goes on refreshing as b
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()
   const before = reads
-  await clock.advance(30_000)
+  await clock.advance(60_000)
   expect(reads).toBe(before + 1)
+})
+
+// order-panel-by-what-waits, AC9 and AC10. `answers` is what the board does the next time it is asked: its JSON, or a failure of the program that runs it.
+function answering(on: any, language = '') {
+  const state = { clock: mock.clock(on), reads: 0, fail: false, slow: 0, board: BOARD as object }
+  on('command.register', () => ({ value: { command: 'buddy-panel' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [SHOWN] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('process.run', async (_: unknown, e: { argv: string[] }) => {
+    if (e.argv.at(-1) === 'language') return done(0, language)
+    state.reads++
+    const wait = state.slow
+    state.slow = 0
+    if (wait) await state.clock.sleep(wait)
+    return state.fail ? { deny: 'HooksError: $.process.run(node) aborted' } : done(0, JSON.stringify(state.board))
+  })
+  return state
+}
+const texts = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string)
+for (const [language, updated, line, never] of [['en', /^Updated \d/, 'I could not update it now, I will try again', 'The board did not answer; I will try again.'], ['es', /^Actualizado \d/, 'No pude actualizar ahora; lo intentaré de nuevo', 'El tablero no respondió; lo intentaré de nuevo.']] as const) {
+  test(`with no answer the panel keeps what it showed, with its time and one line, and no error text of a program, in ${language}`, async ($, on) => {
+    const state = answering(on, language)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await state.clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const before = (await texts(ui)).filter(t => !updated.test(t))
+    state.fail = true
+    await ui.press({ key: 'refresh' })
+    const after = await texts(ui)
+    expect(after.filter(t => !updated.test(t))).toEqual(before)
+    expect(after.some(t => updated.test(t) && t.endsWith(`· ${line}`))).toBe(true)
+    expect(after.some(t => /HooksError|aborted/.test(t))).toBe(false)
+    state.fail = false
+    await ui.press({ key: 'refresh' })
+    expect((await texts(ui)).some(t => t.includes(line))).toBe(false)
+    await ui.unmount()
+  })
+  test(`a panel that never had an answer shows the failure alone, in ${language}`, async ($, on) => {
+    const state = answering(on, language)
+    state.fail = true
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await state.clock.settle()
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await texts(ui)).toEqual([never])
+    await ui.unmount()
+  })
+}
+
+test('after a slow answer the panel waits ten times what it took, at most ten minutes, and the button asks at once', async ($, on) => {
+  const state = answering(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await state.clock.settle()
+  state.slow = 20_000
+  await state.clock.advance(60_000)
+  await state.clock.advance(20_000)
+  const a = state.reads
+  await state.clock.advance(199_000)
+  expect(state.reads).toBe(a)
+  await state.clock.advance(1_000)
+  expect(state.reads).toBe(a + 1)
+  state.slow = 90_000
+  await state.clock.advance(60_000)
+  await state.clock.advance(90_000)
+  const b = state.reads
+  await state.clock.advance(599_000)
+  expect(state.reads).toBe(b)
+  await state.clock.advance(1_000)
+  expect(state.reads).toBe(b + 1)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'refresh' })
+  expect(state.reads).toBe(b + 2)
+  await ui.unmount()
+})
+
+test('the rework and the check times are folded behind one button, last, as rows of one name and one figure, and folded again when the panel opens', async ($, on) => {
+  const state = answering(on)
+  const check = (minutes: number) => ({ measured: 1, not_measured: 0, machines: [{ machine: 'Windows', checks: 1, minutes, parts: [{ part: 'reviewer', minutes }] }] })
+  state.board = { ...BOARD, slices: [...BOARD.slices, { id: 'quick', title: 'A quick one', change: null, milestone: 'v0-5-0', status: 'delivered', check_times: check(4) }, { id: 'slow', title: 'A slow one', change: null, milestone: 'v0-5-0', status: 'delivered', check_times: check(30) }],
+    milestones: [{ ...BOARD.milestones[1], rework: { built: 8, after_delivery: 5, to_definition: 0, rounds: 31, fixes: 0, partial: 0 }, check_times: check(34) }] }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await state.clock.settle()
+  let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await texts(ui)).includes('A slow one') && (await texts(ui)).includes('30 min')).toBe(false)
+  await ui.press({ key: 'numbers' })
+  const t = await texts(ui)
+  expect(t.indexOf('Sent back after delivery')).toBeGreaterThan(t.indexOf('Next'))
+  expect(t.indexOf('A slow one')).toBeLessThan(t.lastIndexOf('A quick one'))
+  expect(t.includes('30 min') && t.includes('The whole milestone')).toBe(true)
+  expect(t.some(x => /reviewer|Windows/.test(x))).toBe(false)
+  await ui.unmount()
+  await $.command.run({ command: 'buddy-panel', args: '' })
+  ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await texts(ui)).includes('The whole milestone')).toBe(false)
+  await ui.unmount()
+})
+
+test('with nothing built and nothing queued one line says so, and why when the limit is reached', async ($, on) => {
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, current: [], next: null, untried: { count: 12, limit: 5 } })))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const t = await texts(ui)
+  expect(t.includes('Nothing is being built: 12 changes wait to be tried and the limit is 5')).toBe(true)
+  expect(t.some(x => x === 'Now' || x === 'Next' || /12 of 5/.test(x))).toBe(false)
+  await ui.unmount()
 })

@@ -13,7 +13,8 @@ Buddy records these only after you say so in the conversation. The program marks
 | Confirm a line of a step's record | after the project is born, or when a change touches the step | `buddy context confirm <record> --line <n> --says "<its first words>" --by owner` |
 | Approve a step's record whole | after every line is decided or confirmed | `buddy context approve <record> --by owner` |
 | Accept or reject a divergence from the prototype (an improvement stays unless you reject it) | at acceptance | `buddy slice divergence decide <change> <V id> accept --by owner` |
-| Call a decision nobody specified cheap | when the reviewer marked it costly | `buddy slice decision <change> <n> cheap --by owner` |
+| Say a decision nobody specified stays, or that it changes | when one is brought to you, or named on the summary | `buddy slice decision <change> <n> stays\|changes --by owner` |
+| Say a decision was not worth asking | when one is brought to you | `buddy slice decision <change> <n> cheap --by owner` |
 | Start a milestone | after its card | `buddy move <milestone> building` |
 | Reword a milestone's goal | whenever its words no longer say what you mean | `buddy milestone goal <milestone> "<your words>" --by owner` (the earlier wording stays in the record) |
 | Reorder a change before or after another | whenever priorities change | `buddy slice rank <change> before\|after <other change>` |
@@ -26,7 +27,7 @@ Most slices pass clean and ask nothing. When one does not, Buddy brings it to yo
 
 - **A check is red** (a test fails). The reviewer is not run. Dev fixes it and the slice is checked again.
 - **A standard would be broken** (a `must` rule). Nothing is built around it. You decide: change the design, or depart from the rule. Buddy records your reason as a decision (an ADR), and the board and the digest list it for the Standards Owner to review afterwards.
-- **A costly decision nobody specified.** The reviewer found a choice Dev made that would be costly to undo (a new library, a new pattern). Keep it, or ask for another.
+- **A decision nobody specified that is yours.** It reaches you only when it is costly (if wrong, it loses or exposes data or opens an access, leaves something important that cannot be corrected, or makes a figure, a notice or a document mislead) and it is for the business to decide: you are the Product Owner, not the tester. Say it stays or it changes. One that stays is not asked again in that change; one that changes goes to rework, and the change is not accepted until it is changed and checked again. What contradicts a criterion or a decision of yours goes back to Dev without asking you, what is technical is settled and counted (any that could lose data is named), and one the reviewer left with no place is reported as a finding.
 - **A criterion is not met.** Send it back to Dev, or, if the finding shows the goal itself was wrong, move the change back to refining and correct its criteria. A change still being built goes back only on your word (`buddy move <change> refining --by owner`), and the steps Dev finished stay ticked.
 - **Marking a change delivered by hand.** Refused while it is being built: only the check delivers it. Run the check, or, if its goal is wrong, send it back to refining as above.
 - **A screen the reviewer could not verify.** It never counts as a pass. Keep trying, or decide that nobody tries again (it stays *not verified* on the summary you accept).
@@ -35,7 +36,7 @@ Most slices pass clean and ask nothing. When one does not, Buddy brings it to yo
 
 When a decision makes one of a change's steps pointless, Buddy drops it with the reason (`buddy step drop <change> <n> --why "<the decision>"`): it stays in the record, marked dropped, and no longer counts as open.
 
-Acceptance never blocks the work: while a change waits for you, Buddy builds the next one. A costly decision Buddy needs while you are away, and one the independent reviewer found that nobody specified, waits for you on the board, with the default he goes on with when the rest can go on without it. A question that stops the work comes first and says so, and each one says how long it has waited since it was asked. A matter that already has an open question appears once, as that question. Ask *"show me every open question whole"* to read each with its options and the recommended one. When the reviewer's findings and decisions are for you, he writes them in the language of your project's documentation. When you accept the last change of a milestone, Buddy offers to review the whole milestone with you: accepting each change is not accepting the milestone.
+Acceptance never blocks the work: while a change waits for you, Buddy builds the next one. A costly decision Buddy needs while you are away, and one of yours that the independent reviewer found nobody specified, waits for you on the board, with the default he goes on with when the rest can go on without it. A question that stops the work comes first and says so, and each one says how long it has waited since it was asked. A matter that already has an open question appears once, as that question. Ask *"show me every open question whole"* to read each with its options and the recommended one. When the reviewer's findings and decisions are for you, he writes them in the language of your project's documentation. When you accept the last change of a milestone, Buddy offers to review the whole milestone with you: accepting each change is not accepting the milestone.
 
 ## The audits, on demand
 

@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 // The launcher (bin/buddy.mjs) runs a command's script in its own process: a second Node is a program started for nothing, and on a machine that
 // limits how many start (shorten-own-test-run) that is time. Every project uses it, so what a command does through it must not change.
 const BIN = fileURLToPath(new URL('../bin/', import.meta.url));
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'launch-'));
+const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'launch-')));   // macOS's temporary folder is a link, which breaks a path relative to it
 const run = (args, { cwd = tmp(), input, env, buddy = path.join(BIN, 'buddy.mjs') } = {}) =>
   spawnSync(process.execPath, [buddy, ...args], { encoding: 'utf8', cwd, input, maxBuffer: 1 << 26, env: { ...process.env, ...env } });
 

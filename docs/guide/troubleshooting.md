@@ -90,6 +90,14 @@ Problems people have really met with Buddy, and their fixes. If yours is not her
 
 **Fix**: press its connect button and send the request it writes into the conversation.
 
+## The panel still shows the old version after an update
+
+**What you see**: you updated the panel plugin, but the footer still shows the previous panel version or old behaviour.
+
+**Why**: an open session keeps the panel it started with in memory until restarted.
+
+**Fix**: in Claude Code, start a new session; in Antigravity App, quit Antigravity completely and open it again.
+
 ## The tests fail only while your app is running
 
 **What you see**: with the `dotnet-react` profile, the checks fail to build the server while you have the app running (`dotnet run`).

@@ -29,6 +29,8 @@ export type Snapshot = {
   stale?: boolean
   // The Buddy whose board this is and whether there is a newer one, worded in the panel's language ('' when that Buddy does not say it).
   version?: string
+  // The panel's own installed version and whether a newer published panel tag exists, worded in the panel's language.
+  panel?: string
   // The library this project follows, worded the same way ('' without one).
   library?: string
   // What went wrong, as a code the panel words in the person's language; the program's own error text is never shown.

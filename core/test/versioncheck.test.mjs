@@ -90,6 +90,15 @@ test('AC1: with a library that takes 60 s to answer, the background check waits 
   assert.deepEqual(limits, [ASK_MS, ASK_MS]); assert.equal(buddyVersions(d, '0.9.0', '2027-01-01T10:00:30Z', undefined, false, () => {}).latest, '9.0.0');
 });
 
+test('AC2: work("buddy") caches both latest and panelLatest in .buddy/buddy-check.json and exposes panel_latest in board --json', async () => {
+  const d = born('https://example.com/x/lib');
+  work('buddy', d, '2027-01-02T10:00:00Z', { newest: () => ({ latest: 'v0.9.6', panelLatest: 'v0.5.4' }) });
+  const cache = JSON.parse(fs.readFileSync(path.join(d, '.buddy', 'buddy-check.json'), 'utf8'));
+  assert.equal(cache.latest, 'v0.9.6'); assert.equal(cache.panelLatest, 'v0.5.4');
+  const b = await board(d, '--now', '2027-01-02T10:00:30Z');
+  assert.equal(b.version.latest, '0.9.6'); assert.equal(b.version.panel_latest, '0.5.4');
+});
+
 test('AC4: asked by the button while the library takes 30 s, the later reading says when it was checked, not that it could not', () => {
   const { d } = published(); const now = '2027-01-01T10:00:00Z';
   work('library', d, now, { newest: takes(30, []) });

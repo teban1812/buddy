@@ -23,9 +23,11 @@ const open = url => new Promise(done => { const s = net.connect(Number(new URL(u
 // The ports something already listened on before the start (the project's own development, say): what answers there is not the copy, until that program leaves the port.
 function listening() {
   if (process.platform === 'linux') return ['/proc/net/tcp', '/proc/net/tcp6'].flatMap(f => { try { return fs.readFileSync(f, 'utf8').split('\n').map(l => l.trim().split(/\s+/)).filter(c => c[3] === '0A').map(c => parseInt(c[1].split(':').pop(), 16)); } catch { return []; } });
+  // macOS 27 answers nothing to netstat when a program such as Node asks, so lsof is asked too (it sees only this user's programs)
+  const seen = process.platform !== 'darwin' ? [] : (spawnSync('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout || '').split('\n').map(l => Number(/:(\d+) \(LISTEN\)/.exec(l)?.[1])).filter(Boolean);
   // a listening socket has no other end: its foreign address ends in port 0 on Windows (whose word for the state is translated) and in * on macOS
-  return (spawnSync('netstat', ['-an', '-p', 'tcp'], { encoding: 'utf8', windowsHide: true }).stdout + (process.platform === 'win32' ? spawnSync('netstat', ['-an', '-p', 'tcpv6'], { encoding: 'utf8', windowsHide: true }).stdout : ''))
-    .split('\n').map(l => l.trim().split(/\s+/)).map(c => process.platform === 'win32' ? [c[1], c[2]] : [c[3], c[4]]).filter(c => /[:.](0|\*)$/.test(c[1] || '')).map(c => Number(/[:.](\d+)$/.exec(c[0])?.[1]));
+  return seen.concat((spawnSync('netstat', ['-an', '-p', 'tcp'], { encoding: 'utf8', windowsHide: true }).stdout + (process.platform === 'win32' ? spawnSync('netstat', ['-an', '-p', 'tcpv6'], { encoding: 'utf8', windowsHide: true }).stdout : ''))
+    .split('\n').map(l => l.trim().split(/\s+/)).map(c => process.platform === 'win32' ? [c[1], c[2]] : [c[3], c[4]]).filter(c => /[:.](0|\*)$/.test(c[1] || '')).map(c => Number(/[:.](\d+)$/.exec(c[0])?.[1])));
 }
 const others = new Set(listening()), told = new Set();
 

@@ -2,7 +2,7 @@
 // delivered, the order to try the changes, and for each one what it is for, how to try it, what to see and what the checks found. It is made from the records, so it
 // always says the same; acceptance stays per change, and what the owner notices while trying becomes a new request.
 import { buildIndex, inputs as recordInputs } from './index.mjs';
-import { suiteGreen } from './evidence.mjs';
+import { suiteGreen, decisionReasons, DECISION_REASONS } from './evidence.mjs';
 import { validateCommand } from './proc.mjs';
 import { readContext, qualityLines } from './context.mjs';
 import fs from 'node:fs';
@@ -56,13 +56,13 @@ export function milestoneReview(repo, id, { index, now = new Date() } = {}) {
     const excl = [...new Map(records.flatMap(r => r.data?.excludes || []).map(e => [flat(e.text), e.text])).values()]; if (excl.length) o.push(`   Not included: ${excl.join('; ')}`);
     const ev = x.evidence.filter(e => records.some(r => r.id === e.slice)).sort((a, b) => String(a.when).localeCompare(String(b.when))).pop();
     const found = [];
-    for (const reason of ev?.reasons || []) found.push(reason);
+    for (const reason of ev?.reasons || []) if (!DECISION_REASONS.some(p => reason.startsWith(p))) found.push(reason);   // read again below, with the owner's answers
     for (const r of records) {
       for (const a of r.data?.assumptions || []) found.push(`assumption ${a.id}: ${a.text}${a.status === 'confirmed' ? ' (you confirmed it)' : a.status === 'corrected' ? ' (you corrected it)' : ' (waits for your word)'}`);
       for (const v of r.data?.divergences || []) found.push(`departure from the prototype ${v.id} on ${v.screen}: ${v.built} (${v.status})`);
       for (const u of r.data?.unverified || []) found.push(`screen ${u.screen} was left unverified by you; it is not a pass`);
     }
-    const costly = (ev?.unspecified || []).filter(d => d.costly); for (const d of costly) found.push(`a costly decision nobody specified: ${d.text}`);
+    found.push(...decisionReasons(ev?.unspecified || []));
     o.push('   What the checks found:', ...(found.length ? found.map(f => `     - ${f}`) : [ev ? '     - nothing: every check passed.' : '     - no checkpoint on record.']));
     o.push(`   Answer: buddy move ${c.id} accepted --by owner   ·   or send it back: buddy move ${c.id} rework   ·   the full card: buddy slice accept-card ${c.id}`);
   });

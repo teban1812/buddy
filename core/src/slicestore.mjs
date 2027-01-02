@@ -19,7 +19,7 @@ import { git, validateCommand, hasNpmScript } from './proc.mjs';
 import { addStep, setStep, dropStep, canonicalText, NEXT, NO_STEPS, parseSteps, missingForReady, MAX_ASSUMPTIONS } from './slice.mjs';
 import { refreshBoardPage } from './board.mjs';
 import { MANIFEST, readManifest } from './prototype.mjs';
-import { suiteGreen, FAST_TESTS, FULL_TESTS, latestEvidence, latestEvidenceFile, withReclassified, reviewFileOf, openNotes, exceptionsText, blobsAsOwned, blobOfEvidence, unspecifiedOf, apartOf, partsText } from './evidence.mjs';
+import { suiteGreen, FAST_TESTS, FULL_TESTS, latestEvidence, latestEvidenceFile, withReclassified, reviewFileOf, openNotes, exceptionsText, answersOf, reviewedEvidence, rulesSaid, DEFECT, UNPLACED, ASKED_CHANGE, blobsAsOwned, blobOfEvidence, unspecifiedOf, apartOf, partsText } from './evidence.mjs';
 import { vagueWarnings } from './vague.mjs';
 import { tryLineWarnings } from './plainwords.mjs';
 import { stepRecords, stepWaitingText } from './context.mjs';
@@ -396,19 +396,22 @@ export const assumeSet = (repo, id, ref, status, { criterion, exclude, by, now =
 // it is kept in the record of the slice (`reclassified`, R140), naming the evidence whose review holds the decision; the evidence stays
 // what the checkpoint wrote, and the exceptions and the accept card read the record with it (withReclassified).
 // Buddy may only raise one to costly; lowering one to cheap is the owner's (R139), with `by: 'owner'`; the record keeps who did it.
+// `stays` and `changes` are the owner's answer to it, apart from «it was not costly»: they are kept with the decision's text.
 export function reclassifyDecision(repo, id, n, verdict, { by, now = () => new Date() } = {}) {
   const s = readSlice(repo, id);
-  if (!['costly', 'cheap'].includes(verdict)) throw new Error('a decision nobody specified is costly or cheap');
+  if (!['costly', 'cheap', 'stays', 'changes'].includes(verdict)) throw new Error('a decision nobody specified is costly or cheap, or the owner says it stays or changes');
   if (by != null && by !== 'owner') throw new Error(`--by takes only owner (got ${by})`);
   if (verdict === 'cheap' && by !== 'owner') throw new Error('only the owner lowers a decision to cheap: Buddy may raise one to costly, never lower it (add --by owner when the owner decided it)');
+  const answer = ['stays', 'changes'].includes(verdict) ? verdict : null;
+  if (answer && by !== 'owner') throw new Error(`only the owner says a decision ${verdict}: add --by owner when the owner decided it`);
   const dir = path.join(path.dirname(s.file), 'evidence'); const latest = latestEvidenceFile(dir, id);
   if (!latest) throw new Error(`${sn(s)} has no checkpoint evidence yet: the decisions nobody specified come from its checkpoint`);
   const list = unspecifiedOf(withReclassified(latest.e, latest.file, s.data.reclassified));
   const item = list.find(x => String(x.n) === String(n));
   if (!item) throw new Error(`no decision ${n} in the latest checkpoint of ${sn(s)}; ${list.length ? `there are: ${list.map(x => `${x.n} (${x.text})`).join(', ')}` : 'it lists none'}`);
-  const entry = { evidence: reviewFileOf(latest.file, latest.e), n: item.n, costly: verdict === 'costly', by: by || 'buddy', at: stamp(now) };
+  const entry = { evidence: reviewFileOf(latest.file, latest.e), n: item.n, costly: answer ? true : verdict === 'costly', ...(answer ? { answer, text: item.text } : {}), by: by || 'buddy', at: stamp(now) };
   const r = rewrite(repo, id, ({ data, body }) => { data.reclassified = [...(data.reclassified || []), entry]; return { data, body }; }, now);
-  return { id, n: item.n, text: item.text, costly: entry.costly, by: entry.by, evidence: entry.evidence, file: r.file };
+  return { id, n: item.n, text: item.text, costly: entry.costly, ...(answer ? { answer } : {}), by: entry.by, evidence: entry.evidence, file: r.file };
 }
 
 // The prototype's screens a change covers (R107, R126): names from the manifest; written only while refining, fixed when the change is ready
@@ -594,6 +597,10 @@ export function moveSlice(repo, id, to, { by, channel = 'cli', met = [], checked
     if (und.length) throw new Error(`${und.length} departure(s) from the prototype are not decided yet: ${und.map(where).join(', ')}. The accept card lists them: decide each with buddy slice divergence decide ${who} <V id> accept|reject --by owner`);
     if (rej.length) throw new Error(`${rej.length} departure(s) from the prototype were rejected: ${rej.map(where).join(', ')}. Send the ${pieces.length ? 'piece' : 'slice'} back to rework so Dev undoes them (buddy slice divergence remove), or accept them`);
   }
+  if (to === 'accepted' && !isMilestone(s)) {   // what the owner asked to change is not accepted until it is changed and checked again (raise-only-costly-decisions)
+    const held = heldChanges(path.join(path.dirname(s.file), 'evidence'), whole);
+    if (held.length) throw new Error(`${sn(s)}: you asked to change ${held.length === 1 ? 'something' : `${held.length} things`} that the last review still finds as it was: ${held.map(d => `"${d.text}"`).join(' | ')}. It is not accepted: the change goes to rework (buddy move ${held[0].of.data.id} rework), Dev changes it and it is checked again`);
+  }
   if (to === 'accepted') {
     const left = [...new Map(whole.flatMap(x => assumptionsOf(repo, x.data)).map(a => [a.id, a])).values()];
     if (left.length) throw new Error(`${left.length} assumed default(s) the Product Owner has not confirmed: ${left.slice(0, 3).map(a => `${a.text} [${a.id}]`).join(' | ')}. Present them at acceptance: confirm with "buddy queue confirm <file> --all" (or --q <id>), or change one and send the slice to rework`);
@@ -729,17 +736,21 @@ function featureCard(repo, s, pieces, index) {
   if ((s.data.excludes || []).length) o.push('It does not include:', ...s.data.excludes.map(x => `  ${x.id}  ${x.text}`), '');
   o.push(`Its pieces (${pieces.filter(x => DONE.includes(x.data.status)).length} of ${pieces.length} delivered, accepted or abandoned):`, ...pieces.map(x => `  ${x.data.status.padEnd(9)} ${x.data.title} [${x.data.id}]`), '');
   const cache = new Map(); const dir = path.join(path.dirname(s.file), 'evidence');
-  const exc = pieces.filter(x => x.data.status === 'delivered').map(x => ({ x, list: openNotes(latestEvidence(dir, x.data.id, cache, x.data.reclassified), x.data) })).filter(e => e.list.length);
+  const apartly = n => [DEFECT, UNPLACED, ASKED_CHANGE].some(p => n.startsWith(p));   // these have their own lines below
+  const exc = pieces.filter(x => x.data.status === 'delivered').map(x => ({ x, list: openNotes(latestEvidence(dir, x.data.id, cache, x.data.reclassified), x.data).filter(n => !apartly(n)) })).filter(e => e.list.length);
+  const un = pieces.filter(x => x.data.status === 'delivered').flatMap(x => unspecifiedOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(d => ({ ...d, of: x })));
+  const held = heldChanges(dir, pieces.filter(x => x.data.status === 'delivered'));
+  if (held.length) o.push(notYet(held), '');
   if (exc.length) o.push(`Exceptions the checks found (${exc.length} piece(s)):`, ...exc.map(e => `  ${e.x.data.title} [${e.x.data.id}]: ${exceptionsText(e.list)}`), '');
   const dv = pieces.filter(x => x.data.status === 'delivered').flatMap(x => { const d = doubtedOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)); return (x.data.divergences || []).filter(v => v.status !== 'accepted').map(v => ({ ...v, of: sn(x), doubted: d.get(v.id) })); });
   if (dv.length) o.push(...departureLines(dv, { goBack: 'its piece goes to rework' }));
-  if (!exc.length && !dv.length) o.push('The checks found no exception in its pieces.', '');
+  if (!exc.length && !dv.length && !un.some(d => ['defect', 'unplaced', 'changes'].includes(d.kind)) && !held.length) o.push('The checks found no exception in its pieces.', '');
   testsLines(o, pieces.filter(x => x.data.status === 'delivered').map(x => [`   (${x.data.title} [${x.data.id}])`, latestEvidence(dir, x.data.id, cache, x.data.reclassified)]));
   apart(o, pieces.filter(x => x.data.status === 'delivered').flatMap(x => apartOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(a => `${a}   (${x.data.title} [${x.data.id}])`)));
-  // the costly decisions nobody specified are among the exceptions above; the cheap ones are only counted (lighten-what-the-owner-confirms)
-  const un = pieces.filter(x => x.data.status === 'delivered').flatMap(x => unspecifiedOf(latestEvidence(dir, x.data.id, cache, x.data.reclassified)).map(d => ({ ...d, of: x })));
-  const cheap = un.filter(d => !d.costly); const unasked = announced(o, [s, ...pieces.filter(x => x.data.status !== 'abandoned')]);
-  closing(o, { left, cheap, unasked, costly: un.length - cheap.length, piece: 'its piece', nothing: 'Try it, then accept: accepting the change accepts every delivered piece of it.' });
+  // the costly decisions nobody specified are among the exceptions above; the settled ones are only counted (lighten-what-the-owner-confirms)
+  decidedLines(o, un, held, [s, ...pieces]);
+  const unasked = announced(o, [s, ...pieces.filter(x => x.data.status !== 'abandoned')]);
+  closing(o, { left, un, held, unasked, view: id, piece: 'its piece', nothing: 'Try it, then accept: accepting the change accepts every delivered piece of it.' });
   return o.join('\n') + '\n';
 }
 
@@ -763,22 +774,40 @@ export function acceptCard(repo, id, { index } = {}) {
   const dv = (s.data.divergences || []).map(v => ({ ...v, doubted: d0.get(v.id) }));
   if (dv.length) o.push(...departureLines(dv, { goBack: 'the slice goes to rework' }));
   const ev = latestEvidence(path.join(path.dirname(s.file), 'evidence'), id, undefined, s.data.reclassified);
-  const un = unspecifiedOf(ev); const costly = un.filter(d => d.costly);
+  const un = unspecifiedOf(ev).map(d => ({ ...d, of: s })); const costly = un.filter(d => d.costly);
+  const held = isMilestone(s) ? [] : heldChanges(path.join(path.dirname(s.file), 'evidence'), [s]); if (held.length) o.push(notYet(held), '');
   if (costly.length) o.push(`Costly decisions nobody specified, exceptions for you to decide (${costly.length}):`, ...costly.map(d => `  ${d.n}. ${d.text}`), '', 'Say for each whether it stays (it becomes an assumption you confirmed) or changes (the slice then goes to rework).', '');
+  decidedLines(o, un, held, [s]);
   if ((s.data.unverified || []).length) o.push(`Screens you chose not to verify (${s.data.unverified.length}), still not a pass:`, ...s.data.unverified.map(u => `  ${u.screen}, decided ${u.at.slice(0, 10)}${u.note ? `: ${u.note}` : ''}`), '');
-  testsLines(o, [['', ev]]); apart(o, apartOf(ev)); rulesLines(o, ev);
+  testsLines(o, [['', ev]]); apart(o, apartOf(ev)); rulesLines(o, ev, id);
   const self = (s.data.ready_met || []).filter(m => m.by === 'buddy');   // the ready rules Buddy checked himself (fix-what-the-trial-found, AC1)
   if (self.length) o.push(`Ready before building, checked by Buddy himself (${self.length}):`, ...self.map(m => `  ${m.id}  ${m.checked}`), '');
   const unasked = announced(o, [s]);
-  closing(o, { left, cheap: un.filter(d => !d.costly), unasked, costly: costly.length, piece: 'the slice', nothing: 'Try it, then accept.' });
+  closing(o, { left, un, held, unasked, view: id, piece: 'the slice', nothing: 'Try it, then accept.' });
   return o.join('\n') + '\n';
 }
 
-// The rules that applied at the check (AC4, R361): each with the reviewer's answer and why, those a program checked, those only the owner checks, his departures.
-function rulesLines(o, ev) {
-  const ra = ev?.rules_applied; if (!ra) return; const ans = new Map((Array.isArray(ev.review?.rules) ? ev.review.rules : []).map(a => [String(a?.id), a]));
-  o.push(`The rules that applied to this change, said by the independent reviewer or a program (${ra.reviewer.length + ra.program.length}):`, ...ra.reviewer.map(r => { const a = ans.get(r.id);
-    return `  ${r.id}  ${a?.answer ?? 'not answered'}${a?.why ? `: ${a.why}` : ''}   (${r.text})`; }), ...ra.program.map(r => `  ${r.id}  checked by a program at the check   (${r.text})`), '');
+// What the owner asked to change and the last review of each record still finds as it was.
+const heldChanges = (dir, recs) => recs.flatMap(x => unspecifiedOf(reviewedEvidence(dir, x.data.id, x.data.reclassified)).filter(d => d.kind === 'changes').map(d => ({ ...d, of: x })));
+const notYet = held => `Not ready to accept: you asked to change ${held.length === 1 ? 'something' : `${held.length} things`} below, so it goes to rework and is checked again first.`;
+// The decisions nobody specified that do not wait for him and are not merely counted: what he asked to change (work to do), what goes back to
+// Dev, what has no place, and what he decided stays (from the records, so that a later review that no longer lists it still says it).
+function decidedLines(o, un, held, recs) {
+  const many = recs.length > 1; const of = d => (many && d.of ? `   (${d.of.data.title} [${d.of.data.id}])` : '');
+  const block = (title, list, line) => { if (list.length) o.push(`${title} (${list.length}):`, ...list.map(d => `  ${line(d)}${of(d)}`), ''); };
+  block('You asked to change these: work to do', held, d => d.text);
+  block('Going back to Dev, not asked to you: they contradict what was decided', un.filter(d => d.kind === 'defect'), d => `${d.text}${d.why ? ` (${d.why})` : ''}`);
+  block('The reviewer did not say where these go, so they are not counted as settled', un.filter(d => d.kind === 'unplaced'), d => d.text);
+  block('You decided these stay', recs.flatMap(x => answersOf(x.data.reclassified).filter(a => a.answer === 'stays').map(a => ({ ...a, of: x }))), d => d.text);
+}
+// The rules that applied at the check (AC4, R361), in one line: only those not met or not answered are listed, then the ones only the owner
+// checks and his departures; the whole list is in the change's view.
+function rulesLines(o, ev, id) {
+  const ra = ev?.rules_applied; if (!ra) return; const all = rulesSaid(ev);
+  const na = all.filter(r => r.answer === 'does not apply').length; const checked = all.filter(r => r.answer !== 'does not apply');
+  const look = checked.filter(r => r.answer !== 'met'); const count = a => checked.filter(r => r.answer === a).length;
+  const said = look.length ? `${checked.length} rules apply: ${[`${count('met')} met`, count('not met') && `${count('not met')} not met`, count('not answered') && `${count('not answered')} not answered`].filter(Boolean).join(', ')}` : `${checked.length} rule${checked.length === 1 ? '' : 's'} checked, all met`;
+  if (all.length) o.push(`${said}${na ? `; ${na} more do${na === 1 ? 'es' : ''} not apply` : ''}. The whole list: buddy view ${id} --text`, ...look.map(r => `  ${r.id}  ${r.answer}${r.why ? `: ${r.why}` : ''}   (${r.text})`), '');
   if (ra.owner.length) o.push(`Only you can check these (${ra.owner.length}): try each before you accept; skipping one is your decision, recorded as a departure:`, ...ra.owner.map(r => `  ${r.id}  ${r.text}`), '');
   if (ra.departed.length) o.push(`You departed from: ${ra.departed.map(r => `${r.id} [${r.adr}]`).join(', ')}`, '');
 }
@@ -808,14 +837,17 @@ function announced(o, recs) {
   return unasked;
 }
 // What was assumed on the owner's behalf and waits for them (R59, R136): the assumed defaults of the questions and the assumptions
-// announced and not confirmed. The cheap decisions nobody announced are only counted, with those the owner lowered to cheap (R139):
-// he confirms the costly ones alone. "Nothing was assumed" only when there is no decision nobody announced, cheap or costly.
-function closing(o, { left, cheap, unasked, costly, piece, nothing }) {
+// announced and not confirmed. The decisions settled without him are only counted, with those he lowered to cheap (R139), and those that
+// could lose data are named, so that he can change one. "Nothing was assumed" only when there is no decision nobody announced.
+function closing(o, { left, un, held, unasked, view, piece, nothing }) {
   if (left.length) o.push(`To accept, confirm what was assumed on your behalf (${left.length}):`, ...left.map((a, i) => `  ${i + 1}. ${a.text}   [${a.id}]`), '');
-  const low = cheap.filter(d => d.lowered).length;
-  if (cheap.length) o.push(`Cheap to change, decided while building: ${cheap.length}${low ? ` (${low} you lowered to cheap)` : ''}. Recorded in the change's view; nothing to confirm.`, '');
-  if (left.length || unasked.length) o.push(`Reply "ok" to confirm all, or say which to change (${piece} then goes to rework).`);
-  else o.push(`${costly ? 'Nothing else to confirm.' : cheap.length ? 'Nothing to confirm.' : 'Nothing was assumed on your behalf.'} ${nothing}`);
+  const quiet = un.filter(d => d.kind === 'settled' || d.kind === 'answered'); const low = quiet.filter(d => d.lowered).length;
+  if (quiet.length) o.push(`Settled without you, decided while building: ${quiet.length}${low ? ` (${low} you lowered to cheap)` : ''}. Recorded in the change's view; nothing to confirm.`, '');
+  const risky = quiet.filter(d => d.could_lose_data && !d.lowered);   // also those read as answered: the trial lost one that way (AC7)
+  if (risky.length) o.push(`Of those, ${risky.length} could lose data; say if you want one changed:`, ...risky.map(d => `  ${d.n}. ${d.text}${d.kind === 'answered' ? ` (already decided${d.why ? `: ${d.why}` : ''})` : ''}${d.of && d.of.data.id !== view ? `   (${d.of.data.title} [${d.of.data.id}])` : ''}`), '');
+  if (held.length) o.push('Do not accept yet: what you asked to change goes to rework first.');
+  else if (left.length || unasked.length) o.push(`Reply "ok" to confirm all, or say which to change (${piece} then goes to rework).`);
+  else o.push(`${un.some(d => d.costly) ? 'Nothing else to confirm.' : un.length ? 'Nothing to confirm.' : 'Nothing was assumed on your behalf.'} ${nothing}`);
 }
 
 export const stepsOf = s => parseSteps(s.body).steps;

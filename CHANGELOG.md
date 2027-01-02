@@ -2,6 +2,23 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## 0.9.12 (2027-01-02) · Panels 0.5.4
+
+**Only the decisions that are really yours reach you**
+- The independent reviewer says where each decision nobody specified goes: yours (costly and for the business to decide), a defect, already answered, or settled. A decision with no place is a finding.
+- What contradicts a criterion, an exclusion or a decision of yours goes back to Dev without asking you. What is technical is settled and counted on the summary to accept, which names any that could lose data, also one the reviewer read as already decided.
+- You can answer that a decision stays or that it changes (`buddy slice decision <change> <n> stays|changes --by owner`). It is not asked again in that change, and a change is not accepted while what you asked to change is still there.
+- The summary to accept says the rules checked in one line and lists only what needs a look; `buddy view <change>` has the whole list.
+
+**The panel beside the conversation (0.5.4)**
+- Both panels (Claude Code and Antigravity) show their own installed version in the footer alongside Buddy's version.
+- Checking for new versions (once a day or via *Check for new versions*) also checks for newer published panel versions (`panel-vX.Y.Z` tags) in the same background call, without updating automatically.
+
+**Fixes**
+- On macOS 27 Buddy no longer takes another program for the owner's test copy: he sees again which ports were in use before it starts.
+- The board reads repository status once instead of once per open milestone, speeding up board refreshes.
+- Antigravity install notices and guides use the public GitHub URLs directly (no local clone needed) and document how to update Buddy and the side panel in Antigravity.
+
 ## Panels 0.5.3 (2027-01-01)
 
 Only the panels change; Buddy stays at 0.9.11.

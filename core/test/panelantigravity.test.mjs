@@ -200,11 +200,11 @@ test('each panel\'s missing-program message names how to install Buddy in its to
   assert.match(TEXT.en.noProgram, /claude plugin install buddy@buddy/);
   assert.match(TEXT.es.noProgram, /claude plugin install buddy@buddy/);
   const page = fs.readFileSync(path.join(PLUGIN, 'src', 'page.js'), 'utf8');
-  assert.match(page, /agy plugin install <path to Buddy's repository>\/core/);
-  assert.match(page, /agy plugin install <ruta del repositorio de Buddy>\/core/);
+  assert.match(page, /agy plugin install https:\/\/github\.com\/teban1812\/buddy/);
+  assert.ok(!page.includes("<path to Buddy's repository>"), 'Antigravity page does not point to a local repository path');
+  assert.ok(!page.includes('<ruta del repositorio de Buddy>'), 'Antigravity page (ES) does not point to a local repository path');
   const bundle = fs.readFileSync(path.join(PLUGIN, 'dist', 'server.mjs'), 'utf8');
-  assert.match(bundle, /agy plugin install <path to Buddy\\?'s repository>\/core/, 'Antigravity bundle carries its install command in EN');
-  assert.ok(bundle.includes('agy plugin install <ruta del repositorio de Buddy>/core'), 'Antigravity bundle carries its install command in ES');
+  assert.ok(bundle.includes('agy plugin install https://github.com/teban1812/buddy'), 'Antigravity bundle carries its GitHub install command');
 });
 
 // fold-waiting-list-in-panel, as order-panel-by-what-waits left it: both panels count and fold with the one reading of words.js (tested in panelorder.test.mjs).
@@ -273,4 +273,24 @@ test('another project picked while a query runs is asked for when it ends', asyn
   assert.equal(p.calls.length, 2);
   await p.answer();
   assert.equal(p.calls.length, 3); assert.deepEqual(p.calls[2].args, { project: '/q' });
+});
+
+// show-and-check-panel-version: Antigravity exposes its own version from plugin.json and checks panel_latest in the footer alongside Buddy.
+test('buddy_board reports the panel version from plugin.json and handles newer, checking, failed, and older Buddy responses', async () => {
+  const own = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'plugin.json'), 'utf8')).version;
+  const make = version => `console.log(${JSON.stringify(JSON.stringify({ ...BOARD, version }))});`;
+  await session(project(make({ running: '0.9.6', latest: '0.9.6', newer: false, panel_latest: '9.9.9', checked: '2026-12-28T02:42:18Z', failed: false })), {}, async call => {
+    const s = (await call('tools/call', { name: 'buddy_board', arguments: {} })).result.structuredContent;
+    assert.equal(s.panel, `Panel ${own} · new version 9.9.9`);
+  });
+  await session(project(make({ running: '0.9.6', latest: '0.9.6', newer: false, panel_latest: null, checked: '2026-12-28T02:42:18Z', failed: true })), {}, async call => {
+    const s = (await call('tools/call', { name: 'buddy_board', arguments: {} })).result.structuredContent;
+    assert.equal(s.panel, `Panel ${own} · could not check for new versions`);
+  });
+  await session(project(make({ running: '0.9.6', latest: '0.9.6', newer: false, checked: '2026-12-28T02:42:18Z', failed: true })), {}, async call => {
+    const s = (await call('tools/call', { name: 'buddy_board', arguments: {} })).result.structuredContent;
+    assert.equal(s.panel, `Panel ${own}`);
+  });
+  const bundle = fs.readFileSync(path.join(PLUGIN, 'dist', 'server.mjs'), 'utf8');
+  assert.ok(bundle.includes('Panel ') && bundle.includes('panel_latest'), 'the bundle carries panel version reporting');
 });

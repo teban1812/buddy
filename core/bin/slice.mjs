@@ -42,6 +42,7 @@
 //                                      the owner's answer, refused without --by owner (RQ1); a correction carries its text in the same command (exactly one of the two), added as a
 //                                      criterion or an exclusion under their rules (only while refining, the vague-words warning) (R139)
 //                                      moving to building with assumptions not confirmed prints a warning naming them
+//   slice.mjs decision <id> <n> stays|changes --by owner    the owner's answer to decision n: it stays, or it changes (work to do)
 //   slice.mjs decision <id> <n> costly|cheap [--by owner]   reclassifies decision n nobody specified, of the slice's latest checkpoint (R136):
 //                                      Buddy may only raise one to costly; lowering one to cheap is the owner's, with --by owner (R139);
 //                                      it is kept in the slice's record, the evidence stays as the checkpoint wrote it (R140)
@@ -152,8 +153,9 @@ try {
     else if (pos[1] === 'none' && pos.length === 2 && o['if-otherwise'] == null) { assumeNone(repo, id); out({ id, assumptions: [] }, `${id} is studied and needs no assumption`); }
     else { const r = assumeAdd(repo, id, need(pos[1], '"<text>"'), need(o['if-otherwise'], '--if-otherwise "<what changes for the owner>"')); out({ id, assumption: r.entry }, `announced ${r.ref} on ${id} (proposed): ${r.entry.text}`); }
   } else if (cmd === 'decision') {
-    const r = reclassifyDecision(repo, need(pos[0], '<id>'), need(pos[1], '<n>'), need(pos[2], 'costly | cheap'), { by: o.by }); out(r, `decision ${r.n} of ${r.id} is now ${r.costly ? 'costly' : 'cheap'}${r.by === 'owner' ? ', by the owner' : ''}: ${r.text}`);
-    if (r.by === 'owner') recordApproval(repo, [r.file], `${r.costly ? 'raising' : 'lowering'} of decision ${r.n} of ${r.id} to ${r.costly ? 'costly' : 'cheap'}`);
+    const r = reclassifyDecision(repo, need(pos[0], '<id>'), need(pos[1], '<n>'), need(pos[2], 'stays | changes | costly | cheap'), { by: o.by });
+    out(r, r.answer ? `decision ${r.n} of ${r.id}: the owner says it ${r.answer}${r.answer === 'changes' ? ' (the change goes to rework)' : ''}: ${r.text}` : `decision ${r.n} of ${r.id} is now ${r.costly ? 'costly' : 'cheap'}${r.by === 'owner' ? ', by the owner' : ''}: ${r.text}`);
+    if (r.by === 'owner') recordApproval(repo, [r.file], r.answer ? `answer to decision ${r.n} of ${r.id}: it ${r.answer}` : `${r.costly ? 'raising' : 'lowering'} of decision ${r.n} of ${r.id} to ${r.costly ? 'costly' : 'cheap'}`);
   } else if (cmd === 'screens') {
     const sub = pos.shift(); const id = need(pos[0], '<id>'); const names = pos.slice(1);
     if (sub === 'add') { const r = screensAdd(repo, id, names); out({ id, screens: r.data.screens }, `${id} covers: ${r.data.screens.join(', ')}`); }

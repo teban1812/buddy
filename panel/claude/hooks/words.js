@@ -7,6 +7,7 @@ export const ES = [[/^try and accept: /, 'prueba y acepta: '], [/^decide: /, 'de
   [/^merge branch (.+) into (.+): (\d+) slices? accepted$/, (_, br, tr, n) => `integra la rama ${br} en ${tr}: ${n} ${n1(n, 'cambio aceptado', 'cambios aceptados')}`],
   [/: (\d+) changes wait for your acceptance \(see each and answer: /, ': $1 cambios esperan tu aceptación (míralos y responde: '],
   [/^Outside any milestone: (\d+) changes wait for your acceptance \(see them: /, 'Sin hito: $1 cambios esperan tu aceptación (míralos: '],
+  [/you asked to change (.+), so it goes to rework/, 'pediste cambiar $1, así que vuelve a Dev'],
   [/(\d+) departures? from the prototype to decide/, (_, n) => `${n} ${n1(n, 'desviación', 'desviaciones')} del prototipo por decidir`],
   [/the reviews left (\d+) notes?/, (_, n) => `las revisiones dejaron ${n} ${n1(n, 'nota', 'notas')}`],
   [/^risk appetite: /, 'apetito de riesgo: '],
@@ -206,9 +207,27 @@ export function numbersOf(b, m, l) {
 }
 // The Buddy whose board this is and whether there is a newer one, from the board's `version` ('' from an older Buddy, which does not say it).
 const VERSION_WORDS = { en: { looking: 'looking for new versions', newer: v => `new version ${v}`, ok: t => `up to date (checked ${t})`, failed: 'could not check for new versions' }, es: { looking: 'buscando versiones nuevas', newer: v => `hay una versión nueva: ${v}`, ok: t => `al día (revisado: ${t})`, failed: 'no pude revisar si hay versiones nuevas' } }
+const SEM = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/
+const isNewer = (a, b) => {
+  const x = SEM.exec(a ?? ''), y = SEM.exec(b ?? ''); if (!x || !y) return false
+  for (let i = 1; i <= 3; i++) if (+x[i] !== +y[i]) return +x[i] > +y[i]
+  if (!x[4] || !y[4]) return !!y[4] && !x[4]
+  const p = x[4].split('.'), q = y[4].split('.')
+  for (let i = 0; i < Math.max(p.length, q.length); i++) {
+    if (p[i] === undefined || q[i] === undefined) return q[i] === undefined
+    const np = /^\d+$/.test(p[i]), nq = /^\d+$/.test(q[i])
+    if (np && nq) { if (+p[i] !== +q[i]) return +p[i] > +q[i] } else if (np !== nq) return !np
+    else if (p[i] !== q[i]) return p[i] > q[i]
+  }
+  return false
+}
 export const versionLine = (b, l) => { const v = b?.version, w = VERSION_WORDS[l]; if (!v?.running) return ''
   // While a check is under way (`checking`) it says so, in place of what the last one said; a board never checked has no `checked` time.
   return [`Buddy ${v.running}`, v.newer ? w.newer(v.latest) : v.failed || v.checking || !v.checked ? '' : w.ok(when(v.checked, l)), v.checking ? w.looking : v.failed ? w.failed : ''].filter(Boolean).join(' · ') }
+// The panel's own installed version and whether a newer `panel-vX.Y.Z` tag exists, from the board's `version.panel_latest`. An older Buddy without `panel_latest` shows only the installed version.
+export const panelVersionLine = (b, running, l) => { if (!running) return ''; const v = b?.version, w = VERSION_WORDS[l]; if (!v || !('panel_latest' in v)) return `Panel ${running}`
+  const latest = v.panel_latest ? String(v.panel_latest).replace(/^v/, '') : null, newer = isNewer(latest, running)
+  return [`Panel ${running}`, newer ? w.newer(latest) : !latest || v.failed || v.checking || !v.checked ? '' : w.ok(when(v.checked, l)), v.checking ? w.looking : v.failed ? w.failed : ''].filter(Boolean).join(' · ') }
 // The library this project follows, from the board's `follows`: that a newer version exists when one is known; then that a check is under way, that the last one
 // got no answer, or when its versions were last checked; never "up to date", which Buddy cannot know.
 const when = (t, l) => new Date(t).toLocaleString(l, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })

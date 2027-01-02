@@ -166,6 +166,7 @@ export function checkSlice(docs, ctx, add) {
     const uv = new Set(); for (const u of s.unverified || []) { if (uv.has(u.screen)) add(f, `unverified.${u.screen}`, 'listed twice'); uv.add(u.screen); if (!(s.screens || []).includes(u.screen)) add(f, `unverified.${u.screen}`, `${u.screen} is not a screen this change covers`); }
     // a decision nobody specified lowered to cheap is the owner's (R139); Buddy may only raise one (R140 keeps them in the record)
     for (const x of s.reclassified || []) if (x.costly !== true && x.by !== 'owner') add(f, 'reclassified', `decision ${x.n} of ${x.evidence} was lowered to cheap by ${x.by}: only the owner lowers one`);
+    for (const x of s.reclassified || []) if (x.answer && (x.by !== 'owner' || !x.text)) add(f, 'reclassified', `decision ${x.n} of ${x.evidence} is answered ${x.answer}: an answer is the owner's and keeps the text of the decision`);
     if (s.status === 'accepted') { const pending = (s.divergences || []).filter(v => v.status !== 'accepted'); if (pending.length) add(f, 'status', `accepted with ${pending.length} departure(s) from the prototype not accepted (${pending.slice(0, 3).map(v => `${v.id} ${v.status}`).join(', ')})`); }
     const excl = new Set();
     for (const x of s.excludes || []) { if (excl.has(x.id)) add(f, `excludes.${x.id}`, 'duplicate exclusion id'); excl.add(x.id); }

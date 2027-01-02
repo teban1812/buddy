@@ -63,6 +63,16 @@ test('a suite run from before the milestone was planned does not fill its suite 
   assert.equal(runSuite({ repo: d }).passed, true);
   assert.equal(byId(verificationOf(d, readSlice(d, 'r1')), 'DOD-M1').done, true, 'a run after it was planned fills it');
 });
+test('the board asks for the state of the suite once, however many milestones are open: each reading of the whole tree took 10 s on a busy machine (2027-01-01)', () => {
+  const o = planned(project()); const { d } = o;
+  startMilestone({ repo: d, title: 'Release 2', name: 'r2', request: 'Ship more', ...goal });
+  assert.equal(runSuite({ repo: d }).passed, true);
+  const trace = path.join(d, '..', `${path.basename(d)}-trace.txt`); const was = process.env.GIT_TRACE2_EVENT;
+  let b; process.env.GIT_TRACE2_EVENT = trace; try { b = loadBoard(d); } finally { if (was === undefined) delete process.env.GIT_TRACE2_EVENT; else process.env.GIT_TRACE2_EVENT = was; }
+  const adds = fs.readFileSync(trace, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(e => e.event === 'start' && e.argv.includes('add'));
+  assert.equal(adds.length, 1, 'the working tree is read once');
+  for (const id of ['r1', 'r2']) assert.ok(!b.milestones.find(m => m.id === id).verification.open.some(i => i.id === 'DOD-M1'), `${id}: the suite is seen as passed`);
+});
 test('AC2: each item is filled from the evidence that exists, with who, when, its result and where; an item with no evidence shows as open', () => {
   const o = planned(project()); const { d } = o;
   let v = verificationOf(d, readSlice(d, 'r1'));

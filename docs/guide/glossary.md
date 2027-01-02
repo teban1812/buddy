@@ -22,7 +22,7 @@ The words Buddy uses, in alphabetical order.
 
 **Discovery.** Finding out what to build when you have an idea but no PRD and no prototype: research, interviews, the brief, the flows, the wireframes and a prototype tested with users. See [Discovery](discovery.md).
 
-**Costly decision.** A choice that would be expensive to undo later: a new library, a new pattern, an integration, a data model. Buddy asks these before building. When Dev makes one nobody specified, the reviewer flags it and it comes to you.
+**Costly decision.** A choice that would be expensive to undo later: a new library, a new pattern, an integration, a data model. Buddy asks these before building. When Dev makes one nobody specified, the reviewer says where it goes: to you only if, wrong, it would lose or expose data or open an access, leave something that cannot be corrected or make a figure or a document mislead, and it is the business's to decide.
 
 **Criterion (acceptance criterion).** How you will know a change is right, in your terms. AC1, AC2 and so on. A change without criteria cannot be accepted. Before the change is ready, Buddy writes, for each one, how you can try it (from its key examples when it has them), and Dev writes a test for each example.
 

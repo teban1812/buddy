@@ -64,9 +64,10 @@ Buddy runs these for you; you rarely type them. They are here so you recognise t
 | Command | What it is for |
 | :-- | :-- |
 | `buddy milestone review` | The script to try a milestone's changes, one by one, with the quality goals UAT measures; Buddy reads it to you as part of the milestone's review, after checking the screens beside the prototype. |
-| `buddy slice accept-card` | The summary you see before accepting a change or a milestone (for a milestone, it also shows the client UAT sign-off record in `docs/review/<milestone>/uat-sign-off.md`, or states plainly that client testing is missing without refusing acceptance). Of the decisions nobody specified, it asks you about the costly ones only; the cheap ones are counted in one line. |
+| `buddy slice accept-card` | The summary you see before accepting a change or a milestone (for a milestone, it also shows the client UAT sign-off record in `docs/review/<milestone>/uat-sign-off.md`, or states plainly that client testing is missing without refusing acceptance). Of the decisions nobody specified, it asks you only about yours (costly and for the business to decide); those that go against what you decided go back to Dev, what you said stays or changes is listed, and the rest are counted in one line, naming any that could lose data. The rules checked take one line; only those not met, not answered or yours to check are listed. |
 | `buddy slice divergence` | Departures from the prototype, declared by Dev. An improvement (the same flow a better way, with what changes for you if you prefer the prototype's way) is reported to you in the summary to accept and stays if you accept the change without saying anything; you may reject it. A divergence (it changes a flow, removes a function or contradicts a fixed text) waits for your decision. The independent reviewer judges each one; an improvement it doubts reaches you as an exception that needs your approval. |
-| `buddy view` | The story of a change, as a page or a short summary, with every decision taken while building that nobody specified. |
+| `buddy view` | The story of a change (`buddy view <change> --text`, or a page without `--text`), with every decision taken while building that nobody specified and every rule checked. |
+| `buddy slice decision` | What you say of a decision nobody specified, by its number on the summary: `stays` or `changes` (with `--by owner`); `cheap` (yours) and `costly` say it was or was not worth asking, and are not an answer. |
 
 ## Looking around
 

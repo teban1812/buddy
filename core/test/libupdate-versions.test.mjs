@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import path from 'node:path';
 import { tmp, run, g, put } from './_init.helper.mjs';
-import { readPin, newestTag, unreadable, libraryNews, buddyNews, buddyVersions, buddyBehind, installedBuddy, libraryFollowed } from '../src/libupdate.mjs';
+import { readPin, newestTag, newestTags, unreadable, libraryNews, buddyNews, buddyVersions, buddyBehind, installedBuddy, libraryFollowed } from '../src/libupdate.mjs';
 import { buddyNewsText } from '../src/digest.mjs';
 import { V2, library, publish, born, done, checked } from './_libupdate.helper.mjs';
 
@@ -35,12 +35,22 @@ test('a session open since before the update is told that the new Buddy is insta
 });
 test('the panels\' button asks for a newer Buddy now, whatever the day\'s answer; a failed try says so and keeps what was known', () => {
   const d = tmp(); g(d, 'init', '-q'); const at = h => `2026-12-19T${h}:00:00Z`; const off = () => { throw new Error('offline'); };
-  assert.deepEqual(buddyVersions(d, '0.9.0', at(10), () => 'v0.9.0'), { running: '0.9.0', latest: '0.9.0', newer: false, checked: at(10), failed: false });
+  assert.deepEqual(buddyVersions(d, '0.9.0', at(10), () => 'v0.9.0'), { running: '0.9.0', latest: '0.9.0', newer: false, panel_latest: null, checked: at(10), failed: false });
   assert.equal(buddyVersions(d, '0.9.0', at(11), () => 'v0.9.1').newer, false, 'the day\'s answer');
-  assert.deepEqual(buddyVersions(d, '0.9.0', at(12), () => 'v0.9.1', true), { running: '0.9.0', latest: '0.9.1', newer: true, checked: at(12), failed: false });
-  assert.deepEqual(buddyVersions(d, '0.9.0', at(13), off, true), { running: '0.9.0', latest: '0.9.1', newer: true, checked: at(13), failed: true });
+  assert.deepEqual(buddyVersions(d, '0.9.0', at(12), () => 'v0.9.1', true), { running: '0.9.0', latest: '0.9.1', newer: true, panel_latest: null, checked: at(12), failed: false });
+  assert.deepEqual(buddyVersions(d, '0.9.0', at(13), off, true), { running: '0.9.0', latest: '0.9.1', newer: true, panel_latest: null, checked: at(13), failed: true });
   assert.deepEqual(buddyNews(d, '0.9.0', at(14), off), { running: '0.9.0', latest: '0.9.1' }, 'the digest reads the same answer');
-  const e = tmp(); g(e, 'init', '-q'); assert.deepEqual(buddyVersions(e, '0.9.0', at(10), off, true), { running: '0.9.0', latest: null, newer: false, checked: at(10), failed: true });
+  const e = tmp(); g(e, 'init', '-q'); assert.deepEqual(buddyVersions(e, '0.9.0', at(10), off, true), { running: '0.9.0', latest: null, newer: false, panel_latest: null, checked: at(10), failed: true });
+});
+test('newestTags reads both vX.Y.Z and panel-vX.Y.Z tags in one call, and buddyVersions caches panelLatest and exposes panel_latest', () => {
+  const repo = tmp(); g(repo, 'init -q'); put(repo, { a: '1' }); g(repo, 'add a'); g(repo, 'commit -q -m init');
+  for (const tag of ['v0.9.5', 'v0.9.6', 'panel-v0.5.3', 'panel-v0.5.4', 'panel-v0.5.5-rc.1', 'other-v9.9.9', 'panel-1.0.0']) g(repo, `tag ${tag}`);
+  assert.deepEqual(newestTags({ library: repo, local: true }), { latest: 'v0.9.6', panelLatest: 'v0.5.4' });
+  const d = tmp(); g(d, 'init', '-q'); const at = h => `2027-01-02T${h}:00:00Z`; const off = () => { throw new Error('offline'); };
+  assert.deepEqual(buddyVersions(d, '0.9.6', at(10), () => ({ latest: 'v0.9.6', panelLatest: 'v0.5.4' })), { running: '0.9.6', latest: '0.9.6', newer: false, panel_latest: '0.5.4', checked: at(10), failed: false });
+  assert.equal(buddyVersions(d, '0.9.6', at(11), () => ({ latest: 'v0.9.7', panelLatest: 'v0.5.5' })).panel_latest, '0.5.4', 'cached for the day');
+  assert.deepEqual(buddyVersions(d, '0.9.6', at(12), off, true), { running: '0.9.6', latest: '0.9.6', newer: false, panel_latest: '0.5.4', checked: at(12), failed: true }, 'a failed try keeps panel_latest');
+  assert.deepEqual(buddyVersions(d, '0.9.6', at(13), () => ({ latest: 'v0.9.6', panelLatest: null }), true), { running: '0.9.6', latest: '0.9.6', newer: false, panel_latest: null, checked: at(13), failed: false }, 'no panel tag published');
 });
 test('the library the project follows is told by name and version, with a newer one only when it is known', () => {
   const d = tmp(); assert.equal(libraryFollowed(d, null), null, 'no library');

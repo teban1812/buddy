@@ -13,10 +13,10 @@ const CONNECT = {
   es: { line: 'Todavía no sé qué proyecto está abierto.', button: 'Conectar con este proyecto', ask: 'Abre el panel de Buddy para el proyecto que tengo abierto: llama a la herramienta buddy_board con la carpeta de este proyecto.' },
 };
 const NO_PROGRAM = {
-  en: "I did not find Buddy's program: install his plugin (agy plugin install <path to Buddy's repository>/core) or open Buddy's project.",
-  es: 'No encontré el programa de Buddy: instala su plugin (agy plugin install <ruta del repositorio de Buddy>/core) o abre el proyecto de Buddy.',
+  en: "I did not find Buddy's program: install his plugin (agy plugin install https://github.com/teban1812/buddy) or open Buddy's project.",
+  es: 'No encontré el programa de Buddy: instala su plugin (agy plugin install https://github.com/teban1812/buddy) o abre el proyecto de Buddy.',
 };
-const app = new App({ name: 'buddy-panel', version: '0.5.3' });
+const app = new App({ name: 'buddy-panel', version: '0.5.4' });
 const root = document.getElementById('root');
 const status = document.getElementById('status');
 const WORDS = { en: { updated: 'Updated', refreshing: 'Refreshing…', project: 'Project' }, es: { updated: 'Actualizado', refreshing: 'Actualizando…', project: 'Proyecto' } };
@@ -220,7 +220,8 @@ function paint() {
     note ? el('p', {}, note) : '',
     el('footer', { className: 'sep' }, refreshBtn, el('button', { onclick: openBoard, 'data-key': 'page' }, w.page), stale ? '' : dim(clock(l))),
     snap.library ? el('div', { className: 'ver' }, snap.library) : '',
-    snap.version ? el('div', { className: 'ver' }, snap.version, el('button', { onclick: () => refresh(true, true), 'data-key': 'check' }, w.check)) : ''].filter(x => x !== ''));
+    snap.version ? el('div', { className: 'ver' }, snap.version) : '',
+    snap.panel ? el('div', { className: 'ver' }, snap.panel, snap.version ? el('button', { onclick: () => refresh(true, true), 'data-key': 'check' }, w.check) : '') : snap.version ? el('div', { className: 'ver' }, el('button', { onclick: () => refresh(true, true), 'data-key': 'check' }, w.check)) : ''].filter(x => x !== ''));
 }
 
 const theme = ctx => { if (ctx?.theme) applyDocumentTheme(ctx.theme); if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables); };

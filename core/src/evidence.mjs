@@ -30,15 +30,15 @@ export function testedDocs(repo, env) {
 export const testedDocsNotes = repo => (testedDocs(repo).problems.length ? withTreeNow(repo, env => testedDocs(repo, env)).problems : []).map(p => `NOTE: ${p}`);
 export const codeHashOf = (repo, env) => crypto.createHash('sha256').update(git(['-c', 'core.quotePath=false', 'ls-files', '-s', '--', ...CODE_PATHS], repo, { env }) + testedDocs(repo, env).lines.join('\0')).digest('hex').slice(0, 16);
 // The working tree now, read through a temporary copy of the index: untracked files count, nothing is staged. `fn` gets the env naming it.
-function withTreeNow(repo, fn) {
+function withTreeNow(repo, fn, how) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'buddy-ch-')); const index = path.join(tmp, 'index');
   try {
-    copyIndex(repo, index);
+    copyIndex(repo, index, how);
     git(['add', '-A'], repo, { env: { GIT_INDEX_FILE: index } });
     return fn({ GIT_INDEX_FILE: index });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
-export const codeHash = repo => withTreeNow(repo, env => codeHashOf(repo, env));
+export const codeHash = (repo, how) => withTreeNow(repo, env => codeHashOf(repo, env), how);
 
 // The parts a project names for its quick tests, in its package.json: `"buddy": { "parts": { "<name>": { "files": ["web/"], "run": "validate:web" } }, "shared": [...] }`.
 // -> null when it names none; { why } when the declaration cannot be used (everything runs then); else { parts: [{ name, files, run }], shared, declared }.
@@ -175,8 +175,9 @@ export function reuseRefusal(e, { now = new Date(), environment = currentEnviron
 export const goalHashOf = data => crypto.createHash('sha256').update(JSON.stringify({ c: data?.criteria || [], x: data?.excludes || [], a: (data?.assumptions || []).map(a => [a.id, a.text, a.if_otherwise]), h: (data?.howto || []).map(({ evidence, ...h }) => h) })).digest('hex').slice(0, 16);
 // Has the required test level passed on the code as it is now? (acceptance asks it, R173, R200, R239) It is the same search as sharing a result
 // between changes: a green run covering `need` (default `full`), on exactly this code, got with the same tools. { ok, from } or { ok: false, why }.
-export function suiteGreen(repo, files, { need = FULL_TESTS, now = new Date(), environment = currentEnvironment() } = {}) {
-  const refusals = []; const r = sharedValidate(repo, files, codeHash(repo), need, { now, environment, refusals });
+// `quick`: for what is only shown, never for accepting (proc.mjs copyIndex).
+export function suiteGreen(repo, files, { need = FULL_TESTS, now = new Date(), environment = currentEnvironment(), quick = false } = {}) {
+  const refusals = []; const r = sharedValidate(repo, files, codeHash(repo, { quick }), need, { now, environment, refusals });
   return r ? { ok: true, from: r.file, when: r.e.when ?? null, slice: r.e.slice ?? null } : { ok: false, why: refusals[0] ?? 'it has not run on this code' };
 }
 // What a checkpoint does not reuse (X1 of reuse-tests-dev-ran): a pass `buddy suite` kept, itself or through an earlier check that reused it, when any
@@ -250,22 +251,40 @@ export function latestEvidenceFile(dir, id) {
 // A reclassification is kept in the record, never in the evidence (R140): `{ evidence, n, costly, by, at }`, where `evidence` names the
 // evidence file whose review holds decision n. A checkpoint that reused a review holds the same decisions, so it is matched by the
 // evidence that review came from (`review_reused.from`). The evidence returned carries them in `reclassified`, over what an evidence of
-// before R140 kept itself (still read); the latest entry for a number wins.
+// before R140 kept itself (still read); the latest entry for a number wins. The owner's answer (`answer: stays|changes`, with the `text`
+// of the decision) also follows its text into a later review, so that what he answered does not come back as a question.
 export const reviewFileOf = (file, ev) => ev?.review_reused?.from ?? file;
 export function withReclassified(ev, file, list) {
-  const key = reviewFileOf(file, ev); const mine = (list || []).filter(x => x.evidence === key);
-  if (!ev || !mine.length) return ev;
-  return { ...ev, reclassified: { ...(ev.reclassified || {}), ...Object.fromEntries(mine.map(x => [String(x.n), { costly: x.costly === true, by: x.by || 'buddy', at: x.at }])) } };
+  if (!ev || !list?.length) return ev;
+  const key = reviewFileOf(file, ev); const texts = decisionsOf(ev.review).map(d => d.text);
+  const mine = list.filter(x => x.evidence === key).map(x => [x.n, x]);
+  texts.forEach((t, i) => { const hit = list.filter(x => (x.evidence === key && x.n === i + 1) || (x.answer && x.text === t)).pop(); if (hit) mine.push([i + 1, hit]); });
+  if (!mine.length) return ev;
+  return { ...ev, reclassified: { ...(ev.reclassified || {}), ...Object.fromEntries(mine.map(([n, x]) => [String(n), { costly: x.costly === true, by: x.by || 'buddy', at: x.at, ...(x.answer ? { answer: x.answer } : {}) }])) } };
+}
+// What the owner answered in a record (its `reclassified`): [{ text, answer }], the latest entry for each decision, and for each text. A later
+// `costly` or `cheap` on the same decision takes the answer back: they are not answers.
+export function answersOf(list = []) {
+  const byDecision = new Map(list.map(x => [`${x.evidence}#${x.n}`, x]));
+  return [...new Map([...byDecision.values()].filter(x => x.answer).sort((a, b) => String(a.at).localeCompare(String(b.at))).map(x => [x.text, x])).values()];
+}
+// The latest evidence of slice `id` whose review ran, with the record's reclassifications read in; null when there is none. A check whose
+// reviewer did not run answers nothing about what the owner asked to change.
+export function reviewedEvidence(dir, id, reclassified) {
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => EVIDENCE_FILE.test(f)).sort().reverse() : [];
+  for (const f of files) { try { const e = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (e.slice === id && e.review && !e.review.not_run && e.review.does_what_was_asked !== null) return withReclassified(e, f, reclassified); } catch { /* not evidence that reads */ } }
+  return null;
 }
 // What a delivered piece needs the owner for, in plain words: the reasons of its latest checkpoint and the departures from the prototype
 // still to decide. No evidence at all is an exception too: nothing says the piece passed. Empty: the piece is clean.
 // A check that did not run is never clean (R76): it is named first, and the reason that only repeats it is left out.
-// A costly decision nobody specified is a reason (R114, R136), read again from the decisions so that Buddy's reclassification counts.
+// The decisions that are reasons (the owner's, the defects, those with no place, what he asked to change) are read again from the decisions,
+// so that a reclassification and the owner's answers count.
 export function pieceExceptions(r, ev) {
   const unrun = notRun(ev).map(k => `${CHECK_NAMES[k]} did not run`);
-  const reasons = (ev?.reasons || []).filter(x => !(unrun.length && x.startsWith('independent reviewer not run:')) && !x.startsWith(COSTLY));
-  const costly = (ev?.unspecified ?? unspecifiedOf(ev)).filter(x => x.costly).map(costlyReason);   // the index's summary carries them read
-  return [...(!ev ? ['no checkpoint evidence was kept for it'] : [...unrun, ...reasons, ...costly]), ...(r.departures ? [`${r.departures} departure${r.departures === 1 ? '' : 's'} from the prototype to decide`] : [])];
+  const reasons = (ev?.reasons || []).filter(x => !(unrun.length && x.startsWith('independent reviewer not run:')) && !DECISION_REASONS.some(p => x.startsWith(p)));
+  const decided = decisionReasons(ev?.unspecified ?? unspecifiedOf(ev));   // the index's summary carries them read
+  return [...(!ev ? ['no checkpoint evidence was kept for it'] : [...unrun, ...reasons, ...decided]), ...(r.departures ? [`${r.departures} departure${r.departures === 1 ? '' : 's'} from the prototype to decide`] : [])];
 }
 
 // The notes of a delivered piece that are still open (R250, RQ7): those of its latest checkpoint (the only one read), less what was settled after it:
@@ -292,21 +311,44 @@ export const verifyHintsOf = review => (Array.isArray(review?.not_verified) ? re
 export const unstableOf = ev => { const r = ev?.validate_rerun; return r ? (r.names?.length ? `${r.names.join(', ')}${r.names_readable === false ? ' (and others whose names could not be read)' : ''}` : 'names not readable') : null; };
 export const apartOf = ev => [...(unstableOf(ev) ? [`unstable test(s) to fix: ${unstableOf(ev)}`] : [])];   // a screen nobody could verify is an exception, not something said apart
 
-// The decisions the reviewer found that nobody specified (R114, R136): [{ n, text, costly, reclassified? }]. The reviewer marks each costly
-// (hard to reverse, or changing what the business sees) or not; the old plain-string form is read as not costly. `reclassified` (read in
-// from the record by withReclassified, or kept by an evidence of before R140) holds the correction of the reviewer's mark, by number, and who made it (`buddy slice decision <id> <n> costly|cheap [--by owner]`): Buddy
-// raises one to costly; only the owner lowers one to cheap (R139), and such a one is `lowered`.
+// The decisions the reviewer found that nobody specified (R114, R136): [{ n, text, kind, costly, why?, could_lose_data?, reclassified? }].
+// The reviewer says where each one goes (`goes`: owner, defect, answered, settled). The older forms are still read: a boolean `costly`
+// (the owner's, or settled) and a plain string (settled). An object with neither has no place (`unplaced`) and is never counted as settled.
+// `reclassified` (read in from the record by withReclassified, or kept by an evidence of before R140) corrects it by number: the owner's
+// answer (`stays`, `changes`), or costly and cheap (`buddy slice decision`): Buddy raises one to costly; only the owner lowers one to
+// cheap (R139), and such a one is `lowered`. `kind` is where it ends up: owner, defect, unplaced, answered, settled, stays or changes;
+// `costly` says it waits for the owner.
 export const COSTLY = 'costly decision nobody specified: ';
+export const DEFECT = 'goes back to Dev, it contradicts what was decided (not a question for you): ';
+export const UNPLACED = 'decision the reviewer did not place (not counted as settled): ';
+export const ASKED_CHANGE = 'you asked to change this, so it goes back to Dev: ';
+export const DECISION_REASONS = [COSTLY, DEFECT, UNPLACED, ASKED_CHANGE];
+export const GOES = ['owner', 'defect', 'answered', 'settled'];
 // The words the checkpoint ends its reasons with when a third round still has findings: the work stops until the owner decides (R249).
 export const TIMED_OUT = 'validate was stopped: it did not finish in time';   // the reason of a check the machine did not finish in time: not a review round (show-rework-as-cost)
 export const ESCALATED = 'hand the matter to the owner';
 export const costlyReason = x => `${COSTLY}${x.text}`;
-export const decisionsOf = review => (Array.isArray(review?.unspecified_decisions) ? review.unspecified_decisions : [])
-  .map(d => (typeof d === 'string' ? { text: d, costly: false } : { text: String(d?.text ?? ''), costly: d?.costly === true })).filter(d => d.text.trim());
+export const decisionReasons = list => list.flatMap(x => (x.costly ? [costlyReason(x)] : x.kind === 'defect' ? [`${DEFECT}${x.text}${x.why ? ` (${x.why})` : ''}`]
+  : x.kind === 'unplaced' ? [`${UNPLACED}${x.text}`] : x.kind === 'changes' ? [`${ASKED_CHANGE}${x.text}`] : []));
+export const decisionsOf = review => (Array.isArray(review?.unspecified_decisions) ? review.unspecified_decisions : []).map(d => {
+  if (typeof d === 'string') return { text: d, costly: false };
+  const text = String(d?.text ?? '');
+  if (GOES.includes(d?.goes)) return { text, goes: d.goes, costly: d.goes === 'owner', ...(d.why ? { why: String(d.why) } : {}), ...(d.could_lose_data === true ? { could_lose_data: true } : {}) };
+  return typeof d?.costly === 'boolean' ? { text, costly: d.costly } : { text, costly: false, unplaced: true };
+}).filter(d => d.text.trim());
 export const unspecifiedOf = ev => decisionsOf(ev?.review).map((d, i) => {
-  const re = ev?.reclassified?.[String(i + 1)];
-  return { n: i + 1, text: d.text, costly: re ? re.costly === true : d.costly, ...(re ? { reclassified: true, by: re.by || 'buddy' } : {}), ...(re && re.costly !== true && re.by === 'owner' ? { lowered: true } : {}) };
+  const re = ev?.reclassified?.[String(i + 1)]; const { unplaced, goes, costly, ...rest } = d;
+  const kind = re?.answer ?? (re ? (re.costly === true ? 'owner' : 'settled') : unplaced ? 'unplaced' : goes ?? (costly ? 'owner' : 'settled'));
+  return { n: i + 1, ...rest, kind, costly: kind === 'owner', ...(re ? { reclassified: true, by: re.by || 'buddy' } : {}), ...(re && !re.answer && re.costly !== true && re.by === 'owner' ? { lowered: true } : {}) };
 });
+// The rules that applied at the check, each with what was found of it: the reviewer's answer, or a program's (met when the tests and the scan
+// passed). -> [{ id, text, answer: 'met' | 'not met' | 'does not apply' | 'not answered', why? }]
+export function rulesSaid(ev) {
+  const ra = ev?.rules_applied; if (!ra) return [];
+  const ans = new Map((Array.isArray(ev.review?.rules) ? ev.review.rules : []).map(a => [String(a?.id), a])); const ran = ev.checks?.validate === 'passed' && ev.checks?.scan === 'passed';
+  return [...ra.reviewer.map(r => { const a = ans.get(r.id); return { id: r.id, text: r.text, answer: ['met', 'not met', 'does not apply'].includes(a?.answer) ? a.answer : 'not answered', ...(a?.why ? { why: a.why } : {}) }; }),
+    ...ra.program.map(r => ({ id: r.id, text: r.text, answer: ran ? 'met' : 'not answered', why: ran ? 'checked by a program at the check' : 'a program checks it, and the check did not pass' }))];
+}
 // The checks of a checkpoint (R76), each passed, failed, not run or not applicable; the words the owner reads for each.
 export const CHECKS = ['validate', 'scan', 'acceptance_guard', 'reviewer', 'prototype_departures'];
 const CHECK_NAMES = { validate: 'validate', scan: 'the scan', acceptance_guard: 'the acceptance guard', reviewer: 'the reviewer', prototype_departures: 'the check of departures from the prototype' };

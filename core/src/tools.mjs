@@ -196,7 +196,7 @@ export function setLanguage(code, env = process.env) {
 // HOME moves the home folder (as in toolCommand), so a test points them at a fake machine.
 const PANEL_LINE = {
   claude: { en: 'Claude Code is here but not its Buddy panel; to install it: claude plugin install buddy-panel@buddy', es: 'Claude Code está aquí pero no su panel de Buddy; para instalarlo: claude plugin install buddy-panel@buddy' },
-  agy: { en: 'Antigravity is here but not its Buddy panel (for the App); to install it: agy plugin install <path to Buddy\'s repository>/panel/antigravity', es: 'Antigravity está aquí pero no su panel de Buddy (para la App); para instalarlo: agy plugin install <ruta del repositorio de Buddy>/panel/antigravity' },
+  agy: { en: 'Antigravity is here but not its Buddy panel (for the App); to install it: agy plugin install https://github.com/teban1812/buddy/tree/main/panel/antigravity', es: 'Antigravity está aquí pero no su panel de Buddy (para la App); para instalarlo: agy plugin install https://github.com/teban1812/buddy/tree/main/panel/antigravity' },
 };
 export function panelInstalled(tool, env = process.env) {
   const home = env.HOME || env.USERPROFILE || (env === process.env ? os.homedir() : '');

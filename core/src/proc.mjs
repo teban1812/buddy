@@ -261,10 +261,11 @@ export async function runWithTimeout(c, { cwd, timeoutMs }) {
 // A copy of the repository's index at `to`, to read the working tree through it (`git add -A` into the copy stages nothing in the real index).
 // git trusts an entry's size and modification time (to the second) to say a file did not change, unless the entry is as new as the index file
 // ("racy"): a file edited within a second of being staged, with the same size, would then keep its old content in the copy. The copy is dated
-// the first second of 1970, so every entry counts as racy and git reads the files' content.
-export function copyIndex(repo, to) {
+// the first second of 1970, so every entry counts as racy and git reads the files' content. That costs seconds in a large repository, so what is only
+// shown (the board, read again and again) passes `quick`: the copy keeps the index's own date and git reads only what it would for `git status`.
+export function copyIndex(repo, to, { quick = false } = {}) {
   const real = git(['rev-parse', '--path-format=absolute', '--git-path', 'index'], repo).trim();
-  if (real && fs.existsSync(real)) { fs.copyFileSync(real, to); fs.utimesSync(to, 1, 1); }
+  if (real && fs.existsSync(real)) { const at = quick ? Math.floor(fs.statSync(real).mtimeMs / 1000) : 1; fs.copyFileSync(real, to); fs.utimesSync(to, at, at); }
 }
 
 // The test copy (try-while-buddy-builds, AC1): a worktree of the delivered commit beside the project (`<project>-try`), never inside it, where the project's

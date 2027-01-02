@@ -77,7 +77,7 @@ claude plugin install buddy@buddy --scope local
 claude
 ```
 
-Optional: a panel beside the conversation that shows what waits for you, what Buddy is building and what comes next: `claude plugin install buddy-panel@buddy`. It is installed on the machine, not in your project.
+Optional: a panel beside the conversation that shows what waits for you, what Buddy is building and what comes next: run `claude plugin install buddy-panel@buddy` (in the same folder where you added the marketplace, or after adding it without `--scope local`) and open it with `/buddy-panel`. It is installed on the machine, not in your project.
 
 ### With Antigravity
 
@@ -89,7 +89,7 @@ agy plugin install https://github.com/teban1812/buddy
 
 It serves the three: the `agy` command line, the App and the IDE. Tried end to end on macOS with `agy` 1.5.14, Antigravity App 2.34.0 and Antigravity IDE 2.7.0; the extension for other editors was not tried. [Getting started](docs/guide/getting-started.md#with-antigravity) has the details and the table of what was tried.
 
-Optional, for the App: the side panel (which follows your active project automatically and lets you switch among projects) is packaged as its own plugin under `panel/antigravity/` in this repository — clone it and run `agy plugin install <path-to-clone>/panel/antigravity`. After a new version, quit and reopen Antigravity.
+Optional, for the App: the side panel (which follows your active project automatically and lets you switch among projects) is packaged as its own plugin under `panel/antigravity/`: run `agy plugin install https://github.com/teban1812/buddy/tree/main/panel/antigravity` (no local clone needed) and open it from the side panel's `+` menu or *Overview → Plugins → Buddy panel*. To update it after a new version, run the same install command again, then quit and reopen Antigravity.
 
 ### Then
 

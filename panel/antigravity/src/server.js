@@ -20,6 +20,7 @@ import { empty, fromBoard } from './view.js';
 // docs/buddy going up, as the finder looks for it (R287), so a project inside another is itself.
 const URI = 'ui://buddy/panel.html';
 const MAX_PROJECTS = 20;
+const PANEL_VERSION = (() => { try { return String(JSON.parse(fs.readFileSync(fileURLToPath(new URL('../plugin.json', import.meta.url)), 'utf8')).version ?? ''); } catch { return ''; } })();
 let server;
 let remembered = null;
 let known = [];
@@ -98,13 +99,13 @@ async function snapshot(given, followAfter, check) {
   if (r.status !== 0) return failed();
   try {
     const root = top(dir) ?? dir;
-    const snap = fromBoard(JSON.parse(r.stdout), l);
+    const snap = fromBoard(JSON.parse(r.stdout), l, PANEL_VERSION);
     return { ...snap, project: root, projectName: snap.projectName || path.basename(root), ...meta };
   } catch { return failed(); }
 }
 
 function createServer() {
-  server = new McpServer({ name: 'buddy-panel', version: '0.5.3' });
+  server = new McpServer({ name: 'buddy-panel', version: PANEL_VERSION || '0.0.0' });
   registerAppResource(server, 'Buddy panel', URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({ contents: [{ uri: URI, mimeType: RESOURCE_MIME_TYPE, text: __PAGE__ }] }));
   registerAppTool(server, 'buddy_board', {
     title: 'Buddy',

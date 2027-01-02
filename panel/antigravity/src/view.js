@@ -1,4 +1,4 @@
-import { TEXT, es, actOf, groupsOf, stagesOf, waitsOf, numbersOf, untriedOf, versionLine, libraryLine } from '../../claude/hooks/words.js';
+import { TEXT, es, actOf, groupsOf, stagesOf, waitsOf, numbersOf, untriedOf, versionLine, panelVersionLine, libraryLine } from '../../claude/hooks/words.js';
 
 // What Antigravity's panel shows, from `buddy board --json`: the same short view as Claude Code's panel (panel/claude/hooks/register.tsx, whose
 // reading of the board this follows; core/test/panelantigravity.test.mjs fails when the two drift). It holds no logic of its own beyond that reading.
@@ -14,7 +14,7 @@ const item = (b, id, title, change, status = '') => {
 };
 
 export const empty = (error, lang) => ({ at: '', lang, project: null, projectName: '', current: [], next: null, milestone: null, waits: waitsOf({}), error });
-export function fromBoard(b, lang) {
+export function fromBoard(b, lang, panelVersion = '') {
   const ms = b.milestones ?? [];
   const open = ms.find(m => m.status === 'building') ?? ms.find(m => m.status !== 'accepted') ?? null;
   const n = b.next;
@@ -29,6 +29,7 @@ export function fromBoard(b, lang) {
     untried: untriedOf(b),
     numbers: numbersOf(b, open, lang),
     version: versionLine(b, lang),
+    panel: panelVersionLine(b, panelVersion, lang),
     library: libraryLine(b, lang),
     error: null,
   };

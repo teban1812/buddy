@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buddyDir, ensureBuddyDir, isGitRepo } from './gitdir.mjs';
-import { libraryNews, buddyVersions, newestTag, BUDDY_REPO } from './libupdate.mjs';
+import { libraryNews, buddyVersions, newestTag, newestTags, BUDDY_REPO } from './libupdate.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 // Nobody waits for this process, so a slow host gets the time `buddy library update` gives it to say its versions, not the 20 s of a check somebody waits for.
@@ -47,7 +47,7 @@ function release(repo, kind, token) {
 // The check itself, in the `work` process.
 export function work(kind, repo, now, { newest = newestTag, askMs = ASK_MS } = {}) {
   if (kind === 'library') libraryNews(repo, now, pin => newest(pin, askMs), true);
-  else buddyVersions(repo, '0.0.0', now, () => newest({ library: BUDDY_REPO, local: false }, askMs), true);   // the running version only matters when the answer is read
+  else buddyVersions(repo, '0.0.0', now, () => (newest === newestTag ? newestTags : newest)({ library: BUDDY_REPO, local: false }, askMs), true);   // the running version only matters when the answer is read
 }
 
 const detached = args => spawn(process.execPath, [SELF, ...args], { detached: true, stdio: 'ignore', windowsHide: true, cwd: os.tmpdir() }).on('error', () => {}).unref();

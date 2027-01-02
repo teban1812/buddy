@@ -8,14 +8,14 @@ import { BUDDY_LOCAL, buddyDir, ensureBuddyDir } from './gitdir.mjs';
 import { readContext, docLanguage, untriedLimit, scanDays, riskState, stepRecords, stepWaitingText } from './context.mjs';
 import { branchState } from './proc.mjs';
 import { workers as workersOf } from './workers.mjs';
-import { latestEvidence, pieceExceptions, openNotes, ESCALATED, TIMED_OUT, checkTimes, checkTimesText, TIME_WORDS } from './evidence.mjs';
+import { latestEvidence, pieceExceptions, openNotes, ESCALATED, TIMED_OUT, ASKED_CHANGE, checkTimes, checkTimesText, TIME_WORDS } from './evidence.mjs';
 import { named } from './ids.mjs';
 import { derivedDecisions, decisionTotals, decisionsLine, departures, departuresHead, departureText } from './decisions.mjs';
 import { boardMeasures } from './digest.mjs';
 import { languageOf, languageSet } from './tools.mjs';
 import { span, statusLines } from './minutes.mjs';
 import { prototypeFiles, manifestProblems } from './prototype.mjs';
-import { verificationOf } from './rules.mjs';
+import { verificationOf, suiteOnce } from './rules.mjs';
 import { requestTotals, requestTotalsText, requestNobodyText, proposedPriorities, proposedPrioritiesText, proposedDependenciesText, requestOrder, orderWarningsText } from './requests.mjs';
 
 export const STATES = ['refining', 'ready', 'building', 'blocked', 'delivered', 'rework', 'accepted', 'abandoned'];
@@ -104,7 +104,8 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
     }
     w.fixes = rows.filter(f => f.kind === 'fix' && f.status !== 'abandoned' && rec.has(f.corrects) && (rec.get(f.corrects).milestone ?? null) === mid).length; return w; };
   // its own verification, apart (record-milestone-verification-items, AC3): an item open keeps it from looking done; null when it has none
-  const verOf = m => { const v = verificationOf(repo, m, { now: now ? new Date(now) : new Date() }); return v.length ? { done: v.filter(i => i.done).length, total: v.length, open: v.filter(i => !i.done).map(i => ({ id: i.id, text: i.text, must: i.zone === 'must' && !i.adr })) } : null; };
+  const nowDate = now ? new Date(now) : new Date(); const suite = suiteOnce(repo, nowDate);
+  const verOf = m => { const v = verificationOf(repo, m, { now: nowDate, suite }); return v.length ? { done: v.filter(i => i.done).length, total: v.length, open: v.filter(i => !i.done).map(i => ({ id: i.id, text: i.text, must: i.zone === 'must' && !i.adr })) } : null; };
   const milestones = all.filter(r => r.kind === 'milestone' && !gone(r)).map(r => { const { id, title, status, rank, updated, branch, check_times } = r;
     const ch = rows.filter(r => r.milestone === id && !r.change); return { id, title, request: r.request, status, rank, updated, branch, check_times, changes: { accepted: ch.filter(r => r.status === 'accepted').length, total: ch.length }, groups: groupCounts(rows, ch), stages: stageCounts(rows, ch), rework: reworkOf(ch, id), verification: verOf(rec.get(id)) };
   });
@@ -145,13 +146,14 @@ export function loadBoard(repo, now, { staleMinutes = 30, index, panelLang = nul
   };
   const stuck = new Map(); for (const r of rows) { const ev = latest(r); if (['delivered', ...CLOSED].includes(r.status) || !ev?.reasons?.some(t => t.includes(ESCALATED))) continue; const t = byId.get(r.change) ?? r; if (!handled(r, t, ev)) stuck.set(t.id, { t, since: ev.when ?? t.updated }); }
   for (const { t, since } of stuck.values()) waiting.push({ kind: 'accept', stops: true, text: `decide: ${t.title} [${t.id}]: the work stopped after several reviews and needs your decision`, ref: t.id, since });
-  const tail = (departures, notes) => { const t = [departures ? `${departures} departure${departures === 1 ? '' : 's'} from the prototype to decide` : null, notes ? `the reviews left ${notes} note${notes === 1 ? '' : 's'}` : null].filter(Boolean).join('; '); return t ? ` (${t})` : ''; };
-  for (const r of rows) if (r.status === 'delivered' && !r.change && !parts.has(r.id)) waiting.push({ kind: 'accept', text: `try and accept: ${r.title} [${r.id}]${tail(r.departures, 0)}`, ref: r.id, since: r.updated, notes: 0 });
+  const askedOf = list => list.flatMap(p => (latest(p)?.unspecified || []).filter(d => d.kind === 'changes').map(d => `"${d.text}"`));   // what he asked to change no longer waits for him: it is work to do
+  const tail = (departures, notes, asked = []) => { const t = [asked.length ? `you asked to change ${asked.join(', ')}, so it goes to rework` : null, departures ? `${departures} departure${departures === 1 ? '' : 's'} from the prototype to decide` : null, notes ? `the reviews left ${notes} note${notes === 1 ? '' : 's'}` : null].filter(Boolean).join('; '); return t ? ` (${t})` : ''; };
+  for (const r of rows) if (r.status === 'delivered' && !r.change && !parts.has(r.id)) waiting.push({ kind: 'accept', text: `try and accept: ${r.title} [${r.id}]${tail(r.departures, 0, askedOf([r]))}`, ref: r.id, since: r.updated, notes: 0 });
   for (const [id, ps] of parts) {
     const c = byId.get(id); if (!c || CLOSED.includes(c.status)) continue;
     if (ps.every(p => ['delivered', ...CLOSED].includes(p.status)) && ps.some(p => p.status === 'delivered')) {
-      const notes = ps.filter(p => p.status === 'delivered').reduce((n, p) => n + openNotes(latest(p), rec.get(p.id).data).length, 0);
-      waiting.push({ kind: 'accept', text: `try and accept: ${c.title} [${c.id}]${tail(ps.reduce((n, p) => n + (p.departures || 0), c.departures || 0), notes)}`, ref: c.id, since: ps.map(p => p.updated).sort().pop(), notes });
+      const notes = ps.filter(p => p.status === 'delivered').reduce((n, p) => n + openNotes(latest(p), rec.get(p.id).data).filter(n => !n.startsWith(ASKED_CHANGE)).length, 0);
+      waiting.push({ kind: 'accept', text: `try and accept: ${c.title} [${c.id}]${tail(ps.reduce((n, p) => n + (p.departures || 0), c.departures || 0), notes, askedOf(ps.filter(p => p.status === 'delivered')))}`, ref: c.id, since: ps.map(p => p.updated).sort().pop(), notes });
     }
   }
   // each costly decision nobody specified, from the latest check of a change or piece still open, until the owner answers it: he lowers it to cheap
@@ -342,6 +344,7 @@ export const ES = [[/^try and accept: /, 'prueba y acepta: '], [/^decide: /, 'de
   [/^merge branch (.+) into (.+): (\d+) slices? accepted$/, (_, br, tr, n) => `integra la rama ${br} en ${tr}: ${n} ${n1(n, 'cambio aceptado', 'cambios aceptados')}`],
   [/: (\d+) changes wait for your acceptance \(see each and answer: /, ': $1 cambios esperan tu aceptación (míralos y responde: '],
   [/^Outside any milestone: (\d+) changes wait for your acceptance \(see them: /, 'Sin hito: $1 cambios esperan tu aceptación (míralos: '],
+  [/you asked to change (.+), so it goes to rework/, 'pediste cambiar $1, así que vuelve a Dev'],
   [/(\d+) departures? from the prototype to decide/, (_, n) => `${n} ${n1(n, 'desviación', 'desviaciones')} del prototipo por decidir`],
   [/the reviews left (\d+) notes?/, (_, n) => `las revisiones dejaron ${n} ${n1(n, 'nota', 'notas')}`],
   [/^risk appetite: /, 'apetito de riesgo: '],

@@ -190,7 +190,7 @@ test('a costly decision nobody specified is a reason in the owner\'s terms; a ch
   const card = acceptCard(d, id);
   assert.match(card, /Costly decisions nobody specified, exceptions for you to decide \(1\):\n  1\. Deleted books cannot be recovered/);
   // only the costly ones are asked; the cheap ones are counted in one line and stay in the change's record and view
-  assert.match(card, /Cheap to change, decided while building: 2\. Recorded in the change's view; nothing to confirm\./);
+  assert.match(card, /Settled without you, decided while building: 2\. Recorded in the change's view; nothing to confirm\./);
   assert.doesNotMatch(card, /20 books|ignoring case|Reply "ok"|Nothing was assumed/); assert.match(card, /Nothing else to confirm\. Try it, then accept\./);
   const story = loadStory(path.dirname(readSlice(d, id).file));
   assert.match(summaryText(story), /Decided while building \(3\):\n  - \(costly\) Deleted books cannot be recovered\n  - The list shows 20 books per page\n/);

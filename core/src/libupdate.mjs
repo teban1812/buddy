@@ -28,14 +28,20 @@ export function readPin(repo) {
     commit: /^- Commit: `([0-9a-f]+)`/m.exec(t)?.[1] ?? null, profile: /^- Profile: `([^`]+)`/m.exec(t)?.[1] ?? null, stayed: /^- Stayed at `[^`]+` rather than `([^`]+)`/m.exec(t)?.[1] ?? null };
 }
 
-// The library's newest version tag (git tag in a folder, git ls-remote for a URL), or null; it throws when the library cannot be read.
-export function newestTag(pin, timeout = 20000) {
+// The library's version tags (git tag in a folder, git ls-remote for a URL); it throws when the library cannot be read.
+function listTags(pin, timeout = 20000) {
   const r = pin.local ? spawnSync('git', ['tag'], { cwd: pin.library, encoding: 'utf8', timeout })
     : spawnSync('git', ['ls-remote', '--tags', pin.library], { cwd: os.tmpdir(), encoding: 'utf8', timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   const slow = r.error?.code === 'ETIMEDOUT';   // it did not answer in time: no reason to read in what git had written until then
   const git = slow ? `timed out after ${timeout / 1000} seconds` : (r.stderr || r.error?.message || '').trim().split('\n').pop() || 'git gave no reason';
   if (r.status !== 0) throw Object.assign(new Error(`could not read the versions of the library ${pin.library}: ${git}`), { git, slow });
-  return latestTag(r.stdout.split('\n').map(l => (l.includes('\t') ? l.split('\t')[1] : l).trim().replace(/^refs\/tags\//, '').replace(/\^\{\}$/, '')).filter(Boolean));
+  return r.stdout.split('\n').map(l => (l.includes('\t') ? l.split('\t')[1] : l).trim().replace(/^refs\/tags\//, '').replace(/\^\{\}$/, '')).filter(Boolean);
+}
+export const newestTag = (pin, timeout = 20000) => latestTag(listTags(pin, timeout));
+// Both Buddy (vX.Y.Z) and panel (panel-vX.Y.Z) newest tags from the same tag listing (D-2027-01-02-2f76).
+export function newestTags(pin, timeout = 20000) {
+  const tags = listTags(pin, timeout);
+  return { latest: latestTag(tags), panelLatest: latestTag(tags.filter(t => t.startsWith('panel-v')).map(t => t.slice(6))) };
 }
 // Why the library could not be read, from git's own words (say-when-library-unreadable): null when there is no internet (the host is not found, the time
 // ran out), which is not said; else 'credentials' (it asks for a user name or refuses them), 'missing' (the address does not exist) or 'refused'.
@@ -165,19 +171,22 @@ export function installedBuddy(repo, root = fileURLToPath(new URL('..', import.m
     return mine.sort((a, b) => b.near - a.near || (isNewer(a.version, b.version) ? -1 : 1))[0]?.version ?? null;
   } catch { return null; }
 }
-// The same, whole, for the panels: { running, latest, newer, checked, failed }. `ask` (their button) asks now whatever the day's answer. A failed try keeps what
+// The same, whole, for the panels: { running, latest, newer, panel_latest, checked, failed }. `ask` (their button) asks now whatever the day's answer. A failed try keeps what
 // was known and is made again within an hour. With `later`, as in libraryNews, nothing is asked here; `checked` is null when it was never asked.
-export function buddyVersions(repo, running, now = new Date().toISOString(), newest = () => newestTag({ library: BUDDY_REPO, local: false }), ask = false, later = null) {
+export function buddyVersions(repo, running, now = new Date().toISOString(), newest = () => newestTags({ library: BUDDY_REPO, local: false }), ask = false, later = null) {
   let c = null; try { c = JSON.parse(fs.readFileSync(path.join(buddyDir(repo), 'buddy-check.json'), 'utf8')); } catch { /* not asked yet */ }
   if (ask || due(c, now)) {
     if (later) later();
     else {
-      c = { checked: now, latest: c?.latest ?? null };
-      try { c.latest = newest(); } catch { c.failed = true; /* offline or unreachable: asked again in an hour, or by the button */ }
+      c = { checked: now, latest: c?.latest ?? null, panelLatest: c?.panelLatest ?? null };
+      try {
+        const got = newest();
+        if (got && typeof got === 'object') { c.latest = got.latest ?? null; c.panelLatest = got.panelLatest ?? null; } else c.latest = got ?? null;
+      } catch { c.failed = true; /* offline or unreachable: asked again in an hour, or by the button */ }
       keep(repo, 'buddy-check.json', c);
     }
   }
-  return { running, latest: c?.latest?.replace(/^v/, '') ?? null, newer: !!c?.latest && isNewer(c.latest, running), checked: c?.checked ?? null, failed: !!c && (!!c.failed || !c.latest) };
+  return { running, latest: c?.latest?.replace(/^v/, '') ?? null, newer: !!c?.latest && isNewer(c.latest, running), panel_latest: c?.panelLatest?.replace(/^v/, '') ?? null, checked: c?.checked ?? null, failed: !!c && (!!c.failed || !c.latest) };
 }
 
 // The difference git shows between the project's file and what it would become.

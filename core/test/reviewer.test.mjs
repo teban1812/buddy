@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReviewerStream, filesOpened, reviewerPrompt, reviewerVerdictSchema, REVIEWER_TOOLS } from '../src/checkpoint.mjs';
+import { parseReviewerStream, filesOpened, reviewerPrompt, ROUTING, reviewerVerdictSchema, REVIEWER_TOOLS } from '../src/checkpoint.mjs';
 
 const ev = o => JSON.stringify(o);
 const stream = [
@@ -60,7 +60,10 @@ test('the reviewer gets its hand-over through standard input, and says why when 
 });
 
 test('the reviewer marks each decision nobody specified costly or not, and is told the assumptions the owner confirmed (R136)', () => {
-  for (const p of [reviewerPrompt('req', 'diff'), reviewerPrompt('req', 'diff', { screens: 'S', divergences: [] })]) { assert.match(p, /"unspecified_decisions": \[\{"text": "\.\.\.", "costly": true\|false\}\]/); assert.match(p, /costly when it is hard to reverse or changes what the business sees/); }
+  for (const p of [reviewerPrompt('req', 'diff'), reviewerPrompt('req', 'diff', { screens: 'S', divergences: [] })]) {
+    assert.match(p, /"unspecified_decisions": \[\{"text": "\.\.\.", "goes": "owner\|defect\|answered\|settled", "why": "\.\.\.", "could_lose_data": true\|false\}\]/);
+    assert.ok(p.includes(ROUTING)); assert.match(p, /never the tester/);
+  }
   const g = reviewInputs(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-')), { assumptions: [{ id: 'A1', text: 'One reader per book', if_otherwise: 'x', status: 'confirmed' }, { id: 'A2', text: 'English only', if_otherwise: 'y', status: 'proposed' }] });
   assert.deepEqual(g.assumptions, [{ id: 'A1', text: 'One reader per book' }]);
   const p = reviewerPrompt('req', 'diff', { given: g }); assert.match(p, /confirmed before building \(they were specified: never list them among the unspecified decisions\):\n  A1  One reader per book/); assert.doesNotMatch(p, /English only/);

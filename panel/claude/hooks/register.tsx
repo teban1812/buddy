@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Change, Item, Snapshot, Waiting } from '../types'
 import { SCRIPT } from './find.js'
-import { TEXT, GROUPS, groupsOf, stagesOf, milestoneText, es, lang, shown, actOf, waitsOf, isLong, foldOf, alsoText, numbersOf, untriedOf, untriedText, idleText, versionLine, libraryLine } from './words.js'
+import { TEXT, GROUPS, groupsOf, stagesOf, milestoneText, es, lang, shown, actOf, waitsOf, isLong, foldOf, alsoText, numbersOf, untriedOf, untriedText, idleText, versionLine, panelVersionLine, libraryLine } from './words.js'
 import type { Fold, Groups, Lang, Stages } from './words.js'
 
 // Claude Code's panel of the change `buddy-mod`: it reads Buddy's board (`buddy board --json`) and holds no logic of its own. Its buttons
@@ -15,7 +15,7 @@ const TITLE = 'Buddy'
 // While shown it asks again every minute, and waits at least ten times what the last answer took, at most ten minutes.
 const EVERY_MS = 60_000
 const AT_MOST_MS = 600_000
-const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-13' })
+const snapshot = atom({ plugin: 'buddy-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-14' })
 // Whether what waits is unfolded change by change, which changes are open and the lines the last reading had: it stays as the owner left it until a new line arrives (words.js foldOf).
 const fold = atom({ plugin: 'buddy-panel', key: 'fold' } as const, null, { shape: 'fold-2' })
 // Whether the rework and the check times are unfolded: they start folded each time the panel opens.
@@ -60,7 +60,7 @@ function item(b: Board, id: string, title: string, change: string | null | undef
   return { id, title, of: pieceOf(b, id, change), done: steps?.done ?? 0, total: steps?.total ?? 0, status }
 }
 
-function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
+function fromBoard(b: Board, l: Lang, fallback = '', panelVersion = ''): Snapshot {
   const ms = b.milestones ?? []
   const open = ms.find(m => m.status === 'building') ?? ms.find(m => m.status !== 'accepted') ?? null
   const n = b.next
@@ -77,6 +77,7 @@ function fromBoard(b: Board, l: Lang, fallback = ''): Snapshot {
     untried: untriedOf(b),
     numbers: numbersOf(b, open, l),
     version: versionLine(b, l),
+    panel: panelVersionLine(b, panelVersion, l),
     library: libraryLine(b, l),
     error: null,
   }
@@ -155,19 +156,23 @@ const clock = (iso: string, l: Lang) => (iso ? `${UPDATED[l]} ${new Date(iso).to
 let fallbackProject = ''
 // What the last answer took sets how long the next one waits.
 let wait = EVERY_MS
+async function ownVersion($: EngineInterface): Promise<string> {
+  try { return String(JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)).version ?? '') } catch { return '' }
+}
 async function query($: EngineInterface, find: string[]): Promise<void> {
   const began = await $.clock.now()
   let snap: Snapshot | null = null   // null: the board did not answer
   let l: Lang = 'en'
   try {
-    const [r, g] = await Promise.all([
+    const [r, g, pv] = await Promise.all([
       $.process.run(find, { timeoutMs: find === CHECK ? 180_000 : 60_000 }).catch(() => null),
       $.process.run(LANGUAGE, { timeoutMs: 10_000 }).catch(() => null),
+      ownVersion($),
     ])
     l = lang((g?.stdout ?? '').trim())
     if (r?.exitCode === 3) snap = empty({ code: 'noBuddy' }, l)
     else if (r?.exitCode === 4) snap = empty({ code: 'noProgram' }, l)
-    else if (r?.exitCode === 0) snap = fromBoard(JSON.parse(r.stdout) as Board, l, fallbackProject)
+    else if (r?.exitCode === 0) snap = fromBoard(JSON.parse(r.stdout) as Board, l, fallbackProject, pv)
   } catch {
     snap = null
   }
@@ -419,10 +424,11 @@ export const register: Register = on => {
         </Box>
         {s.stale && <Text color="warning">{clock(s.at, l)} · {w.stale}</Text>}
         {s.library && <Text dimColor>{s.library}</Text>}
-        {s.version && (
+        {(s.version || s.panel) && (
           <Box flexDirection="column">
-            <Text dimColor>{s.version}</Text>
-            <Button key="check" onPress={() => refresh($, CHECK)}>{w.check}</Button>
+            {s.version && <Text dimColor>{s.version}</Text>}
+            {s.panel && <Text dimColor>{s.panel}</Text>}
+            {s.version && <Button key="check" onPress={() => refresh($, CHECK)}>{w.check}</Button>}
           </Box>
         )}
       </Box>

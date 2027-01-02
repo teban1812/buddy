@@ -139,7 +139,7 @@ test('AC4: on the summary to accept, each rule that applied with what the review
   let seen = ''; const r = run(d, id, { review: p => { seen = p; return { ...clean(), rules: answers({ 'DAT-1': { answer: 'does not apply', why: 'the index is not a business key' } }) }; } });
   assert.equal(r.decision, 'APPROVE', r.text); assert.match(seen, /The Product Owner departed from QLT-1 for this change: do not report them\./);
   const card = acceptCard(d, id);
-  assert.match(card, /The rules that applied to this change, said by the independent reviewer or a program \(3\):\n {2}DOD-1 {2}met: DOD-1 holds in the diff {3}\(Each criterion is met\.\)\n {2}DAT-1 {2}does not apply: the index is not a business key {3}\(A unique key is a unique constraint in the database\.\)\n {2}GIT-1 {2}checked by a program at the check/);
+  assert.match(card, new RegExp(`\\n2 rules checked, all met; 1 more does not apply\\. The whole list: buddy view ${id} --text\\n`)); assert.doesNotMatch(card, /\n {2}(DOD-1|DAT-1|GIT-1) /);   // one line, not one per rule (raise-only-costly-decisions AC6)
   assert.match(card, /Only you can check these \(1\): try each before you accept; skipping one is your decision, recorded as a departure:\n {2}DOD-7 {2}The owner tried it on his phone\./);
   assert.match(card, /You departed from: QLT-1 \[D-/);
 });

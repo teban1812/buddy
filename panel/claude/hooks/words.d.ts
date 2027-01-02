@@ -32,4 +32,5 @@ export type Untried = { count: number; limit: number }
 export function untriedOf(b: { untried?: Untried } | null | undefined): Untried | null
 export function idleText(u: Untried | null | undefined, l: Lang): string
 export function versionLine(b: { version?: unknown } | null | undefined, l: Lang): string
+export function panelVersionLine(b: { version?: unknown } | null | undefined, running: string, l: Lang): string
 export function libraryLine(b: { follows?: unknown } | null | undefined, l: Lang): string

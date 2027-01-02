@@ -507,6 +507,32 @@ test('the check button says at once that Buddy is looking, the panel stays usabl
   await ui.unmount()
 })
 
+// show-and-check-panel-version: both lines in the footer (Buddy and Panel), checking, newer, failed without raw errors, and older Buddy without panel_latest.
+test('the footer shows the panel version alongside Buddy, checks for newer panel versions, reports failure plainly, and tolerates an older Buddy', async ($, on) => {
+  const base = { running: '0.9.6', latest: '0.9.6', newer: false, panel_latest: '0.5.3', checked: '2026-12-28T02:42:18Z', failed: false }
+  let version: object = base
+  engine(on, () => done(0, JSON.stringify({ ...BOARD, version })))
+  on('fs.read', (_: unknown, e: { path: string }) => e.path.endsWith('plugin.json') ? { value: JSON.stringify({ version: '0.5.3' }) } : { deny: 'missing' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Buddy 0\.9\.6 · up to date/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Panel 0\.5\.3 · up to date/ }))?.text).toBeDefined()
+  version = { ...base, checking: true }
+  await ui.press({ key: 'check' })
+  expect((await ui.find({ type: 'Text', text: /^Buddy 0\.9\.6 · looking for new versions$/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Panel 0\.5\.3 · looking for new versions$/ }))?.text).toBeDefined()
+  version = { ...base, panel_latest: '0.5.4' }
+  await ui.press({ key: 'refresh' })
+  expect((await ui.find({ type: 'Text', text: /^Panel 0\.5\.3 · new version 0\.5\.4$/ }))?.text).toBeDefined()
+  version = { ...base, panel_latest: null, failed: true }
+  await ui.press({ key: 'refresh' })
+  expect((await ui.find({ type: 'Text', text: /^Panel 0\.5\.3 · could not check for new versions$/ }))?.text).toBeDefined()
+  version = { running: '0.9.6', latest: '0.9.6', newer: false, checked: '2026-12-28T02:42:18Z', failed: true }
+  await ui.press({ key: 'refresh' })
+  expect((await ui.find({ type: 'Text', text: /^Panel 0\.5\.3$/ }))?.text).toBeDefined()
+  await ui.unmount()
+})
+
 // ask-board-only-while-shown: the board is asked for only while the panel is shown, and by one query at a time. `ran` of this session is in `seen`
 // (the board's reads by their find.js word); `panes` is what Claude Code says of the panel, and `slow` makes the next read take that long.
 function watched(on: any) {

@@ -301,7 +301,7 @@
       }
     },
     "reclassified": {
-      "$comment": "corrections of the reviewer's mark on a decision nobody specified (R136, R139, R140): kept here, never in the evidence; `evidence` names the evidence file whose review holds decision n; Buddy may raise one to costly, only the owner lowers one to cheap; the latest entry for a decision wins",
+      "$comment": "corrections of the reviewer's mark on a decision nobody specified (R136, R139, R140): kept here, never in the evidence; `evidence` names the evidence file whose review holds decision n; Buddy may raise one to costly, only the owner lowers one to cheap; the latest entry for a decision wins; `answer` is what the owner said of it (stays, changes), with the decision's `text`, apart from costly and cheap",
       "type": "array",
       "items": {
         "type": "object",
@@ -324,6 +324,15 @@
           },
           "costly": {
             "type": "boolean"
+          },
+          "answer": {
+            "enum": [
+              "stays",
+              "changes"
+            ]
+          },
+          "text": {
+            "type": "string"
           },
           "by": {
             "enum": [

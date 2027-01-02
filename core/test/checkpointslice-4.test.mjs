@@ -104,6 +104,9 @@ test('a file edited within a second of being committed, to the same size, is see
   fs.writeFileSync(path.join(d, 'same.js'), 'export const n = 2;\n');                 // the same size, in the same second as the staging
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1300);                   // a checkpoint reads the tree a moment later
   assert.notEqual(codeHash(d), before, 'the edit is read from the content of the file, not from its size and its time');
+  assert.equal(codeHash(d, { quick: true }), codeHash(d), 'the quick reading the board uses (git status\'s own care) sees it too');
+  fs.writeFileSync(path.join(d, 'new.js'), 'export const m = 1;\n');
+  assert.equal(codeHash(d, { quick: true }), codeHash(d), 'and a file git does not have yet');
 });
 
 // share-test-results (the owner chose on 2026-11-05): a green from another change is reused only while it is recent and was got with the same tools.

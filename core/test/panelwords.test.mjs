@@ -93,6 +93,25 @@ test('while a check is under way the Buddy line says it is looking; never asked 
   assert.equal(versionLine(v({}), 'en'), 'Buddy 0.9.3');
 });
 
+test('the panel version line shows the installed version and checks panel_latest in both languages, with no false warning from an older Buddy', async () => {
+  const { panelVersionLine } = await import('../../panel/claude/hooks/words.js');
+  const v = o => ({ version: { running: '0.9.6', latest: '0.9.6', newer: false, panel_latest: '0.5.3', checked: '2026-12-28T02:42:18Z', failed: false, ...o } });
+  assert.match(panelVersionLine(v(), '0.5.3', 'en'), /^Panel 0\.5\.3 · up to date \(checked .+\)$/);
+  assert.match(panelVersionLine(v(), '0.5.3', 'es'), /^Panel 0\.5\.3 · al día \(revisado: .+\)$/);
+  assert.equal(panelVersionLine(v({ panel_latest: '0.5.4' }), '0.5.3', 'en'), 'Panel 0.5.3 · new version 0.5.4');
+  assert.equal(panelVersionLine(v({ panel_latest: '0.5.4' }), '0.5.3', 'es'), 'Panel 0.5.3 · hay una versión nueva: 0.5.4');
+  assert.equal(panelVersionLine(v({ panel_latest: '0.5.10' }), '0.5.9', 'en'), 'Panel 0.5.9 · new version 0.5.10');
+  assert.match(panelVersionLine(v({ panel_latest: '0.5.2' }), '0.5.3', 'en'), /^Panel 0\.5\.3 · up to date \(checked .+\)$/);
+  assert.equal(panelVersionLine(v({ panel_latest: '0.5.4', checking: true }), '0.5.3', 'en'), 'Panel 0.5.3 · new version 0.5.4 · looking for new versions');
+  assert.equal(panelVersionLine(v({ panel_latest: null, checked: null, checking: true }), '0.5.3', 'es'), 'Panel 0.5.3 · buscando versiones nuevas');
+  assert.equal(panelVersionLine(v({ panel_latest: null, failed: true }), '0.5.3', 'en'), 'Panel 0.5.3 · could not check for new versions');
+  assert.equal(panelVersionLine(v({ panel_latest: '0.5.4', failed: true }), '0.5.3', 'es'), 'Panel 0.5.3 · hay una versión nueva: 0.5.4 · no pude revisar si hay versiones nuevas');
+  assert.equal(panelVersionLine(v({ panel_latest: null, failed: false }), '0.5.3', 'en'), 'Panel 0.5.3');
+  assert.equal(panelVersionLine({ version: { running: '0.9.6', latest: '0.9.6', newer: false, checked: '2026-12-28T02:42:18Z', failed: true } }, '0.5.3', 'en'), 'Panel 0.5.3');
+  assert.equal(panelVersionLine({}, '0.5.3', 'es'), 'Panel 0.5.3');
+  assert.equal(panelVersionLine(v(), '', 'en'), '');
+});
+
 test('the library line is a fact: the version followed, that a newer one exists when known, never "up to date"; nothing without a library', async () => {
   const { libraryLine } = await import('../../panel/claude/hooks/words.js'); const f = newer => ({ follows: { name: 'our-library', version: 'v0.12.1', newer } });
   assert.equal(libraryLine(f('v0.12.6'), 'es'), 'Este proyecto sigue la biblioteca our-library v0.12.1 · existe la v0.12.6');

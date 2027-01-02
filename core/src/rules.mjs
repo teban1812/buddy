@@ -108,11 +108,14 @@ export const verificationItems = (repo, m) => m.data.verification ?? (['accepted
 // `Client decision: approved` or `Client decision: rejected`; the free text after it (who, when, why, in any language) is shown, never read for its meaning.
 const decisionOf = t => { const m = /^[\s>*-]*\**client decision\**\s*:\s*\**\s*(approved|rejected)\b\**[\s:;,.-]*(.*)$/im.exec(t); return m ? { value: m[1].toLowerCase(), text: m[2].trim() } : null; };
 const lastDate = (t, f) => [...t.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].pop()?.[0] ?? fs.statSync(f).mtime.toISOString().slice(0, 10);
-function filledFrom(repo, m, how, now) {
+const suiteNow = (repo, now, quick) => suiteGreen(repo, recordInputs(repo).evidence, { need: FULL_TESTS, now, quick });
+// The suite's state for what shows several milestones at once (the board): asked at most once, and only if a milestone needs it.
+export const suiteOnce = (repo, now) => { let g; return () => (g ??= suiteNow(repo, now, true)); };
+function filledFrom(repo, m, how, now, suite) {
   const rel = f => path.relative(repo, f).split(path.sep).join('/');
   if (how === 'suite' && !validateCommand(repo)) return { who: 'a program', at: now.toISOString().slice(0, 10), result: 'the project has no test suite: nothing to run, as at acceptance', where: 'package.json', ok: true };
   // A run from before the milestone was planned never fills it (trial 3): its work did not exist yet.
-  if (how === 'suite') { const g = suiteGreen(repo, recordInputs(repo).evidence, { need: FULL_TESTS, now }); return g.ok && !(Date.parse(g.when) < Date.parse(m.data.created)) ? { who: 'a program (buddy suite)', result: 'the whole suite passed on the code as it is now', where: g.from, ok: true, at: g.when ?? 'unknown' } : null; }
+  if (how === 'suite') { const g = suite(); return g.ok && !(Date.parse(g.when) < Date.parse(m.data.created)) ? { who: 'a program (buddy suite)', result: 'the whole suite passed on the code as it is now', where: g.from, ok: true, at: g.when ?? 'unknown' } : null; }
   if (how === 'uat') { const f = path.join(repo, 'docs', 'review', m.data.id, 'uat-sign-off.md'); if (!fs.existsSync(f)) return null;
     const t = fs.readFileSync(f, 'utf8'); const c = decisionOf(t);
     return { who: 'the client, by your word', at: lastDate(c?.text || t, f), result: c ? `${c.value}${c.text ? `: ${c.text}` : ''}` : 'the client\'s decision is not recorded as approved or rejected: Buddy asks the owner', where: rel(f), ok: c?.value === 'approved', ...(c ? {} : { decided: false }) }; }
@@ -123,9 +126,9 @@ function filledFrom(repo, m, how, now) {
   return { who: 'the QA audit', at: texts.map((t, i) => lastDate(t, fsx[i])).sort().pop(), result: `${fsx.length} report${fsx.length === 1 ? '' : 's'}, ${n} problem${n === 1 ? '' : 's'} found`, where: fsx.map(rel).join(', '), ok: true };
 }
 // Each item with what fills it (`filled`: who, at, result, where, ok), `done` when it is met and `adr` when the owner departed from it. m: { file, data } of the milestone.
-export function verificationOf(repo, m, { now = new Date() } = {}) {
+export function verificationOf(repo, m, { now = new Date(), suite = () => suiteNow(repo, now) } = {}) {
   const gone = departedFor(repo, m.data.id);
-  return verificationItems(repo, m).map(i => { const f = i.filled ?? filledFrom(repo, m, i.evidence, now); return { ...i, ...(f ? { filled: f } : {}), done: !!f?.ok, adr: gone.get(`${i.file}: ${i.id}`) ?? null }; });
+  return verificationItems(repo, m).map(i => { const f = i.filled ?? filledFrom(repo, m, i.evidence, now, suite); return { ...i, ...(f ? { filled: f } : {}), done: !!f?.ok, adr: gone.get(`${i.file}: ${i.id}`) ?? null }; });
 }
 // The mandatory items still open, which stop the milestone's acceptance; and the card's lines.
 export const verificationBlocks = items => items.filter(i => i.zone === 'must' && !i.done && !i.adr);

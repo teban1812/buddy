@@ -6,6 +6,7 @@ import path from 'node:path';
 import { parseDocument } from './frontmatter.mjs';
 import { parseSteps } from './slice.mjs';
 import { readIndex } from './index.mjs';
+import { rulesSaid } from './evidence.mjs';
 
 const KIND = { 'buddy/slice@1': 'slices', 'buddy/question-batch@0': 'batches', 'buddy/decision@0': 'decisions', 'buddy/finding@0': 'findings', 'buddy/context@0': 'contexts' };
 
@@ -51,8 +52,11 @@ function storyFromIndex(repo, dir, { slice, index }) {
   const story = pick(all, slice);
   story.decisions = story.decisions.map(({ rel: _r, ...d }) => d);
   // what nobody specified, from the latest check of the change and of each of its pieces: the summary to accept only counts the cheap ones
-  story.unasked = [story.slice.id, ...x.changes.filter(r => r.change === story.slice.id).map(r => r.id)]
-    .flatMap(id => x.evidence.filter(e => e.slice === id).sort((a, b) => String(a.when).localeCompare(String(b.when))).at(-1)?.unspecified ?? []);
+  const latest = [story.slice.id, ...x.changes.filter(r => r.change === story.slice.id).map(r => r.id)]
+    .flatMap(id => x.evidence.filter(e => e.slice === id).sort((a, b) => String(a.when).localeCompare(String(b.when))).at(-1) ?? []);
+  story.unasked = latest.flatMap(e => e.unspecified ?? []);
+  // the whole list of the rules that applied at those checks, which the summary to accept says in one line
+  story.rules = latest.flatMap(e => { try { return rulesSaid(JSON.parse(fs.readFileSync(abs(e.file), 'utf8'))); } catch { return []; } });
   return story;
 }
 

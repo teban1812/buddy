@@ -50,6 +50,12 @@ test('AC3: what belongs to no change is said by its name and its number, never a
   assert.equal(said('answer: ¿Cuál? [Q1]; meanwhile the work goes on with the default'), 'responde: ¿Cuál? [Q1]; mientras tanto, el trabajo sigue con lo que se asumió');
   assert.equal(said('answer (it stops the work): ¿Cuál? [Q1] (for Pagos [pagos])'), 'responde (detiene el trabajo): ¿Cuál? [Q1] (para Pagos [pagos])');
   assert.match(said('answer: ¿Cuál? [Q1] (for Pagos (v2) [pagos]); meanwhile the work goes on with Efectivo'), /\(para Pagos \(v2\) \[pagos\]\); mientras tanto/);
+  // a decision of a change whose title has parentheses, as the board writes it: no English and no command left
+  assert.equal(said('decide: Cobrar al final (o antes) (a costly decision nobody specified, in Pagos (v2) [pagos]; it stays, or it changes: buddy slice accept-card pagos)'), 'decide: Cobrar al final (o antes)');
+  // the warnings of the order are counted by their number, not as one line
+  const two = [{ kind: 'order', text: '2 warnings in the order of what you asked for: a | b', ref: null }];
+  assert.match(alsoText(waitsOf({ waiting: two }), 'en'), /2 warnings on the order of your requests/);
+  assert.match(alsoText(waitsOf({ waiting: two }), 'es'), /2 avisos/);
   // the warnings of the order, as the program itself writes them
   const ask = (id, text, priority, on, extra = {}) => ({ id, text, ...(priority ? { priority } : {}), ...(on ? { depends_on: [{ id: on, origin: 'human' }] } : {}), ...extra });
   const warned = items => said(orderWarningsText(items, requestOrder(items).warnings));

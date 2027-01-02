@@ -16,7 +16,7 @@ const NO_PROGRAM = {
   en: "I did not find Buddy's program: install his plugin (agy plugin install <path to Buddy's repository>/core) or open Buddy's project.",
   es: 'No encontré el programa de Buddy: instala su plugin (agy plugin install <ruta del repositorio de Buddy>/core) o abre el proyecto de Buddy.',
 };
-const app = new App({ name: 'buddy-panel', version: '0.5.2' });
+const app = new App({ name: 'buddy-panel', version: '0.5.3' });
 const root = document.getElementById('root');
 const status = document.getElementById('status');
 const WORDS = { en: { updated: 'Updated', refreshing: 'Refreshing…', project: 'Project' }, es: { updated: 'Actualizado', refreshing: 'Actualizando…', project: 'Proyecto' } };

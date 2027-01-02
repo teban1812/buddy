@@ -2,6 +2,13 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## Panels 0.5.3 (2027-01-01)
+
+Only the panels change; Buddy stays at 0.9.11.
+
+- Several warnings on the order of your requests are counted by their number; they always showed as one.
+- In Spanish, a decision of a change whose name has parentheses no longer keeps its explanation in English nor Buddy's command.
+
 ## Panels 0.5.2 (2027-01-01)
 
 Only the panels change; Buddy stays at 0.9.11.

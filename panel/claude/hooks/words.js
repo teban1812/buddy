@@ -38,7 +38,7 @@ const MORE_ES = [[/^(\d+) assumed default\(s\) not confirmed$/, (_, n) => `${n} 
   [/(\S+), the record of the step (\S+), changed after you approved it \(([^()]*)\)/, '$1, el registro del paso $2, cambió después de que lo aprobaste ($3)'],
   [/(\S+), the record of the step (\S+), waits for your approval/, '$1, el registro del paso $2, espera tu aprobación']]
 export const shown = (text, code) => (code === 'es' ? MORE_ES.reduce((s, [re, to]) => s.replace(re, to), es(text)) : text)
-  .replace(/\s*\([^()]*\bbuddy [^()]*\)/g, '')
+  .replace(/\s*\((?:[^()]|\([^()]*\))*\bbuddy (?:[^()]|\([^()]*\))*\)/g, '')   // a title inside may have its own parentheses
   .replace(/;\s*confirm or correct each with buddy .*$/, '')
   .replace(/[:,]\s*(?:then )?read it whole and approve it with buddy .*$/, '')
   .replace(/ \[[^\]]*\](?=: \d+ (?:changes wait for your|cambios esperan tu))/, '')
@@ -100,7 +100,7 @@ export function waitsOf(b) {
   const also = new Map()
   for (const w of loose) if (!first.includes(w)) {   // what goes first is already in view, whole
     const k = w.kind === 'accept' ? (/milestone/.test(w.text) ? 'milestone' : 'other') : ['answer', 'step', 'merge', 'must', 'request', 'assumed', 'proposed', 'dependencies', 'order', 'risk'].includes(w.kind) ? w.kind : 'other'
-    const n = ['must', 'request', 'assumed', 'proposed', 'dependencies'].includes(k) ? Number(/^\d+/.exec(w.text)?.[0] ?? 1) : 1
+    const n = ['must', 'request', 'assumed', 'proposed', 'dependencies', 'order'].includes(k) ? Number(/^\d+/.exec(w.text)?.[0] ?? 1) : 1
     also.set(k, (also.get(k) ?? 0) + n)
   }
   const total = groups.reduce((n, g) => n + g.n, 0)

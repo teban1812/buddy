@@ -2,6 +2,12 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## Panels 0.5.1 (2027-01-01)
+
+Only the panels change; Buddy stays at 0.9.11.
+
+- In Claude Code the bars of the milestone and of each change's tasks are one continuous line as wide as the panel, with no seams, as in Antigravity. Outside the terminal they were short and striped.
+
 ## Panels 0.5.0 (2027-01-01)
 
 Only the panels change; Buddy stays at 0.9.11.

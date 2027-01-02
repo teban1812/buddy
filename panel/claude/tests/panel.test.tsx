@@ -114,25 +114,28 @@ for (const language of ['en', 'es'] as const) {
   })
 }
 
-// A bar's cells: the texts drawn inside the line `line` matches, which follow it (Claude Code no longer gives a test the key of a text inside another).
-const barOf = async (ui: any, line: RegExp) => {
-  const all = await ui.findAll({ type: 'Text' }) as any[]
-  const from = all.findIndex(t => line.test(t.text)) + 1
-  const end = all.findIndex((t, i) => i >= from && !/^█+$/.test(t.text))
-  return from ? all.slice(from, end < 0 ? undefined : end) : []
+// The bars drawn, top to bottom: each one's width and height, and its coloured parts.
+const barsOf = async (ui: any) => {
+  const boxes = (await ui.findAll({ type: 'Box' }) as any[]).filter(b => b.props.backgroundColor)
+  const bars: { width: unknown; height: unknown; parts: [string, string][] }[] = []
+  for (const { props: p } of boxes) {
+    if (p.backgroundColor === 'promptBorder') bars.push({ width: p.width, height: p.height, parts: [] })
+    else bars.at(-1)!.parts.push([p.backgroundColor, p.width])
+  }
+  return bars
 }
 
-// R285 (show-milestone-progress-in-panel, AC1, AC2): the milestone's bar is ten cells of one glyph, each group in its colour and in the board page's order
+// R285 (show-milestone-progress-in-panel, AC1, AC2): the milestone's bar is one continuous line as wide as the panel, each group in its colour and in the board page's order
 // (done, your turn, in progress, to define), shared out by the board's four stages (show-three-stages-from-records); a board from an older program, with no stages nor groups, still draws its accepted ones.
-test('the milestone bar is one glyph per cell, coloured by group in the page\'s order, with the counts beside it', async ($, on) => {
+test('the milestone bar is one line as wide as the panel, coloured by group in the page\'s order, with the counts under it', async ($, on) => {
   let board: object = BOARD
   engine(on, () => done(0, JSON.stringify(board)))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'buddy-panel', args: '' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const cells = (await barOf(ui, /^█{10}$/)).map(t => [t.props.color, t.text.length])
-    expect(cells).toEqual([['success', 5], ['warning', 2], ['suggestion', 2], ['inactive', 1]])
+    expect((await barsOf(ui))[0]).toEqual({ width: '100%', height: surface === 'terminal' ? 1 : 0.4, parts: [['success', '50%'], ['warning', '22%'], ['suggestion', '14%'], ['inactive', '14%']] })
+    expect(await ui.find({ type: 'Text', text: /█/ })).toBeUndefined()
     expect((await ui.find({ type: 'Text', text: /^Of its 14 changes: 2 in specification · 2 in development · 3 built, not accepted · 7 in verification or done$/ }))?.text).toBeDefined()
     await ui.unmount()
   }
@@ -140,7 +143,7 @@ test('the milestone bar is one glyph per cell, coloured by group in the page\'s 
   await $.command.run({ command: 'buddy-panel', args: '' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /^Of its 14 changes: 7 in specification · 7 in verification or done$/ }))?.text).toBeDefined()
-  expect((await barOf(ui, /^█{10}$/)).map(t => [t.props.color, t.text.length])).toEqual([['success', 5], ['inactive', 5]])
+  expect((await barsOf(ui))[0]!.parts).toEqual([['success', '50%'], ['inactive', '50%']])
   await ui.unmount()
 })
 
@@ -312,14 +315,13 @@ test('the panel shows the project name at the top when the board provides it', a
   await ui.unmount()
 })
 
-test('the step bar uses the uniform █ glyph and sections render as Project -> Waiting for you -> Milestone -> Now -> Next', async ($, on) => {
+test('the step bar is drawn as the milestone\'s and sections render as Project -> Waiting for you -> Milestone -> Now -> Next', async ($, on) => {
   engine(on, () => done(0, JSON.stringify({ ...BOARD, project: 'my-project' })))
   await $.session.start({ cwd: '/tmp/my-project', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const stepCells = (await barOf(ui, /^█{10} 1 of 4 tasks done$/)).map(t => [t.props.color, t.props.dimColor, t.text.length])
-  expect(stepCells).toEqual([['success', undefined, 3], [undefined, true, 7]])
-  expect((await ui.find({ type: 'Text', text: /^█{10} 1 of 4 tasks done$/ }))?.text).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /[●○]/ })).toBeUndefined()
+  expect((await barsOf(ui))[1]).toEqual({ width: '100%', height: 1, parts: [['success', '25%']] })
+  expect((await ui.find({ type: 'Text', text: /^1 of 4 tasks done$/ }))?.text).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /[●○█]/ })).toBeUndefined()
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   const idx = (re: RegExp) => texts.findIndex(t => re.test(t))
   expect(idx(/^my-project$/)).toBeGreaterThanOrEqual(0)

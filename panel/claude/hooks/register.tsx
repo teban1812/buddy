@@ -90,14 +90,14 @@ function ask(w: Waiting, l: Lang): string {
   const v = q[actOf(w)]
   return typeof v === 'function' ? v(what) : v
 }
-// Completed cells of a 10-cell step bar, clamped to [0, n]. Uses the same uniform CELL glyph as the milestone bar so every cell has one size on Windows.
-const stepFull = (done: number, total: number, n = 10) => (total > 0 ? Math.min(n, Math.max(0, Math.round((n * done) / total))) : 0)
-// The open milestone's bar (R285): ten cells of one glyph, each group in the colour of its group on the board page (the theme's own green, orange, blue
-// and grey, so it follows a light or dark terminal), shared out by the counts with every group that has one keeping a cell. One glyph for every
-// cell keeps them one size on Windows, where ● and ○ come from different fonts; the counts written beside it carry the groups without colour (DSN-9).
+// How much of a change's tasks is done, in whole percent.
+const stepFull = (done: number, total: number, n = 100) => (total > 0 ? Math.min(n, Math.max(0, Math.round((n * done) / total))) : 0)
+// The open milestone's bar (R285): one line as wide as the panel, each group in the colour of its group on the board page (the theme's own green, orange,
+// blue and grey, so it follows a light or dark terminal), shared out by the counts in whole percent with every group that has one keeping some. Drawn with
+// coloured boxes, never with letters: outside the terminal a run of block letters is short and shows a seam between every two (the owner, 2027-01-01).
+// The line written under it carries the groups without colour (DSN-9).
 const COLOR: Record<keyof Groups, string> = { done: 'success', owner: 'warning', agent: 'suggestion', define: 'inactive' }
-const CELL = '█'
-const cells = (g: Groups, n = 10): Groups => {
+const shares = (g: Groups, n = 100): Groups => {
   const t = GROUPS.reduce((s, k) => s + g[k], 0)
   if (!t) return { done: 0, owner: 0, agent: 0, define: n }
   const c = { ...g }
@@ -109,16 +109,21 @@ const cells = (g: Groups, n = 10): Groups => {
   }
   return c
 }
+type Part = { key: string; color: string; width: number }
+const barRows = (surface: string) => (surface === 'terminal' ? 1 : 0.4)   // the terminal draws whole rows only
+const bar = (Box: any, rows: number, parts: Part[]) => (
+  <Box key="bar" width="100%" height={rows} flexDirection="row" backgroundColor="promptBorder">
+    {parts.filter(p => p.width > 0).map(p => <Box key={p.key} width={`${p.width}%`} height={rows} backgroundColor={p.color} />)}
+  </Box>
+)
 // Long texts are cut by hand: this Claude Code takes no maxLines on a Text.
 const cut = (text: string, room = 200) => (text.length > room ? `${text.slice(0, room - 1)}…` : text)
 // The words the panel names things with (R241): a hito holds changes, a change may be cut into pieces, and a piece or a change is built
 // task by task (Buddy's steps).
 function What({ it, $e, l }: { it: Item; $e: any; l: Lang }) {
-  const { Box, Text } = $e
+  const { Box, Text, rows } = $e
   const w = TEXT[l]
   const tasks = it.total > 0 ? w.tasks(it.done, it.total) : ''
-  const full = stepFull(it.done, it.total)
-  const rest = 10 - full
   return (
     <Box flexDirection="column">
       {it.of ? (
@@ -132,13 +137,8 @@ function What({ it, $e, l }: { it: Item; $e: any; l: Lang }) {
         {it.title}
         {it.status !== '' && <Text dimColor> ({w.status[it.status] ?? it.status})</Text>}
       </Text>
-      {tasks !== '' && (
-        <Text>
-          {full > 0 && <Text key="s-done" color="success">{CELL.repeat(full)}</Text>}
-          {rest > 0 && <Text key="s-rest" dimColor>{CELL.repeat(rest)}</Text>}
-          {' '}{tasks}
-        </Text>
-      )}
+      {tasks !== '' && bar(Box, rows, [{ key: 's-done', color: 'success', width: stepFull(it.done, it.total) }])}
+      {tasks !== '' && <Text>{tasks}</Text>}
     </Box>
   )
 }
@@ -274,6 +274,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
+    const rows = barRows(e.surface)
     ensure($)
     // Shown again after a tick that skipped it: ask now and count the wait from here. Asked from a timer, since a drawing may not write
     // state; `away` is already false when the answer redraws the pane, so this does not loop.
@@ -368,11 +369,7 @@ export const register: Register = on => {
             <Text>
               <Text bold>{w.milestone}: </Text>{s.milestone.title}
             </Text>
-            <Text>
-              {(c => GROUPS.filter(k => c[k] > 0).map(k => (
-                <Text key={`m-${k}`} color={COLOR[k]}>{CELL.repeat(c[k])}</Text>
-              )))(cells(s.milestone.groups))}
-            </Text>
+            {(c => bar(Box, rows, GROUPS.map(k => ({ key: `m-${k}`, color: COLOR[k], width: c[k] }))))(shares(s.milestone.groups))}
             <Text>{milestoneText(s.milestone.stages, l)}</Text>
           </Box>
         )}
@@ -386,13 +383,13 @@ export const register: Register = on => {
               {s.current.length === 0 && <Text dimColor>{s.discovery ? w.discovering(s.discovery) : w.idle}</Text>}
               {s.current.map(c => (
                 <Box key={`c-${c.id}`} flexDirection="column">
-                  {What({ it: c, $e: { Box, Text }, l })}
+                  {What({ it: c, $e: { Box, Text, rows }, l })}
                 </Box>
               ))}
             </Box>
             <Box flexDirection="column">
               <Text bold>{w.next}</Text>
-              {s.next ? What({ it: s.next, $e: { Box, Text }, l }) : <Text dimColor>{w.queue}</Text>}
+              {s.next ? What({ it: s.next, $e: { Box, Text, rows }, l }) : <Text dimColor>{w.queue}</Text>}
             </Box>
             {s.untried && <Text dimColor>{untriedText(s.untried, l)}</Text>}
           </Box>

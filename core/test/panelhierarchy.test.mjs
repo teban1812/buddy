@@ -36,13 +36,11 @@ test('AC1: Antigravity panel (source and built bundle) renders sections in the s
   assert.match(drawn(call[4]), /"data-key":"numbers"/, 'the rework and the times go last');
 });
 
-test('AC2: Claude Code panel uses the single uniform █ glyph for step progress instead of ●/○', () => {
+test('AC2: Claude Code panel draws its bars with coloured boxes, never with glyphs', () => {
   const reg = fs.readFileSync(CLAUDE_REG, 'utf8');
   const codeOnly = reg.replace(/\/\/.*$/gm, '');
-  assert.ok(!codeOnly.includes('●') && !codeOnly.includes('○'), 'register.tsx code does not use ● or ○');
-  assert.match(reg, /const CELL = '█'/);
-  assert.match(reg, /key="s-done"[^>]*>\{CELL\.repeat\(full\)\}<\/Text>/);
-  assert.match(reg, /key="s-rest"[^>]*dimColor>\{CELL\.repeat\(rest\)\}<\/Text>/);
+  assert.ok(!/[●○█]/.test(codeOnly), 'register.tsx code does not use ●, ○ or █');
+  assert.match(reg, /bar\(Box, rows, \[\{ key: 's-done'/);
 });
 
 test('AC3: Antigravity panel uses CSS .sbar matching .mbar instead of ●/○, in source and built bundle', () => {

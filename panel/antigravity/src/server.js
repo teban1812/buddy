@@ -104,7 +104,7 @@ async function snapshot(given, followAfter, check) {
 }
 
 function createServer() {
-  server = new McpServer({ name: 'buddy-panel', version: '0.5.1' });
+  server = new McpServer({ name: 'buddy-panel', version: '0.5.2' });
   registerAppResource(server, 'Buddy panel', URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({ contents: [{ uri: URI, mimeType: RESOURCE_MIME_TYPE, text: __PAGE__ }] }));
   registerAppTool(server, 'buddy_board', {
     title: 'Buddy',

@@ -16,7 +16,7 @@ const NO_PROGRAM = {
   en: "I did not find Buddy's program: install his plugin (agy plugin install <path to Buddy's repository>/core) or open Buddy's project.",
   es: 'No encontré el programa de Buddy: instala su plugin (agy plugin install <ruta del repositorio de Buddy>/core) o abre el proyecto de Buddy.',
 };
-const app = new App({ name: 'buddy-panel', version: '0.5.1' });
+const app = new App({ name: 'buddy-panel', version: '0.5.2' });
 const root = document.getElementById('root');
 const status = document.getElementById('status');
 const WORDS = { en: { updated: 'Updated', refreshing: 'Refreshing…', project: 'Project' }, es: { updated: 'Actualizado', refreshing: 'Actualizando…', project: 'Proyecto' } };
@@ -63,6 +63,8 @@ const what = (it, l) => {
     tasks ? el('div', { className: 'step-row' }, sbar(it.done, it.total), el('span', {}, tasks)) : '');
 };
 const section = (title, ...kids) => el('section', {}, el('h2', {}, title), ...kids);
+// The thin line over each section but the first, which has the one under the project's name.
+const over = node => { node.className = `${node.className ?? ''} sep`.trim(); return node; };
 // One name and one figure: the name wraps and the figure stays on its right, whole.
 const pair = (name, figure, tag = 'div', props = {}) => el(tag, { className: 'pair', ...props }, el('span', {}, name), figure ? el('span', { className: 'fig dim' }, figure) : '');
 
@@ -185,12 +187,12 @@ function paint() {
     !long || open ? waits.others.map((it, i) => line(it, `other.${i}`)) : '',
     long && (waits.groups.length || waits.others.length) ? el('button', { onclick: () => { fold = { ...(fold ?? foldOf(null, waits)), open: !open }; draw(); }, 'data-key': 'fold', 'aria-expanded': String(open) }, open ? w.fold : w.unfold) : '');
   const idle = !snap.current.length && !snap.next && !snap.discovery;
-  const now = idle ? [el('p', { className: 'dim' }, idleText(snap.untried, l))] : [
-    section(w.now, snap.current.length ? snap.current.map(c => what(c, l)) : dim(snap.discovery ? w.discovering(snap.discovery) : w.idle)),
+  const now = idle ? [over(el('p', { className: 'dim' }, idleText(snap.untried, l)))] : [
+    over(section(w.now, snap.current.length ? snap.current.map(c => what(c, l)) : dim(snap.discovery ? w.discovering(snap.discovery) : w.idle))),
     section(w.next, snap.next ? what(snap.next, l) : dim(w.queue)),
     snap.untried ? el('p', { className: 'dim' }, untriedText(snap.untried, l)) : ''];
   const figures = (title, rows) => (rows.length ? el('div', {}, el('h3', {}, title), el('ul', {}, rows.map(([name, figure]) => pair(name, figure, 'li')))) : '');
-  const numbers = snap.numbers ? el('section', {},
+  const numbers = snap.numbers ? el('section', { className: 'sep' },
     el('button', { onclick: () => { numbersOpen = !numbersOpen; draw(); }, 'data-key': 'numbers', 'aria-expanded': String(numbersOpen) }, numbersOpen ? w.numbersHide : w.numbers),
     numbersOpen ? [figures(w.rework, snap.numbers.rework), figures(w.checks, snap.numbers.checks)] : '') : '';
   const header = () => {
@@ -212,11 +214,11 @@ function paint() {
   root.replaceChildren(...[
     header(),
     waiting,
-    snap.milestone ? section(`${w.milestone}: ${snap.milestone.title}`, mbar(snap.milestone.groups), el('div', {}, milestoneText(snap.milestone.stages, l))) : '',
+    snap.milestone ? over(section(`${w.milestone}: ${snap.milestone.title}`, mbar(snap.milestone.groups), el('div', {}, milestoneText(snap.milestone.stages, l)))) : '',
     ...now,
     numbers,
     note ? el('p', {}, note) : '',
-    el('footer', {}, refreshBtn, el('button', { onclick: openBoard, 'data-key': 'page' }, w.page), stale ? '' : dim(clock(l))),
+    el('footer', { className: 'sep' }, refreshBtn, el('button', { onclick: openBoard, 'data-key': 'page' }, w.page), stale ? '' : dim(clock(l))),
     snap.library ? el('div', { className: 'ver' }, snap.library) : '',
     snap.version ? el('div', { className: 'ver' }, snap.version, el('button', { onclick: () => refresh(true, true), 'data-key': 'check' }, w.check)) : ''].filter(x => x !== ''));
 }

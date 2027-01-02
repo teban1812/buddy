@@ -114,9 +114,11 @@ for (const language of ['en', 'es'] as const) {
   })
 }
 
+// The height of the thin line over each section, outside the terminal.
+const LINE = 0.06
 // The bars drawn, top to bottom: each one's width and height, and its coloured parts.
 const barsOf = async (ui: any) => {
-  const boxes = (await ui.findAll({ type: 'Box' }) as any[]).filter(b => b.props.backgroundColor)
+  const boxes = (await ui.findAll({ type: 'Box' }) as any[]).filter(b => b.props.backgroundColor && b.props.height !== LINE)
   const bars: { width: unknown; height: unknown; parts: [string, string][] }[] = []
   for (const { props: p } of boxes) {
     if (p.backgroundColor === 'promptBorder') bars.push({ width: p.width, height: p.height, parts: [] })
@@ -145,6 +147,26 @@ test('the milestone bar is one line as wide as the panel, coloured by group in t
   expect((await ui.find({ type: 'Text', text: /^Of its 14 changes: 7 in specification · 7 in verification or done$/ }))?.text).toBeDefined()
   expect((await barsOf(ui))[0]!.parts).toEqual([['success', '50%'], ['inactive', '50%']])
   await ui.unmount()
+})
+
+// order-panel-by-what-waits, AC1, as in the drawing the owner accepted: one line over each section drawn, and none for a section that is not.
+test('a thin line parts the sections, one for each that is drawn', async ($, on) => {
+  let board: object = BOARD
+  engine(on, () => done(0, JSON.stringify(board)))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const drawn = async (surface: 'terminal' | 'desktop') => {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const n = surface === 'terminal'
+      ? (await ui.findAll({ type: 'Text', text: /^─+$/ })).length
+      : (await ui.findAll({ type: 'Box' }) as any[]).filter(b => b.props.height === LINE && b.props.width === '100%').length
+    await ui.unmount()
+    return n
+  }
+  const all = await drawn('desktop')
+  expect(await drawn('terminal')).toBe(all)
+  board = { ...BOARD, milestones: [] }
+  await $.command.run({ command: 'buddy-panel', args: '' })
+  expect(await drawn('desktop')).toBeLessThan(all)
 })
 
 // build-and-test-the-prototype, AC3: with nothing being built, Now says which stage of discovering the product the owner is in.

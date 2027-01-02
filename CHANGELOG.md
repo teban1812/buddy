@@ -2,6 +2,12 @@
 
 Versions of the Buddy plugin. Each version is a milestone in `docs/buddy/milestones/`; the details of every change are in its folder.
 
+## Panels 0.5.2 (2027-01-01)
+
+Only the panels change; Buddy stays at 0.9.11.
+
+- A thin line parts what waits for you, the milestone, what is being built, the numbers and the buttons. In a terminal it is a short rule.
+
 ## Panels 0.5.1 (2027-01-01)
 
 Only the panels change; Buddy stays at 0.9.11.

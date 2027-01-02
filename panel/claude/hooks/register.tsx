@@ -112,10 +112,13 @@ const shares = (g: Groups, n = 100): Groups => {
 type Part = { key: string; color: string; width: number }
 const barRows = (surface: string) => (surface === 'terminal' ? 1 : 0.4)   // the terminal draws whole rows only
 const bar = (Box: any, rows: number, parts: Part[]) => (
-  <Box key="bar" width="100%" height={rows} flexDirection="row" backgroundColor="promptBorder">
+  <Box key="bar" marginY="xs" width="100%" height={rows} flexDirection="row" backgroundColor="promptBorder">
     {parts.filter(p => p.width > 0).map(p => <Box key={p.key} width={`${p.width}%`} height={rows} backgroundColor={p.color} />)}
   </Box>
 )
+// The thin line over each section, as in the drawing the owner accepted. The terminal has no row thinner than a letter: there it is a short dim rule.
+const rule = (Box: any, Text: any, surface: string, key: string) =>
+  surface === 'terminal' ? <Text key={key} dimColor>{'─'.repeat(24)}</Text> : <Box key={key} width="100%" height={0.06} backgroundColor="promptBorder" />
 // Long texts are cut by hand: this Claude Code takes no maxLines on a Text.
 const cut = (text: string, room = 200) => (text.length > room ? `${text.slice(0, room - 1)}…` : text)
 // The words the panel names things with (R241): a hito holds changes, a change may be cut into pieces, and a piece or a change is built
@@ -275,6 +278,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const rows = barRows(e.surface)
+    const over = (section: string) => rule(Box, Text, e.surface, `line-${section}`)
     ensure($)
     // Shown again after a tick that skipped it: ask now and count the wait from here. Asked from a timer, since a drawing may not write
     // state; `away` is already false when the answer redraws the pane, so this does not loop.
@@ -344,6 +348,7 @@ export const register: Register = on => {
       <Box flexDirection="column" gap={1}>
         {s.projectName && <Text dimColor bold>{s.projectName}</Text>}
 
+        {over('waits')}
         <Box flexDirection="column" gap={1}>
           <Text bold>{waits.changes ? w.headline(waits.changes) : w.waits}</Text>
           {waits.things === 0 && <Text dimColor>{w.nothingWaits}</Text>}
@@ -364,6 +369,7 @@ export const register: Register = on => {
           )}
         </Box>
 
+        {s.milestone && over('milestone')}
         {s.milestone && (
           <Box flexDirection="column">
             <Text>
@@ -374,6 +380,7 @@ export const register: Register = on => {
           </Box>
         )}
 
+        {over('now')}
         {idle ? (
           <Text dimColor>{idleText(s.untried, l)}</Text>
         ) : (
@@ -395,6 +402,7 @@ export const register: Register = on => {
           </Box>
         )}
 
+        {s.numbers && over('numbers')}
         {s.numbers && (
           <Box flexDirection="column">
             <Button key="numbers" onPress={() => update($, numbers, v => !v)}>{unfolded ? w.numbersHide : w.numbers}</Button>
@@ -403,6 +411,7 @@ export const register: Register = on => {
           </Box>
         )}
 
+        {over('foot')}
         <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
           <Button key="refresh" onPress={() => refresh($)}>{w.refresh}</Button>
           <Button key="page" onPress={() => openBoard($)}>{w.page}</Button>
